@@ -420,13 +420,13 @@ function page2(o = {}) {
     <span class="ln" style="width:92%"></span><span class="ln" style="width:97%"></span><span class="ln" style="width:80%"></span><span class="ln" style="width:94%"></span>
     ${o.over || ''}<span class="pno">2</span></div>`;
 }
-// 펜 획: 굵기를 바꿔 가며 겹친 경로로 필압을 흉내 낸다.
+// 펜 획: 모든 획을 같은 굵기로 그린다.
 const ink = (color = '#e5484d') => `<svg class="ink" viewBox="0 0 400 520" aria-hidden="true">
-  <path d="M60 150 C 120 138, 210 142, 300 146" stroke="${color}" stroke-width="2.6" fill="none" stroke-linecap="round"/>
-  <path d="M300 146 C 318 147, 330 150, 338 156" stroke="${color}" stroke-width="1.6" fill="none" stroke-linecap="round"/>
-  <path d="M318 206 c -22 -18, -52 -8, -48 14 c 4 22, 40 26, 56 6" stroke="${color}" stroke-width="2.2" fill="none" stroke-linecap="round"/>
-  <path d="M332 214 l 22 -30 m -10 2 l 10 -2 l -2 10" stroke="${color}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M250 268 c 10 -6, 26 -7, 40 -2" stroke="${color}" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`;
+  <g stroke="${color}" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M60 150 C 120 138, 210 142, 300 146 C 318 147, 330 150, 338 156"/>
+  <path d="M318 206 c -22 -18, -52 -8, -48 14 c 4 22, 40 26, 56 6"/>
+  <path d="M332 214 l 22 -30 m -10 2 l 10 -2 l -2 10"/>
+  <path d="M250 268 c 10 -6, 26 -7, 40 -2"/></g></svg>`;
 const marker = `<svg class="ink" viewBox="0 0 400 520" aria-hidden="true"><path d="M40 330 L 330 330" stroke="#34c759" stroke-opacity=".35" stroke-width="12" stroke-linecap="round"/></svg>`;
 
 function doc(o = {}) {
@@ -484,12 +484,12 @@ add('붙임 메모·글 상자·도형', '붙임 메모는 누르면 펼쳐지�
      <div class="note-pop" style="left:178px;top:124px"><b>메모 · 오늘 14:20</b>베란다 햇빛 시간 재 보기. 오전에만 들면 잎채소 위주로.</div>
      <div class="tbox" style="left:220px;top:300px">마사토 3 : 상토 7</div>
      <svg class="ink" viewBox="0 0 400 520" aria-hidden="true"><rect x="36" y="372" width="150" height="40" rx="4" stroke="#0a84ff" stroke-width="2" fill="none"/><path d="M190 392 h 36 m -8 -6 l 8 6 -8 6" stroke="#0a84ff" stroke-width="2" fill="none"/></svg>` } }));
-add('펜·형광펜·지우개', '펜은 필압을 받아 굵기가 달라집니다. 팝업에서 색, 굵기, 투명도를 고르고 지우개는 획 단위와 부분 지우기를 고릅니다.',
+add('펜·형광펜·지우개', '팝업에서 색, 굵기, 투명도를 고르고 지우개는 획 단위와 부분 지우기를 고릅니다.',
   win({ mode: 'markup', strip: { tool: 'pen', color: 2, w: 30 }, sideTab: 'thumbs', doc: { over: ink() + marker },
     layer: `<div class="pop" style="left:150px;top:96px;width:250px"><h6>펜</h6>
       <div class="r"><span class="l">굵기</span><span class="slider"><i style="--v:30%"></i></span><span style="width:34px;text-align:right">2.0</span></div>
       <div class="r"><span class="l">투명도</span><span class="slider"><i style="--v:100%"></i></span><span style="width:34px;text-align:right">100%</span></div>
-      <div class="r"><span class="l">필압 따라 굵기 바꾸기</span>${tog(1)}</div><hr>
+      <hr>
       <h6>지우개</h6><div class="seg" style="margin:0 4px"><button type="button" aria-pressed="true">획 전체</button><button type="button">지나간 부분만</button></div></div>` }));
 add('이미 있는 판서 고치기', '저장했다가 다시 연 문서에서도 판서와 메모를 골라 옮기고, 색과 굵기를 바꾸고, 지울 수 있습니다.',
   win({ mode: 'markup', strip: { tool: 'pen', color: 2 }, sideTab: 'notes', dirty: 1, doc: { mark: { hl: 1 }, over: ink() +
@@ -585,7 +585,7 @@ add('암호 설정·변경', '소유자 권한이 있을 때 열기 암호와 �
       <div class="lrow"><span class="l">쪽 추가·삭제·회전</span>${tog(0)}</div>
       <div class="lrow"><span class="l">내용 수정</span>${tog(0)}</div></div>
       <div class="acts"><button type="button" class="btn danger" style="margin-right:auto">암호 없애기</button><button type="button" class="btn">취소</button><button type="button" class="btn main">적용</button></div>`) }));
-add('손글씨 서명', '서명을 한 번 그려 저장해 두고 문서 아무 곳에나 넣습니다. 펜 도구와 같은 필압 획을 씁니다.',
+add('손글씨 서명', '서명을 한 번 그려 저장해 두고 문서 아무 곳에나 넣습니다. 펜 도구와 같은 획을 씁니다.',
   win({ mode: 'markup', strip: { tool: 'sign' }, sideTab: 'thumbs',
     layer: sheet(`<h3>서명 만들기</h3><p>아래 칸에 마우스나 펜으로 서명을 그려 주세요.</p>
       <div style="height:110px;border-radius:8px;background:var(--bg2);position:relative;border:1px solid var(--sep)">
