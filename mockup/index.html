@@ -70,7 +70,7 @@ body{margin:0}
 .btn.danger{color:var(--red)}
 .btn.plain{border-color:transparent;background:transparent;color:var(--accent-text)}
 .tsep{width:1px;height:20px;background:var(--sep);flex:none}
-@container (max-width:820px){.seg .lbl{display:none}.tb .hide-n{display:none}}
+@container (max-width:820px){.seg .lbl{display:none}.tb .hide-n,.strip .hide-n{display:none}}
 
 .strip{display:flex;align-items:center;gap:6px;height:42px;padding:0 12px;border-bottom:1px solid var(--sep);background:var(--bg);flex:none;overflow:hidden}
 .strip .grow{flex:1}
@@ -323,9 +323,9 @@ const OUTLINE = [
 
 function toolbar(o = {}) {
   const L = o.locked || {};
-  const modes = [['view', 'view', '보기'], ['markup', 'note', '메모'], ['pen', 'pen', '펜'], ['pages', 'pages', '쪽']];
+  const modes = [['view', 'view', '보기'], ['markup', 'note', '메모·펜'], ['pages', 'pages', '쪽']];
   const seg = modes.map(([k, i, t]) => {
-    const off = (k === 'markup' || k === 'pen') ? L.annot : (k === 'pages' ? L.assemble : false);
+    const off = k === 'markup' ? L.annot : (k === 'pages' ? L.assemble : false);
     return `<button type="button"${o.mode === k ? ' aria-pressed="true"' : ''}${off ? ' aria-disabled="true"' : ''} title="${t}${off ? ' (권한 없음)' : ''}">${ic(off ? 'lock' : i, 'sm')}<span class="lbl">${t}</span></button>`;
   }).join('');
   const sub = o.sub || `${o.page || 1} / ${DOC.pages}쪽`;
@@ -345,14 +345,15 @@ function toolbar(o = {}) {
 function strip(mode, o = {}) {
   const colors = SW.map((c, i) => `<button type="button" class="sw" style="background:${c}" aria-label="색 ${i + 1}"${i === (o.color ?? 0) ? ' aria-pressed="true"' : ''}></button>`).join('');
   const undo = `<span class="grow"></span>${ibtn('undo', '실행 취소')}${ibtn('redo', '다시 실행')}`;
+  const pens = [['pen', '펜'], ['marker', '형광펜'], ['eraser', '지우개']];
+  // 굵기·투명도는 펜·형광펜·지우개를 골랐을 때만 보여 도구 줄 폭을 아낀다.
+  const penSliders = pens.some(([k]) => k === o.tool) ? `<span class="tsep"></span>
+    <span class="slider">굵기<i style="--v:${o.w || 35}%"></i></span><span class="slider hide-n">투명도<i style="--v:${o.a || 100}%"></i></span>` : '';
   if (mode === 'markup') return `<div class="strip">
     ${ibtn('hl', '강조', { on: o.tool === 'hl' })}${ibtn('ul', '밑줄', { on: o.tool === 'ul' })}${ibtn('st', '취소선', { on: o.tool === 'st' })}
     <span class="tsep"></span>${ibtn('note', '붙임 메모', { on: o.tool === 'note' })}${ibtn('text', '글 상자', { on: o.tool === 'text' })}${ibtn('shape', '도형', { on: o.tool === 'shape' })}${ibtn('sign', '서명', { on: o.tool === 'sign' })}
-    <span class="tsep"></span>${colors}${undo}</div>`;
-  if (mode === 'pen') return `<div class="strip">
-    ${ibtn('pen', '펜', { on: o.tool === 'pen' })}${ibtn('marker', '형광펜', { on: o.tool === 'marker' })}${ibtn('eraser', '지우개', { on: o.tool === 'eraser' })}
-    <span class="tsep"></span>${colors}<span class="tsep"></span>
-    <span class="slider">굵기<i style="--v:${o.w || 35}%"></i></span><span class="slider hide-n">투명도<i style="--v:${o.a || 100}%"></i></span>${undo}</div>`;
+    <span class="tsep"></span>${ibtn('pen', '펜', { on: o.tool === 'pen' })}${ibtn('marker', '형광펜', { on: o.tool === 'marker' })}${ibtn('eraser', '지우개', { on: o.tool === 'eraser' })}
+    <span class="tsep"></span>${colors}${penSliders}${undo}</div>`;
   if (mode === 'pages') return `<div class="strip">
     <button type="button" class="btn">${ic('plus', 'sm')}빈 쪽 추가</button>
     <button type="button" class="btn">${ic('insert', 'sm')}PDF 끼워 넣기</button>
@@ -484,14 +485,14 @@ add('붙임 메모·글 상자·도형', '붙임 메모는 누르면 펼쳐지�
      <div class="tbox" style="left:220px;top:300px">마사토 3 : 상토 7</div>
      <svg class="ink" viewBox="0 0 400 520" aria-hidden="true"><rect x="36" y="372" width="150" height="40" rx="4" stroke="#0a84ff" stroke-width="2" fill="none"/><path d="M190 392 h 36 m -8 -6 l 8 6 -8 6" stroke="#0a84ff" stroke-width="2" fill="none"/></svg>` } }));
 add('펜·형광펜·지우개', '펜은 필압을 받아 굵기가 달라집니다. 팝업에서 색, 굵기, 투명도를 고르고 지우개는 획 단위와 부분 지우기를 고릅니다.',
-  win({ mode: 'pen', strip: { tool: 'pen', color: 2, w: 30 }, sideTab: 'thumbs', doc: { over: ink() + marker },
+  win({ mode: 'markup', strip: { tool: 'pen', color: 2, w: 30 }, sideTab: 'thumbs', doc: { over: ink() + marker },
     layer: `<div class="pop" style="left:150px;top:96px;width:250px"><h6>펜</h6>
       <div class="r"><span class="l">굵기</span><span class="slider"><i style="--v:30%"></i></span><span style="width:34px;text-align:right">2.0</span></div>
       <div class="r"><span class="l">투명도</span><span class="slider"><i style="--v:100%"></i></span><span style="width:34px;text-align:right">100%</span></div>
       <div class="r"><span class="l">필압 따라 굵기 바꾸기</span>${tog(1)}</div><hr>
       <h6>지우개</h6><div class="seg" style="margin:0 4px"><button type="button" aria-pressed="true">획 전체</button><button type="button">지나간 부분만</button></div></div>` }));
 add('이미 있는 판서 고치기', '저장했다가 다시 연 문서에서도 판서와 메모를 골라 옮기고, 색과 굵기를 바꾸고, 지울 수 있습니다.',
-  win({ mode: 'pen', strip: { tool: 'pen', color: 2 }, sideTab: 'notes', dirty: 1, doc: { mark: { hl: 1 }, over: ink() +
+  win({ mode: 'markup', strip: { tool: 'pen', color: 2 }, sideTab: 'notes', dirty: 1, doc: { mark: { hl: 1 }, over: ink() +
     `<div class="selbox" style="left:264px;top:180px;width:100px;height:58px"><i></i><i></i><i></i><i></i></div>` },
     layer: `<div class="minibar" style="right:24px;top:248px"><span style="padding:0 6px;color:var(--label2)">획 2개</span>${SW.slice(0, 4).map((c, i) => `<button type="button" class="sw" style="background:${c}" aria-label="색 ${i + 1}"${i === 2 ? ' aria-pressed="true"' : ''}></button>`).join('')}<span class="tsep"></span>${ibtn('pen', '굵기')}${ibtn('trash', '지우기')}</div>` }));
 
@@ -538,7 +539,7 @@ add('권한별로 달라지는 모습', '같은 도구 모음이 문서의 권�
 
 H('저장');
 add('저장하지 않은 변경', '고친 내용이 있으면 파일 이름 옆에 점이 찍히고 「저장」 단추가 눈에 띄게 바뀝니다. 탭을 닫으려 하면 물어봅니다.',
-  win({ mode: 'pen', strip: { tool: 'pen', color: 2 }, dirty: 1, sideTab: 'thumbs', doc: { over: ink() },
+  win({ mode: 'markup', strip: { tool: 'pen', color: 2 }, dirty: 1, sideTab: 'thumbs', doc: { over: ink() },
     layer: sheet(`<div class="appicon">${ic('save')}</div><h3>저장하지 않은 변경이 있습니다</h3><p>메모 2개와 펜 판서 5획을 「도시 텃밭 안내서.pdf」에 저장할까요? 변경은 이 브라우저에 임시로 보관돼 있습니다(2분 전).</p>
       <div class="acts"><button type="button" class="btn main">저장</button><button type="button" class="btn danger">저장하지 않고 닫기</button><button type="button" class="btn">취소</button></div>`, 'center') }));
 add('처음 저장할 때', '주소창으로 연 파일은 확장이 원본에 바로 쓸 수 없어, 처음 한 번만 같은 파일을 골라 달라고 안내합니다. 그 뒤로는 바로 저장합니다.',
