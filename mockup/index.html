@@ -1,0 +1,663 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hossam PDF Viewer 화면 시안</title>
+<!--
+  한 파일로 끝내는 시안. 바깥 주소, 글꼴 파일, 그림 파일을 부르지 않는다.
+  - 화면 하나 = figure.board 하나. 번호(S1 …)로 고칠 곳을 말할 수 있다.
+  - 색은 .hpv 안에서만 정한다(밝은 값과 어두운 값). 페이지 바탕색은 .page-wrap 에만 둔다.
+  - 화면은 BOARDS 배열의 설정으로 같은 부품을 조합해 그린다.
+  - 문서 이름과 내용은 개인 정보가 없는 예시다.
+-->
+<style>
+*{box-sizing:border-box}
+body{margin:0}
+.page-wrap{--pw-bg:#ececf0;--pw-ink:#1d1d1f;--pw-sub:#55555c;padding:28px 24px 48px;background:var(--pw-bg);color:var(--pw-ink);
+  font:14px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI","Malgun Gothic",sans-serif}
+.page-wrap.dark{--pw-bg:#121214;--pw-ink:#f2f2f7;--pw-sub:#a1a1aa}
+.page-wrap h1{margin:0;font-size:22px;letter-spacing:-.01em}
+.page-wrap .lead{margin:4px 0 0;color:var(--pw-sub)}
+.page-wrap h2{margin:36px 0 12px;font-size:16px}
+.mode-switch{display:inline-flex;gap:2px;margin:14px 0 4px;padding:2px;border-radius:8px;background:rgba(120,120,128,.2)}
+.mode-switch button{height:26px;padding:0 12px;border:0;border-radius:6px;background:transparent;color:inherit;font:inherit;font-size:13px}
+.mode-switch button[aria-pressed=true]{background:var(--pw-bg);box-shadow:0 1px 2px rgba(0,0,0,.15);font-weight:600}
+.boards{display:flex;flex-direction:column;gap:36px}
+.board{margin:0;max-width:1040px}
+.board figcaption{margin-bottom:8px}
+.board figcaption b{font-size:15px}
+.board figcaption span{display:block;color:var(--pw-sub);font-size:13px}
+.row2{display:flex;flex-wrap:wrap;gap:24px}
+.row2 .board{flex:1 1 360px;min-width:0}
+
+/* ---------- 앱 색 ---------- */
+.hpv{--bg:#ffffff;--bg2:#f5f5f7;--side:#f0f0f3;--canvas:#e3e3e8;--label:#1d1d1f;--label2:rgba(60,60,67,.78);--label3:rgba(60,60,67,.45);
+  --sep:rgba(60,60,67,.18);--fill:rgba(120,120,128,.16);--fill2:rgba(120,120,128,.1);--accent:#0071ec;--accent-text:#0062ce;--on-accent:#fff;
+  --sel:rgba(0,113,236,.14);--red:#d70015;--orange:#c55300;--green:#1f7a35;--sheet:#ffffff;--dim:rgba(0,0,0,.22);--paper:#ffffff;--ink:#2c2c2e;--ink2:#8e8e93;
+  --shadow:0 1px 3px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.08);
+  --font:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI","Malgun Gothic",sans-serif;
+  color:var(--label);font:13px/18px var(--font)}
+.hpv[data-theme=dark]{--bg:#1e1e20;--bg2:#2a2a2d;--side:#232326;--canvas:#111113;--label:#f5f5f7;--label2:rgba(235,235,245,.72);--label3:rgba(235,235,245,.4);
+  --sep:rgba(84,84,88,.65);--fill:rgba(120,120,128,.32);--fill2:rgba(120,120,128,.2);--accent:#0a7cf0;--accent-text:#4aa3ff;--on-accent:#fff;
+  --sel:rgba(74,163,255,.2);--red:#ff6961;--orange:#ffb340;--green:#4cd964;--sheet:#2a2a2d;--dim:rgba(0,0,0,.45);--paper:#f7f7f5;--ink:#2c2c2e;--ink2:#8e8e93;
+  --shadow:0 1px 3px rgba(0,0,0,.5),0 10px 30px rgba(0,0,0,.4)}
+.hpv button,.hpv input,.hpv select{font:inherit;color:inherit}
+.hpv :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ic.sm{width:14px;height:14px}
+
+/* ---------- 창 ---------- */
+.win{position:relative;height:600px;display:flex;flex-direction:column;overflow:hidden;border-radius:12px;border:1px solid var(--sep);background:var(--bg);box-shadow:var(--shadow);container-type:inline-size}
+.win.short{height:auto}
+.tb{display:flex;align-items:center;gap:10px;height:52px;padding:0 12px;overflow:hidden;border-bottom:1px solid var(--sep);background:var(--bg2);flex:none;min-width:0}
+.tb .title{min-width:0;flex:0 1 auto;margin-right:auto}
+.tb .title b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb .title small{display:block;color:var(--label2);font-size:11px;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot-dirty{display:inline-block;width:7px;height:7px;margin-left:6px;border-radius:50%;background:var(--label3);vertical-align:1px}
+.ibtn{position:relative;display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;flex:none}
+.ibtn:hover{background:var(--fill2)}
+.ibtn[aria-pressed=true]{background:var(--fill);color:var(--accent-text)}
+.ibtn[aria-disabled=true]{color:var(--label3)}
+.lockb{position:absolute;right:1px;bottom:1px;width:11px;height:11px;stroke-width:2.2}
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--fill2);flex:none}
+.seg button{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--bg);box-shadow:0 1px 2px rgba(0,0,0,.14);font-weight:600}
+.hpv[data-theme=dark] .seg button[aria-pressed=true]{background:#5a5a5f}
+.seg button[aria-disabled=true]{color:var(--label3)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border:1px solid var(--sep);border-radius:7px;background:var(--bg);white-space:nowrap;flex:none}
+.btn.main{border-color:transparent;background:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.danger{color:var(--red)}
+.btn.plain{border-color:transparent;background:transparent;color:var(--accent-text)}
+.tsep{width:1px;height:20px;background:var(--sep);flex:none}
+@container (max-width:820px){.seg .lbl{display:none}.tb .hide-n{display:none}}
+
+.strip{display:flex;align-items:center;gap:6px;height:42px;padding:0 12px;border-bottom:1px solid var(--sep);background:var(--bg);flex:none;overflow:hidden}
+.strip .grow{flex:1}
+.sw{width:18px;height:18px;border-radius:50%;border:0;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
+.slider{display:inline-flex;align-items:center;gap:6px;color:var(--label2);font-size:12px;flex:none}
+.slider i{display:block;width:72px;height:4px;border-radius:2px;background:linear-gradient(90deg,var(--accent) var(--v,40%),var(--fill) var(--v,40%))}
+.banner{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--sep);background:var(--bg2);flex:none;min-width:0}
+.banner p{margin:0;flex:1;min-width:0}
+.banner small{display:block;color:var(--label2)}
+
+.body{flex:1;min-height:0;display:flex}
+.side{width:212px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--sep);background:var(--side);min-height:0}
+.side .seg{margin:10px auto 6px}
+.side .seg button{padding:0 9px}
+.side h4{margin:8px 14px 4px;font-size:11px;color:var(--label2);font-weight:600}
+.slist{flex:1;min-height:0;overflow:hidden;padding:2px 8px;margin:0;list-style:none}
+.slist li{display:flex;align-items:center;gap:6px;min-height:28px;padding:4px 8px;border-radius:6px}
+.slist li.on{background:var(--sel)}
+.slist li .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slist li .n{color:var(--label2);font-size:11px;font-variant-numeric:tabular-nums}
+.slist li.sub{padding-left:22px}
+.slist li.sub2{padding-left:36px;color:var(--label2)}
+.slist .mk{width:9px;height:9px;border-radius:50%;flex:none}
+.slist .two{display:block;flex:1;min-width:0}
+.slist .two small{display:block;color:var(--label2);font-size:11px;line-height:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chips{display:flex;gap:6px;padding:4px 14px 6px}
+.chips button{width:20px;height:20px;border-radius:50%;border:2px solid transparent}
+.chips button[aria-pressed=true]{border-color:var(--label)}
+.side .foot{padding:8px 12px;border-top:1px solid var(--sep);color:var(--label2);font-size:11px}
+.thumbs{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;align-items:center;gap:10px;padding:6px 0}
+.thumb{display:flex;flex-direction:column;align-items:center;gap:3px;font-size:11px;color:var(--label2)}
+.thumb .mini{width:84px;height:108px;border-radius:3px;background:var(--paper);box-shadow:0 0 0 1px var(--sep);padding:9px 8px;position:relative}
+.thumb.on .mini{box-shadow:0 0 0 3px var(--accent)}
+.thumb.on{color:var(--accent-text);font-weight:600}
+.mini i{display:block;height:3px;margin:0 0 5px;border-radius:1px;background:#d1d1d6}
+.mini i.h{height:6px;width:70%;background:#8e8e93}
+.mini .bm{position:absolute;right:6px;top:-1px;width:9px;height:13px;background:var(--red);clip-path:polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)}
+
+.main{position:relative;flex:1;min-width:0;background:var(--canvas);overflow:hidden}
+.canvas{position:absolute;inset:0;overflow:hidden;display:flex;flex-direction:column;align-items:center;gap:18px;padding:22px 16px}
+.paper{position:relative;flex:none;width:400px;max-width:100%;min-height:520px;padding:38px 40px;background:var(--paper);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.18);font-size:12.5px;line-height:21px}
+.paper h3{margin:0 0 4px;font-size:21px;line-height:28px;letter-spacing:-.01em}
+.paper .k{margin:0 0 16px;color:#6e6e73;font-size:12px}
+.paper h5{margin:14px 0 4px;font-size:14px}
+.paper p{margin:0 0 8px}
+.paper .ln{display:block;height:7px;margin:0 0 12px;border-radius:2px;background:#e5e5ea}
+.paper .pno{position:absolute;left:0;right:0;bottom:12px;text-align:center;color:#8e8e93;font-size:10px}
+.paper.sepia{background:#f4ecd8;color:#4a3b28}
+.paper.sepia .ln{background:#e6dcc4}
+.hl-y{background:rgba(255,214,10,.45);color:inherit}
+.hl-g{background:rgba(52,199,89,.35);color:inherit}
+.ul{text-decoration:underline;text-decoration-color:#d70015;text-decoration-thickness:2px;text-underline-offset:3px}
+.st{text-decoration:line-through;text-decoration-color:#d70015;text-decoration-thickness:2px}
+.findhit{background:rgba(255,159,10,.5);border-radius:2px}
+.findhit.cur{background:#ff9f0a;color:#1d1d1f}
+.selrange{background:rgba(0,113,236,.22)}
+.ink{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+.note-pin{position:absolute;width:22px;height:22px;border-radius:5px;background:#ffd60a;box-shadow:0 1px 2px rgba(0,0,0,.25);display:grid;place-items:center;color:#5c4400}
+.note-pop{position:absolute;width:200px;padding:10px 12px;border-radius:8px;background:#fff7c2;color:#3a2f00;box-shadow:0 2px 10px rgba(0,0,0,.2);font-size:12px;line-height:17px}
+.note-pop b{display:block;font-size:11px;color:#6b5a00}
+.tbox{position:absolute;padding:4px 8px;border:1.5px solid #0071ec;color:#0a3d91;font-size:13px;background:rgba(255,255,255,.7)}
+.selbox{position:absolute;border:1px solid var(--accent);background:rgba(0,113,236,.04)}
+.selbox i{position:absolute;width:8px;height:8px;border:1.5px solid var(--accent);background:#fff;border-radius:2px}
+.selbox i:nth-child(1){left:-5px;top:-5px}.selbox i:nth-child(2){right:-5px;top:-5px}.selbox i:nth-child(3){left:-5px;bottom:-5px}.selbox i:nth-child(4){right:-5px;bottom:-5px}
+.field{display:flex;align-items:center;height:24px;margin:2px 0 10px;padding:0 6px;border:1px solid #b9c7e8;background:#eef3ff;border-radius:3px;color:#1d1d1f;font-size:12px}
+.field.cb{width:24px;justify-content:center;padding:0}
+.field.focus{border-color:#0071ec;box-shadow:0 0 0 3px rgba(0,113,236,.25)}
+.sigmark{position:absolute;border:1px dashed var(--accent);border-radius:4px}
+
+.pop{position:absolute;z-index:3;min-width:220px;padding:10px;border-radius:10px;border:1px solid var(--sep);background:var(--sheet);box-shadow:var(--shadow)}
+.pop h6{margin:2px 4px 8px;font-size:12px;color:var(--label2)}
+.pop .r{display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 4px}
+.pop .r .l{flex:1;min-width:0}
+.pop hr{border:0;border-top:1px solid var(--sep);margin:6px 0}
+.menu{padding:5px}
+.menu .r{border-radius:5px;padding:2px 8px}
+.menu .r.on{background:var(--accent);color:var(--on-accent)}
+.menu .r .ck{width:14px;flex:none}
+.menu .hd{padding:4px 8px 2px;font-size:11px;color:var(--label2);font-weight:600}
+.minibar{position:absolute;z-index:3;display:flex;align-items:center;gap:2px;padding:4px;border-radius:9px;background:var(--sheet);border:1px solid var(--sep);box-shadow:var(--shadow)}
+
+.dim{position:absolute;inset:0;z-index:4;background:var(--dim)}
+.sheet{position:absolute;z-index:5;left:50%;top:52px;transform:translateX(-50%);width:400px;max-width:calc(100% - 32px);padding:20px;border-radius:0 0 12px 12px;background:var(--sheet);box-shadow:var(--shadow)}
+.sheet.center{top:50%;transform:translate(-50%,-50%);border-radius:12px;width:300px;text-align:center}
+.sheet h3{margin:0 0 6px;font-size:14px}
+.sheet p{margin:0 0 12px;color:var(--label2)}
+.sheet .acts{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.sheet.center .acts{flex-direction:column;gap:6px}
+.sheet.center .acts .btn{width:100%}
+.sheet .appicon{width:48px;height:48px;margin:0 auto 10px;border-radius:12px;display:grid;place-items:center;background:var(--fill2);color:var(--accent-text)}
+.sheet .appicon .ic{width:26px;height:26px}
+.inp{display:flex;align-items:center;width:100%;height:28px;padding:0 8px;border:1px solid var(--sep);border-radius:6px;background:var(--bg);color:var(--label)}
+.inp.err{border-color:var(--red);box-shadow:0 0 0 3px rgba(215,0,21,.18)}
+.inp.ph{color:var(--label3)}
+.errtxt{margin:6px 0 0!important;color:var(--red)!important;font-size:12px}
+.form-row{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+.form-row label{width:96px;flex:none;color:var(--label2);text-align:right}
+.form-row .inp{flex:1}
+.tog{position:relative;width:32px;height:19px;border-radius:10px;background:var(--fill);flex:none}
+.tog::after{content:"";position:absolute;left:2px;top:2px;width:15px;height:15px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+.tog.on{background:#34c759}.tog.on::after{left:15px}
+.perm{display:grid;grid-template-columns:1fr auto;gap:2px 10px;align-items:center}
+.perm span{min-height:24px;display:flex;align-items:center;gap:6px}
+.perm .no{color:var(--label2)}
+.state{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:600}
+.state.ok{color:var(--green)}.state.no{color:var(--red)}
+.toast{position:absolute;z-index:3;left:50%;bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:8px 10px 8px 14px;border-radius:10px;background:#2c2c2e;color:#fff;box-shadow:var(--shadow);white-space:nowrap}
+.toast .btn.plain{color:#6cb4ff}
+.progress{height:6px;border-radius:3px;background:var(--fill);overflow:hidden}
+.progress i{display:block;height:100%;width:var(--v);background:var(--accent);border-radius:3px}
+
+.grid{position:absolute;inset:0;overflow:hidden;padding:18px 20px;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:20px 16px;align-content:start}
+.gcell{position:relative;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:var(--label2)}
+.gcell .mini{width:100px;height:130px}
+.gcell.on .mini{box-shadow:0 0 0 3px var(--accent)}
+.gcell.on{color:var(--accent-text);font-weight:600}
+.gcell.new .mini{box-shadow:0 0 0 2px #34c759}
+.gcell .badge{position:absolute;top:-8px;padding:0 6px;border-radius:8px;background:#34c759;color:#fff;font-size:10px;line-height:16px;font-weight:600}
+.gcell .rot{transform:rotate(90deg) scale(.78)}
+.gcell .blank i{display:none}
+.dropbar{position:absolute;left:-11px;top:-4px;bottom:22px;width:3px;border-radius:2px;background:var(--accent)}
+.dropbar::before,.dropbar::after{content:"";position:absolute;left:-3px;width:9px;height:9px;border-radius:50%;background:var(--accent)}
+.dropbar::before{top:-4px}.dropbar::after{bottom:-4px}
+.ghost{position:absolute;z-index:3;display:flex;align-items:center;gap:8px;padding:8px 12px 8px 8px;border-radius:10px;background:var(--sheet);box-shadow:var(--shadow);transform:rotate(-2deg)}
+.ghost .mini{width:34px;height:44px;padding:5px 4px}
+.ghost .mini i{height:2px;margin-bottom:3px}
+.ghost small{display:block;color:var(--label2)}
+.ghost .cnt{position:absolute;right:-8px;top:-8px;min-width:20px;height:20px;padding:0 6px;border-radius:10px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center}
+.hint{position:absolute;z-index:3;left:50%;bottom:16px;transform:translateX(-50%);padding:6px 12px;border-radius:8px;background:var(--accent);color:#fff;font-weight:600;white-space:nowrap}
+.gbar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:6px;padding:8px 14px;border-top:1px solid var(--sep);background:var(--bg2)}
+.gbar .grow{flex:1}
+
+.empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;padding:24px;text-align:center}
+.dropzone{display:grid;justify-items:center;gap:8px;width:360px;max-width:100%;padding:34px 24px;border:2px dashed var(--label3);border-radius:16px;color:var(--label2)}
+.dropzone .ic{width:40px;height:40px;stroke-width:1.2;color:var(--label3)}
+.dropzone b{color:var(--label);font-size:15px}
+.recent{width:360px;max-width:100%;text-align:left}
+.recent h4{margin:10px 4px 4px;font-size:11px;color:var(--label2)}
+
+.popup{width:340px;max-width:100%;border-radius:12px;border:1px solid var(--sep);background:var(--bg);box-shadow:var(--shadow);overflow:hidden}
+.popup header{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--sep)}
+.popup header b{display:block}
+.popup header small{color:var(--label2)}
+.logo{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(160deg,#3a8dff,#0059c9);color:#fff;flex:none}
+.logo .ic{width:19px;height:19px;stroke-width:1.8}
+.popup .sec{padding:12px 16px;border-bottom:1px solid var(--sep)}
+.popup .sec:last-child{border-bottom:0}
+.popup .warnbox{display:flex;gap:8px;padding:10px;border-radius:8px;background:rgba(255,149,0,.14);color:var(--label)}
+.popup .warnbox .ic{color:var(--orange)}
+.popup .warnbox p{margin:0 0 6px}
+.lrow{display:flex;align-items:center;gap:10px;min-height:30px}
+.lrow .l{flex:1;min-width:0}
+.lrow small{display:block;color:var(--label2);font-size:11px;line-height:15px}
+
+.settings{display:flex;flex:1;min-height:0}
+.settings nav{width:190px;flex:none;padding:12px 8px;border-right:1px solid var(--sep);background:var(--side)}
+.settings nav div{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:6px}
+.settings nav div.on{background:var(--sel);font-weight:600}
+.settings section{flex:1;min-width:0;padding:18px 24px;overflow:hidden}
+.settings h3{margin:0 0 12px;font-size:17px}
+.group{border-radius:10px;background:var(--bg2);margin:0 0 16px}
+.group .lrow{padding:8px 12px;border-bottom:1px solid var(--sep)}
+.group .lrow:last-child{border-bottom:0}
+.group-h{margin:0 0 6px 4px;font-size:11px;color:var(--label2);font-weight:600}
+
+.permcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.pcard{container-type:inline-size;border-radius:12px;border:1px solid var(--sep);background:var(--bg);overflow:hidden;box-shadow:var(--shadow)}
+.pcard .tb{height:46px;gap:6px}
+.pcard .cap{padding:10px 14px 12px}
+.pcard .cap b{display:block;margin-bottom:4px}
+.pcard .cap ul{margin:0;padding-left:18px;color:var(--label2)}
+</style>
+</head>
+<body>
+<div class="page-wrap" id="wrap">
+  <h1>Hossam PDF Viewer 화면 시안</h1>
+  <p class="lead">크롬 확장 PDF 뷰어 시안입니다. 고칠 곳은 화면 번호(S1, S2 …)로 알려 주세요. 문서 이름과 내용은 모두 예시입니다.</p>
+  <p class="lead">아래 단추로 모든 화면을 밝은 모드와 어두운 모드로 바꿔 볼 수 있습니다. 실제 확장은 컴퓨터의 화면 모드를 그대로 따릅니다.</p>
+  <div class="mode-switch" role="group" aria-label="시안 화면 모드">
+    <button type="button" data-mode="light" aria-pressed="true">밝은 모드</button>
+    <button type="button" data-mode="dark" aria-pressed="false">어두운 모드</button>
+  </div>
+  <div id="out"></div>
+</div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-side" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M9 5v14M5.5 8.5h1.5M5.5 11h1.5"/></symbol>
+  <symbol id="i-outline" viewBox="0 0 24 24"><path d="M4 6h2M9 6h11M6 11h2M11 11h9M6 16h2M11 16h9"/></symbol>
+  <symbol id="i-thumbs" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.6L7 20z"/></symbol>
+  <symbol id="i-notes" viewBox="0 0 24 24"><path d="M5 5h14v10H10l-4 4v-4H5z"/><path d="M9 9h6M9 12h4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+  <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 15v4h14v-4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.6-1.7"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="14" r="4"/><path d="M11 11l8-8M16 6l2 2M14 8l2 2"/></symbol>
+  <symbol id="i-hl" viewBox="0 0 24 24"><path d="M14 4l6 6-8 8H6v-6z"/><path d="M4 21h16"/></symbol>
+  <symbol id="i-ul" viewBox="0 0 24 24"><path d="M7 4v6a5 5 0 0 0 10 0V4M5 20h14"/></symbol>
+  <symbol id="i-st" viewBox="0 0 24 24"><path d="M16 7c-1-1.6-2.6-2.3-4.4-2.3-2.4 0-4.1 1.3-4.1 3.2M8 17c1 1.6 2.7 2.4 4.6 2.4 2.5 0 4.2-1.4 4.2-3.4M4 12h16"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M8 9h8M12 9v7"/></symbol>
+  <symbol id="i-shape" viewBox="0 0 24 24"><rect x="3.5" y="9" width="10" height="10" rx="1.5"/><circle cx="15.5" cy="8.5" r="5"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M15 4l5 5L9 20l-6 1 1-6z"/><path d="M13 6l5 5"/></symbol>
+  <symbol id="i-marker" viewBox="0 0 24 24"><path d="M9 14l7-10 4 3-7 10z"/><path d="M9 14l-1 4 5-1M4 21h7"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M15 4l6 6-9 9H7l-3-3z"/><path d="M10 9l6 6M12 19h8"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L5 11l4 4"/><path d="M5 11h9a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11h-9a5 5 0 0 0 0 10h3"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2-5"/><path d="M5 4v4h4"/></symbol>
+  <symbol id="i-extract" viewBox="0 0 24 24"><path d="M14 4H6v16h12V8z"/><path d="M12 10v7M9 13.5l3-3.5 3 3.5"/></symbol>
+  <symbol id="i-insert" viewBox="0 0 24 24"><path d="M6 3h8l4 4v6"/><path d="M6 3v18h7"/><path d="M18 16v6M15 19h6"/></symbol>
+  <symbol id="i-sign" viewBox="0 0 24 24"><path d="M3 17c3-1 4-8 6-8s-1 9 2 9 3-5 5-5 1 4 5 3"/><path d="M3 21h18"/></symbol>
+  <symbol id="i-form" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="5" rx="1"/><rect x="4" y="14" width="5" height="5" rx="1"/><path d="M5.5 16.5l1.2 1.2 2-2.4M12 16.5h8"/></symbol>
+  <symbol id="i-view" viewBox="0 0 24 24"><rect x="6" y="3.5" width="12" height="17" rx="1.5"/><path d="M9 8h6M9 11h6M9 14h4"/></symbol>
+  <symbol id="i-pages" viewBox="0 0 24 24"><rect x="3.5" y="6" width="8" height="11" rx="1"/><rect x="12.5" y="6" width="8" height="11" rx="1"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></symbol>
+  <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/></symbol>
+  <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></symbol>
+  <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-8 6 6 0 0 0-11.4 1.6A3.3 3.3 0 0 0 7 18z"/></symbol>
+</svg>
+
+<script>
+// ---------- 부품 ----------
+const ic = (n, cls = '') => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const ibtn = (n, label, o = {}) =>
+  `<button type="button" class="ibtn ${o.cls || ''}" aria-label="${label}" title="${label}"${o.on ? ' aria-pressed="true"' : ''}${o.off ? ' aria-disabled="true"' : ''}>${ic(n)}${o.off ? ic('lock', 'lockb') : ''}${o.text ? `<span style="margin-left:4px">${o.text}</span>` : ''}</button>`;
+const lines = (k, w = []) => Array.from({ length: k }, (_, i) => `<i style="width:${w[i % w.length] || 100}%"></i>`).join('');
+const mini = (o = {}) => `<div class="mini ${o.cls || ''}">${o.blank ? '' : '<i class="h"></i>' + lines(o.k || 9, [100, 92, 96, 70, 100, 88])}${o.bm ? '<span class="bm"></span>' : ''}</div>`;
+const SW = ['#ffd60a', '#34c759', '#ff6b6b', '#0a84ff', '#1d1d1f'];
+
+const DOC = { name: '도시 텃밭 안내서.pdf', pages: 24 };
+const OUTLINE = [
+  ['1. 시작하기', 1, 0], ['텃밭 자리 고르기', 2, 1], ['필요한 도구', 3, 1],
+  ['2. 흙과 거름', 5, 0], ['흙 고르기', 5, 1], ['퇴비 만들기', 7, 1], ['산도 맞추기', 8, 2],
+  ['3. 물 주기', 10, 0], ['4. 계절별 작물', 13, 0], ['봄', 13, 1], ['여름', 16, 1], ['가을과 겨울', 19, 1], ['부록', 22, 0],
+];
+
+function toolbar(o = {}) {
+  const L = o.locked || {};
+  const modes = [['view', 'view', '보기'], ['markup', 'note', '메모'], ['pen', 'pen', '펜'], ['pages', 'pages', '쪽']];
+  const seg = modes.map(([k, i, t]) => {
+    const off = (k === 'markup' || k === 'pen') ? L.annot : (k === 'pages' ? L.assemble : false);
+    return `<button type="button"${o.mode === k ? ' aria-pressed="true"' : ''}${off ? ' aria-disabled="true"' : ''} title="${t}${off ? ' (권한 없음)' : ''}">${ic(off ? 'lock' : i, 'sm')}<span class="lbl">${t}</span></button>`;
+  }).join('');
+  const sub = o.sub || `${o.page || 1} / ${DOC.pages}쪽`;
+  return `<div class="tb">
+    ${o.noSide ? '' : ibtn('side', '사이드바 보기', { on: o.side !== false })}
+    <div class="title"><b>${o.title || DOC.name}${o.dirty ? '<span class="dot-dirty" title="저장하지 않은 변경"></span>' : ''}${o.lockIcon ? ' ' + ic('lock', 'sm') : ''}</b><small>${sub}</small></div>
+    <div class="seg" role="group" aria-label="도구 모음">${seg}</div>
+    <span class="tsep hide-n"></span>
+    ${o.search ? `<div class="inp" style="width:170px;flex:none">${ic('search', 'sm')}<span style="margin-left:6px">${o.search}</span></div>` : ibtn('search', '찾기')}
+    ${ibtn('zoom', '보기 설정', { cls: 'hide-n', on: o.viewMenu })}
+    ${ibtn('print', '인쇄', { off: L.print, cls: 'hide-n' })}
+    ${o.dirty ? `<button type="button" class="btn main">${ic('save', 'sm')}저장</button>` : ibtn('save', '저장')}
+    ${ibtn('more', '더 보기')}
+  </div>`;
+}
+
+function strip(mode, o = {}) {
+  const colors = SW.map((c, i) => `<button type="button" class="sw" style="background:${c}" aria-label="색 ${i + 1}"${i === (o.color ?? 0) ? ' aria-pressed="true"' : ''}></button>`).join('');
+  const undo = `<span class="grow"></span>${ibtn('undo', '실행 취소')}${ibtn('redo', '다시 실행')}`;
+  if (mode === 'markup') return `<div class="strip">
+    ${ibtn('hl', '강조', { on: o.tool === 'hl' })}${ibtn('ul', '밑줄', { on: o.tool === 'ul' })}${ibtn('st', '취소선', { on: o.tool === 'st' })}
+    <span class="tsep"></span>${ibtn('note', '붙임 메모', { on: o.tool === 'note' })}${ibtn('text', '글 상자', { on: o.tool === 'text' })}${ibtn('shape', '도형', { on: o.tool === 'shape' })}${ibtn('sign', '서명', { on: o.tool === 'sign' })}
+    <span class="tsep"></span>${colors}${undo}</div>`;
+  if (mode === 'pen') return `<div class="strip">
+    ${ibtn('pen', '펜', { on: o.tool === 'pen' })}${ibtn('marker', '형광펜', { on: o.tool === 'marker' })}${ibtn('eraser', '지우개', { on: o.tool === 'eraser' })}
+    <span class="tsep"></span>${colors}<span class="tsep"></span>
+    <span class="slider">굵기<i style="--v:${o.w || 35}%"></i></span><span class="slider hide-n">투명도<i style="--v:${o.a || 100}%"></i></span>${undo}</div>`;
+  if (mode === 'pages') return `<div class="strip">
+    <button type="button" class="btn">${ic('plus', 'sm')}빈 쪽 추가</button>
+    <button type="button" class="btn">${ic('insert', 'sm')}PDF 끼워 넣기</button>
+    <span class="tsep"></span>${ibtn('rotate', '회전')}${ibtn('extract', '추출')}${ibtn('trash', '삭제')}${undo}</div>`;
+  return '';
+}
+
+function sidebar(tab = 'thumbs', o = {}) {
+  const tabs = [['outline', 'outline', '목차'], ['thumbs', 'thumbs', '작은 쪽'], ['bookmarks', 'bookmark', '북마크'], ['notes', 'notes', '주석']];
+  const seg = `<div class="seg" role="tablist">${tabs.map(([k, i, t]) => `<button type="button" role="tab" aria-label="${t}" title="${t}"${k === tab ? ' aria-pressed="true"' : ''}>${ic(i, 'sm')}</button>`).join('')}</div>`;
+  let body = '';
+  if (tab === 'thumbs') {
+    const cur = o.page || 1;
+    body = `<div class="thumbs">${[1, 2, 3, 4].map(n => `<div class="thumb${n === cur ? ' on' : ''}">${mini({ bm: n === 3 })}<span>${n}</span></div>`).join('')}</div>`;
+  } else if (tab === 'outline') {
+    body = `<h4>문서 목차</h4><ul class="slist">${OUTLINE.map(([t, p, d], i) => `<li class="${d === 1 ? 'sub' : d === 2 ? 'sub2' : ''}${i === 4 ? ' on' : ''}">${d === 0 ? ic(i < 4 ? 'down' : 'chev', 'sm') : ''}<span class="t">${t}</span><span class="n">${p}</span></li>`).join('')}</ul>`;
+  } else if (tab === 'bookmarks') {
+    body = `<h4>내 북마크</h4><ul class="slist">
+      <li class="on">${ic('bookmark', 'sm')}<span class="two">퇴비 비율 표<small>7쪽</small></span></li>
+      <li>${ic('bookmark', 'sm')}<span class="two">물 주는 시간<small>10쪽</small></span></li>
+      <li>${ic('bookmark', 'sm')}<span class="two">여름 작물 목록<small>16쪽</small></span></li>
+      <li style="color:var(--accent-text)">${ic('plus', 'sm')}<span class="t">이 쪽에 북마크 추가</span></li></ul>
+      <div class="foot">북마크는 이 브라우저에 저장됩니다. 끌어서 순서를 바꿀 수 있습니다.</div>`;
+  } else if (tab === 'notes') {
+    body = `<div class="chips" role="group" aria-label="색으로 거르기"><button type="button" style="background:var(--fill)" aria-label="모든 색" aria-pressed="true"></button>${SW.slice(0, 4).map((c, i) => `<button type="button" style="background:${c}" aria-label="색 ${i + 1}"></button>`).join('')}</div>
+      <h4>1쪽 · 3개</h4><ul class="slist">
+      <li class="on"><span class="mk" style="background:#ffd60a"></span><span class="two">강조<small>도시에서도 작은 상자 하나면…</small></span></li>
+      <li><span class="mk" style="background:#ffd60a"></span><span class="two">메모<small>베란다 햇빛 시간 재 보기</small></span></li>
+      <li><span class="mk" style="background:#ff6b6b"></span><span class="two">펜 판서<small>획 4개</small></span></li></ul>
+      <h4>5쪽 · 2개</h4><ul class="slist">
+      <li><span class="mk" style="background:#34c759"></span><span class="two">밑줄<small>물빠짐이 좋은 흙을…</small></span></li>
+      <li><span class="mk" style="background:#0a84ff"></span><span class="two">글 상자<small>마사토 3 : 상토 7</small></span></li></ul>`;
+  } else if (tab === 'find') {
+    body = `<h4>“퇴비” 7곳 찾음</h4><ul class="slist">
+      <li class="on"><span class="two">1쪽<small>…남은 채소 껍질은 <b>퇴비</b>로 돌려…</small></span></li>
+      <li><span class="two">5쪽<small>…흙과 <b>퇴비</b>를 섞는 비율은…</small></span></li>
+      <li><span class="two">7쪽<small><b>퇴비</b> 만들기</small></span></li>
+      <li><span class="two">7쪽<small>…<b>퇴비</b> 통은 그늘에 두고…</small></span></li>
+      <li><span class="two">8쪽<small>…덜 익은 <b>퇴비</b>는 산도를…</small></span></li>
+      <li><span class="two">13쪽<small>…봄에는 <b>퇴비</b>를 먼저…</small></span></li></ul>
+      <div class="foot">대소문자 구분 끔 · 낱말 단위 끔</div>`;
+  }
+  return `<aside class="side">${tab === 'find' ? '' : seg}${body}</aside>`;
+}
+
+// 문서 쪽. 내용 위에 주석을 얹는다.
+function page1(o = {}) {
+  const t = o.mark || {};
+  const s1 = t.hl ? '<mark class="hl-y">도시에서도 작은 상자 하나면 텃밭을 시작할 수 있습니다.</mark>' : (t.sel ? '<span class="selrange">도시에서도 작은 상자 하나면 텃밭을 시작할 수 있습니다.</span>' : '도시에서도 작은 상자 하나면 텃밭을 시작할 수 있습니다.');
+  const find = w => o.find ? `<span class="findhit${o.find === w ? ' cur' : ''}">${w}</span>` : w;
+  return `<div class="paper${o.sepia ? ' sepia' : ''}">
+    <h3>도시 텃밭 안내서</h3><p class="k">베란다와 옥상에서 채소 기르기 · 예시 문서</p>
+    <h5>1. 시작하기</h5>
+    <p>${s1} 햇빛이 하루 네 시간 넘게 드는 자리를 먼저 찾고, ${t.ul ? '<span class="ul">물이 잘 빠지는 화분과 흙</span>' : '물이 잘 빠지는 화분과 흙'}을 준비합니다.</p>
+    <p>${t.st ? '<span class="st">처음부터 큰 화분을 여러 개 사는 것이 좋습니다.</span> ' : ''}남은 채소 껍질은 ${find('퇴비')}로 돌려 흙을 기름지게 할 수 있습니다.</p>
+    <span class="ln" style="width:96%"></span><span class="ln" style="width:88%"></span><span class="ln" style="width:92%"></span>
+    <h5>텃밭 자리 고르기</h5>
+    <span class="ln" style="width:94%"></span><span class="ln" style="width:97%"></span><span class="ln" style="width:72%"></span>
+    <span class="ln" style="width:90%"></span><span class="ln" style="width:84%"></span>
+    ${o.over || ''}<span class="pno">1</span></div>`;
+}
+function page2(o = {}) {
+  return `<div class="paper${o.sepia ? ' sepia' : ''}"><h5 style="margin-top:0">필요한 도구</h5>
+    <span class="ln" style="width:92%"></span><span class="ln" style="width:97%"></span><span class="ln" style="width:80%"></span><span class="ln" style="width:94%"></span>
+    ${o.over || ''}<span class="pno">2</span></div>`;
+}
+// 펜 획: 굵기를 바꿔 가며 겹친 경로로 필압을 흉내 낸다.
+const ink = (color = '#e5484d') => `<svg class="ink" viewBox="0 0 400 520" aria-hidden="true">
+  <path d="M60 150 C 120 138, 210 142, 300 146" stroke="${color}" stroke-width="2.6" fill="none" stroke-linecap="round"/>
+  <path d="M300 146 C 318 147, 330 150, 338 156" stroke="${color}" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <path d="M318 206 c -22 -18, -52 -8, -48 14 c 4 22, 40 26, 56 6" stroke="${color}" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+  <path d="M332 214 l 22 -30 m -10 2 l 10 -2 l -2 10" stroke="${color}" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M250 268 c 10 -6, 26 -7, 40 -2" stroke="${color}" stroke-width="2.4" fill="none" stroke-linecap="round"/></svg>`;
+const marker = `<svg class="ink" viewBox="0 0 400 520" aria-hidden="true"><path d="M40 330 L 330 330" stroke="#34c759" stroke-opacity=".35" stroke-width="12" stroke-linecap="round"/></svg>`;
+
+function doc(o = {}) {
+  return `<div class="main"><div class="canvas">${page1(o)}${page2(o)}</div>${o.over || ''}</div>`;
+}
+
+function win(o = {}) {
+  const bar = toolbar(o);
+  const st = o.strip ? strip(o.mode, o.strip) : '';
+  const side = o.side === false ? '' : sidebar(o.sideTab, o);
+  const main = o.main || doc(o.doc || {});
+  return `<div class="hpv"${o.theme ? ` data-theme="${o.theme}"` : ''}><div class="win${o.short ? ' short' : ''}"${o.h ? ` style="height:${o.h}px"` : ''}>${bar}${o.banner || ''}${st}<div class="body">${side}${main}</div>${o.layer || ''}</div></div>`;
+}
+
+const sheet = (inner, cls = '') => `<div class="dim"></div><div class="sheet ${cls}" role="dialog">${inner}</div>`;
+const tog = on => `<span class="tog${on ? ' on' : ''}" role="switch" aria-checked="${on}"></span>`;
+
+const lockedBanner = `<div class="banner">${ic('lock')}<p><b>권한이 제한된 문서입니다</b><small>메모·펜 판서, 쪽 편집, 인쇄를 쓸 수 없습니다. 보기와 찾기는 쓸 수 있습니다.</small></p>
+  <button type="button" class="btn plain">권한 보기</button><button type="button" class="btn">${ic('key', 'sm')}소유자 암호로 풀기</button></div>`;
+
+const permPop = `<div class="pop" style="right:16px;top:8px;width:270px"><h6>이 문서의 권한</h6><div class="perm">
+  <span>${ic('view', 'sm')}보기·찾기</span><span class="state ok">${ic('check', 'sm')}허용</span>
+  <span>${ic('note', 'sm')}메모·펜 판서</span><span class="state no">${ic('x', 'sm')}막힘</span>
+  <span>${ic('form', 'sm')}양식 채우기</span><span class="state ok">${ic('check', 'sm')}허용</span>
+  <span>${ic('pages', 'sm')}쪽 추가·삭제·끼워 넣기</span><span class="state no">${ic('x', 'sm')}막힘</span>
+  <span>${ic('print', 'sm')}인쇄</span><span class="state no">${ic('x', 'sm')}막힘</span>
+  <span>${ic('outline', 'sm')}글 복사</span><span class="state no">${ic('x', 'sm')}막힘</span>
+  <span>${ic('bookmark', 'sm')}북마크(브라우저에 저장)</span><span class="state ok">${ic('check', 'sm')}허용</span></div>
+  <hr><p style="margin:4px;color:var(--label2);font-size:12px">문서를 만든 사람이 정한 권한입니다. 소유자 암호를 넣으면 모든 기능을 쓸 수 있습니다.</p></div>`;
+
+// ---------- 화면 목록 ----------
+const S = [];
+const add = (title, note, html, row) => S.push({ title, note, html, row });
+const H = t => S.push({ h: t });
+
+H('보기와 사이드바');
+add('주 화면', '연속 스크롤로 읽는 기본 화면. 왼쪽 사이드바의 「작은 쪽」 탭에서 쪽을 누르면 그 쪽으로 갑니다. 빨간 띠는 북마크한 쪽입니다.',
+  win({ mode: 'view', sideTab: 'thumbs' }));
+add('주 화면, 어두운 모드', '컴퓨터가 어두운 모드면 창과 사이드바가 어두워집니다. 문서 종이는 원래 색을 지킵니다.',
+  win({ mode: 'view', sideTab: 'thumbs', theme: 'dark', doc: { over: ink() } }));
+add('목차', 'PDF에 들어 있는 목차를 펼쳐 봅니다. 지금 읽는 절이 표시됩니다.',
+  win({ mode: 'view', sideTab: 'outline', page: 5 }));
+add('북마크', '내가 붙인 쪽 북마크입니다. 이름을 바꾸고 끌어서 순서를 바꿀 수 있습니다. 파일이 아니라 이 브라우저에 저장되므로 권한이 막힌 문서에서도 씁니다.',
+  win({ mode: 'view', sideTab: 'bookmarks', page: 7 }));
+add('주석 목록', '문서의 메모·강조·판서를 쪽별로 모아 봅니다. 색으로 거르고, 누르면 그 자리로 갑니다.',
+  win({ mode: 'markup', strip: { tool: 'hl' }, sideTab: 'notes', doc: { mark: { hl: 1, ul: 1 }, over: ink() } }));
+
+H('메모와 펜 판서');
+add('강조·밑줄·취소선', '글을 고르면 작은 막대가 떠서 강조, 밑줄, 취소선, 메모 달기를 바로 고릅니다.',
+  win({ mode: 'markup', strip: { tool: 'hl' }, sideTab: 'thumbs', doc: { mark: { sel: 1, ul: 1, st: 1 } },
+    layer: `<div class="minibar" style="left:calc(212px + 50% - 210px);top:196px">${ibtn('hl', '강조', { on: 1 })}${ibtn('ul', '밑줄')}${ibtn('st', '취소선')}<span class="tsep"></span>${ibtn('note', '메모 달기')}${ibtn('outline', '복사')}</div>` }));
+add('붙임 메모·글 상자·도형', '붙임 메모는 누르면 펼쳐지고, 글 상자는 쪽 위에 바로 씁니다. 도형은 사각·원·화살표를 그립니다.',
+  win({ mode: 'markup', strip: { tool: 'note' }, sideTab: 'thumbs', doc: { mark: { hl: 1 }, over:
+    `<span class="note-pin" style="left:352px;top:96px">${ic('note', 'sm')}</span>
+     <div class="note-pop" style="left:178px;top:124px"><b>메모 · 오늘 14:20</b>베란다 햇빛 시간 재 보기. 오전에만 들면 잎채소 위주로.</div>
+     <div class="tbox" style="left:220px;top:300px">마사토 3 : 상토 7</div>
+     <svg class="ink" viewBox="0 0 400 520" aria-hidden="true"><rect x="36" y="372" width="150" height="40" rx="4" stroke="#0a84ff" stroke-width="2" fill="none"/><path d="M190 392 h 36 m -8 -6 l 8 6 -8 6" stroke="#0a84ff" stroke-width="2" fill="none"/></svg>` } }));
+add('펜·형광펜·지우개', '펜은 필압을 받아 굵기가 달라집니다. 팝업에서 색, 굵기, 투명도를 고르고 지우개는 획 단위와 부분 지우기를 고릅니다.',
+  win({ mode: 'pen', strip: { tool: 'pen', color: 2, w: 30 }, sideTab: 'thumbs', doc: { over: ink() + marker },
+    layer: `<div class="pop" style="left:150px;top:96px;width:250px"><h6>펜</h6>
+      <div class="r"><span class="l">굵기</span><span class="slider"><i style="--v:30%"></i></span><span style="width:34px;text-align:right">2.0</span></div>
+      <div class="r"><span class="l">투명도</span><span class="slider"><i style="--v:100%"></i></span><span style="width:34px;text-align:right">100%</span></div>
+      <div class="r"><span class="l">필압 따라 굵기 바꾸기</span>${tog(1)}</div><hr>
+      <h6>지우개</h6><div class="seg" style="margin:0 4px"><button type="button" aria-pressed="true">획 전체</button><button type="button">지나간 부분만</button></div></div>` }));
+add('이미 있는 판서 고치기', '저장했다가 다시 연 문서에서도 판서와 메모를 골라 옮기고, 색과 굵기를 바꾸고, 지울 수 있습니다.',
+  win({ mode: 'pen', strip: { tool: 'pen', color: 2 }, sideTab: 'notes', dirty: 1, doc: { mark: { hl: 1 }, over: ink() +
+    `<div class="selbox" style="left:264px;top:180px;width:100px;height:58px"><i></i><i></i><i></i><i></i></div>` },
+    layer: `<div class="minibar" style="right:24px;top:248px"><span style="padding:0 6px;color:var(--label2)">획 2개</span>${SW.slice(0, 4).map((c, i) => `<button type="button" class="sw" style="background:${c}" aria-label="색 ${i + 1}"${i === 2 ? ' aria-pressed="true"' : ''}></button>`).join('')}<span class="tsep"></span>${ibtn('pen', '굵기')}${ibtn('trash', '지우기')}</div>` }));
+
+H('쪽 관리');
+const cells = (n, o = {}) => Array.from({ length: n }, (_, i) => {
+  const p = i + 1;
+  const isNew = o.newFrom && p >= o.newFrom && p < o.newFrom + 3;
+  return `<div class="gcell${(o.sel || []).includes(p) ? ' on' : ''}${isNew ? ' new' : ''}">${isNew ? '<span class="badge">새로 넣음</span>' : ''}${o.drop === p ? '<span class="dropbar"></span>' : ''}${mini({ blank: o.blank === p, cls: o.rot === p ? 'rot' : '', bm: p === 3 })}<span>${p}</span></div>`;
+}).join('');
+add('작은 쪽 관리', '「쪽」 도구를 누르면 문서 전체를 작은 쪽으로 늘어놓습니다. 여러 쪽을 골라 회전, 추출, 삭제하고, 끌어서 순서를 바꾸고, 빈 쪽을 넣습니다.',
+  win({ mode: 'pages', strip: {}, side: false, dirty: 1, main: `<div class="main"><div class="grid">${cells(12, { sel: [6, 7], blank: 4, rot: 9 })}</div>
+    <div class="gbar"><span style="color:var(--label2)">2쪽 고름</span><span class="grow"></span><button type="button" class="btn">${ic('rotate', 'sm')}회전</button><button type="button" class="btn">${ic('extract', 'sm')}새 PDF로 추출</button><button type="button" class="btn danger">${ic('trash', 'sm')}삭제</button></div></div>` }));
+add('다른 PDF를 끌어다 놓는 중', '파인더나 탐색기에서 PDF를 끌어 오면 놓일 자리에 파란 줄이 생기고, 몇 쪽이 어디에 들어가는지 알려 줍니다.',
+  win({ mode: 'pages', strip: {}, side: false, main: `<div class="main"><div class="grid">${cells(12, { drop: 5 })}</div>
+    <div class="ghost" style="left:44%;top:170px">${mini({ k: 5 })}<div><b>부록-작물 달력.pdf</b><small>3쪽</small></div><span class="cnt">3</span></div>
+    <div class="hint">4쪽 뒤에 3쪽을 넣습니다</div></div>` }));
+add('놓은 뒤', '새로 넣은 쪽은 잠시 초록 테두리로 표시됩니다. 바로 아래에서 실행 취소할 수 있습니다.',
+  win({ mode: 'pages', strip: {}, side: false, dirty: 1, sub: `1 / ${DOC.pages + 3}쪽`, main: `<div class="main"><div class="grid">${cells(12, { newFrom: 5 })}</div>
+    <div class="toast">부록-작물 달력.pdf에서 3쪽을 넣었습니다<button type="button" class="btn plain">실행 취소</button></div></div>` }));
+
+H('암호와 권한');
+add('암호 입력', '열기 암호가 걸린 PDF를 열면 암호를 묻습니다. 암호는 저장하지 않습니다.',
+  win({ mode: 'view', side: false, sub: '암호가 걸린 문서', lockIcon: 1, main: '<div class="main"></div>',
+    layer: sheet(`<div class="appicon">${ic('lock')}</div><h3>「강의 자료 3주차.pdf」에 암호가 걸려 있습니다</h3><p>문서를 열 암호를 넣어 주세요.</p>
+      <div class="inp">••••••••</div><div class="acts"><button type="button" class="btn main">열기</button><button type="button" class="btn">취소</button></div>`, 'center') }));
+add('틀린 암호', '암호가 틀리면 칸 아래에 알려 주고 다시 넣게 합니다. 모르는 암호를 알아내는 기능은 없습니다.',
+  win({ mode: 'view', side: false, sub: '암호가 걸린 문서', lockIcon: 1, theme: 'dark', main: '<div class="main"></div>',
+    layer: sheet(`<div class="appicon">${ic('lock')}</div><h3>「강의 자료 3주차.pdf」에 암호가 걸려 있습니다</h3><p>문서를 열 암호를 넣어 주세요.</p>
+      <div class="inp err">•••••</div><p class="errtxt">암호가 맞지 않습니다. 대소문자를 확인해 주세요.</p><div class="acts"><button type="button" class="btn main">열기</button><button type="button" class="btn">취소</button></div>`, 'center') }));
+add('권한이 제한된 문서', '문서를 만든 사람이 권한을 막아 두었으면 막힌 도구에 자물쇠가 붙고, 위 띠에서 까닭과 권한 목록을 봅니다.',
+  win({ mode: 'view', locked: { annot: 1, assemble: 1, print: 1 }, lockIcon: 1, banner: lockedBanner, sideTab: 'thumbs',
+    doc: {}, main: `<div class="main"><div class="canvas">${page1()}${page2()}</div>${permPop}</div>` }));
+add('소유자 암호로 권한 풀기', '소유자 암호를 넣으면 이 창을 닫을 때까지 모든 기능을 씁니다. 파일의 암호와 권한은 그대로 둡니다.',
+  win({ mode: 'view', locked: { annot: 1, assemble: 1, print: 1 }, lockIcon: 1, banner: lockedBanner, sideTab: 'thumbs',
+    layer: sheet(`<h3>소유자 암호로 권한 풀기</h3><p>문서를 만든 사람이 정한 소유자 암호를 넣어 주세요. 열기 암호와는 다릅니다.</p>
+      <div class="inp">••••••••••</div><div class="acts"><button type="button" class="btn">취소</button><button type="button" class="btn main">권한 풀기</button></div>`) }));
+const pcard = (title, items, locked, mode) => `<div class="hpv"><div class="pcard">${toolbar({ mode, locked, lockIcon: 1, noSide: 1, sub: '권한 제한' })}<div class="cap"><b>${title}</b><ul>${items.map(t => `<li>${t}</li>`).join('')}</ul></div></div></div>`;
+add('권한별로 달라지는 모습', '같은 도구 모음이 문서의 권한에 따라 이렇게 바뀝니다. 자물쇠가 붙은 도구는 눌러도 까닭만 알려 줍니다.',
+  `<div class="permcards">
+    ${pcard('주석만 허용', ['메모·펜 판서와 저장 가능', '쪽 추가·삭제·끼워 넣기 막힘', '인쇄 막힘, 글 복사 막힘'], { assemble: 1, print: 1 }, 'markup')}
+    ${pcard('쪽 조립만 허용', ['쪽 추가·삭제·회전·끼워 넣기 가능', '메모·펜 판서 막힘(양식 채우기는 허용 가능)', '인쇄는 저해상도만'], { annot: 1 }, 'pages')}
+    ${pcard('읽기만 허용', ['보기, 찾기, 북마크만 가능', '메모·판서·쪽 편집·인쇄·복사 모두 막힘', '소유자 암호로 풀 수 있음'], { annot: 1, assemble: 1, print: 1 }, 'view')}
+  </div>`);
+
+H('저장');
+add('저장하지 않은 변경', '고친 내용이 있으면 파일 이름 옆에 점이 찍히고 「저장」 단추가 눈에 띄게 바뀝니다. 탭을 닫으려 하면 물어봅니다.',
+  win({ mode: 'pen', strip: { tool: 'pen', color: 2 }, dirty: 1, sideTab: 'thumbs', doc: { over: ink() },
+    layer: sheet(`<div class="appicon">${ic('save')}</div><h3>저장하지 않은 변경이 있습니다</h3><p>메모 2개와 펜 판서 5획을 「도시 텃밭 안내서.pdf」에 저장할까요? 변경은 이 브라우저에 임시로 보관돼 있습니다(2분 전).</p>
+      <div class="acts"><button type="button" class="btn main">저장</button><button type="button" class="btn danger">저장하지 않고 닫기</button><button type="button" class="btn">취소</button></div>`, 'center') }));
+add('처음 저장할 때', '주소창으로 연 파일은 확장이 원본에 바로 쓸 수 없어, 처음 한 번만 같은 파일을 골라 달라고 안내합니다. 그 뒤로는 바로 저장합니다.',
+  win({ mode: 'markup', strip: { tool: 'hl' }, dirty: 1, sideTab: 'thumbs', doc: { mark: { hl: 1 } },
+    layer: sheet(`<h3>원본 파일에 저장하려면 한 번 골라 주세요</h3><p>브라우저 보안 때문에, 주소창으로 연 파일에 쓰려면 같은 파일을 한 번 골라야 합니다. 고른 뒤로는 이 파일을 바로 저장합니다.</p>
+      <div class="lrow" style="padding:8px 10px;border-radius:8px;background:var(--bg2)">${ic('doc')}<span class="l"><b>도시 텃밭 안내서.pdf</b><small>내려받기 폴더 · 2.4MB</small></span></div>
+      <div class="acts"><button type="button" class="btn plain">다른 이름으로 저장</button><span style="flex:1"></span><button type="button" class="btn">취소</button><button type="button" class="btn main">파일 고르기</button></div>`) }));
+add('다른 이름으로 저장', '웹에서 연 PDF나 새 사본은 다른 이름으로 저장합니다. 암호가 걸린 문서는 같은 암호와 권한을 지킬지 고릅니다.',
+  win({ mode: 'view', dirty: 1, lockIcon: 1, sideTab: 'thumbs',
+    layer: sheet(`<h3>다른 이름으로 저장</h3>
+      <div class="form-row"><label>파일 이름</label><div class="inp">강의 자료 3주차-메모.pdf</div></div>
+      <div class="form-row"><label>위치</label><div class="inp">내려받기 ${ic('down', 'sm')}</div></div>
+      <div class="form-row"><label>암호와 권한</label><div class="inp">원래대로 유지 ${ic('down', 'sm')}</div></div>
+      <div class="form-row"><label>메모·판서</label><div class="inp">함께 저장 ${ic('down', 'sm')}</div></div>
+      <div class="acts"><button type="button" class="btn">취소</button><button type="button" class="btn main">저장</button></div>`) }));
+
+H('그 밖의 기능');
+add('찾기', '찾은 곳을 사이드바에 문장과 함께 늘어놓고 문서에도 표시합니다. 위아래 화살표로 다음 곳으로 갑니다.',
+  win({ mode: 'view', search: '퇴비', sideTab: 'find', doc: { find: '퇴비' } }));
+add('보기 설정과 읽기 테마', '한 쪽·연속·두 쪽 보기, 확대, 읽기 테마(밝게·세피아·어둡게)를 고릅니다. 세피아는 종이 색을 바꿔 눈부심을 줄입니다.',
+  win({ mode: 'view', viewMenu: 1, sideTab: 'thumbs', doc: { sepia: 1 },
+    layer: `<div class="pop menu" style="right:96px;top:48px;width:210px"><div class="hd">쪽 표시</div>
+      <div class="r"><span class="ck"></span><span class="l">한 쪽씩</span></div><div class="r on"><span class="ck">${ic('check', 'sm')}</span><span class="l">연속 스크롤</span></div><div class="r"><span class="ck"></span><span class="l">두 쪽 나란히</span></div><hr>
+      <div class="hd">확대</div><div class="r"><span class="ck">${ic('check', 'sm')}</span><span class="l">폭 맞춤</span></div><div class="r"><span class="ck"></span><span class="l">쪽 맞춤</span></div><div class="r"><span class="ck"></span><span class="l">100%</span><span style="color:var(--label2)">⌘0</span></div><hr>
+      <div class="hd">읽기 테마</div><div class="r"><span class="ck"></span><span class="l">밝게</span></div><div class="r on"><span class="ck">${ic('check', 'sm')}</span><span class="l">세피아</span></div><div class="r"><span class="ck"></span><span class="l">어둡게</span></div></div>` }));
+add('인쇄', '인쇄 범위와 메모 포함 여부를 고른 뒤 브라우저 인쇄 창으로 넘어갑니다. 권한에 따라 고품질 인쇄가 막힐 수 있습니다.',
+  win({ mode: 'view', sideTab: 'thumbs',
+    layer: sheet(`<h3>인쇄</h3>
+      <div class="form-row"><label>범위</label><div class="seg"><button type="button" aria-pressed="true">전체</button><button type="button">지금 쪽</button><button type="button">고른 쪽</button></div></div>
+      <div class="form-row"><label>메모·판서</label>${tog(1)}<span style="color:var(--label2)">함께 인쇄</span></div>
+      <div class="lrow" style="padding:8px 10px;border-radius:8px;background:var(--bg2)">${ic('info')}<span class="l">이 문서는 저해상도 인쇄만 허용됩니다.</span></div>
+      <div class="acts"><button type="button" class="btn">취소</button><button type="button" class="btn main">인쇄 창 열기</button></div>`) }));
+add('암호 설정·변경', '소유자 권한이 있을 때 열기 암호와 소유자 암호, 허용할 권한을 정합니다. 암호는 AES-256으로 겁니다.',
+  win({ mode: 'view', sideTab: 'thumbs', h: 640,
+    layer: sheet(`<h3>암호와 권한</h3>
+      <div class="form-row"><label>열기 암호</label><div class="inp ph">없음(누구나 열 수 있음)</div></div>
+      <div class="form-row"><label>소유자 암호</label><div class="inp">••••••••</div></div>
+      <div class="group-h" style="margin-top:12px">허용할 기능</div><div class="group">
+      <div class="lrow"><span class="l">인쇄</span><span style="color:var(--label2)">고품질 ${ic('down', 'sm')}</span></div>
+      <div class="lrow"><span class="l">글·그림 복사</span>${tog(0)}</div>
+      <div class="lrow"><span class="l">메모·주석 달기</span>${tog(1)}</div>
+      <div class="lrow"><span class="l">양식 채우기</span>${tog(1)}</div>
+      <div class="lrow"><span class="l">쪽 추가·삭제·회전</span>${tog(0)}</div>
+      <div class="lrow"><span class="l">내용 수정</span>${tog(0)}</div></div>
+      <div class="acts"><button type="button" class="btn danger" style="margin-right:auto">암호 없애기</button><button type="button" class="btn">취소</button><button type="button" class="btn main">적용</button></div>`) }));
+add('손글씨 서명', '서명을 한 번 그려 저장해 두고 문서 아무 곳에나 넣습니다. 펜 도구와 같은 필압 획을 씁니다.',
+  win({ mode: 'markup', strip: { tool: 'sign' }, sideTab: 'thumbs',
+    layer: sheet(`<h3>서명 만들기</h3><p>아래 칸에 마우스나 펜으로 서명을 그려 주세요.</p>
+      <div style="height:110px;border-radius:8px;background:var(--bg2);position:relative;border:1px solid var(--sep)">
+      <svg viewBox="0 0 360 110" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><path d="M40 72 c 18 -40, 30 -44, 34 -20 s -10 30, 6 22 s 20 -36, 30 -18 s 2 20, 16 8 c 10 -8, 20 -10, 40 -6 c 30 6, 60 -4, 90 -10" stroke="var(--label)" stroke-width="2.4" fill="none" stroke-linecap="round"/><path d="M30 90 H 330" stroke="var(--label3)" stroke-dasharray="4 4"/></svg></div>
+      <div class="lrow" style="margin-top:8px"><span class="l" style="color:var(--label2)">저장한 서명 2개</span><button type="button" class="btn plain">지우고 다시</button></div>
+      <div class="acts"><button type="button" class="btn">취소</button><button type="button" class="btn main">저장하고 넣기</button></div>`) }));
+add('양식 채우기', 'PDF에 들어 있는 입력 칸을 바로 채웁니다. 주석 권한이 없어도 양식 채우기가 허용된 문서면 쓸 수 있습니다.',
+  win({ mode: 'markup', strip: { tool: 'text' }, title: '텃밭 분양 신청서.pdf', sub: '1 / 2쪽', sideTab: 'thumbs', dirty: 1,
+    main: `<div class="main"><div class="canvas"><div class="paper"><h3>텃밭 분양 신청서</h3><p class="k">예시 양식</p>
+      <p style="margin:12px 0 2px">신청인 이름</p><div class="field">김예시</div>
+      <p style="margin:0 0 2px">연락처</p><div class="field focus">010-0000-0000</div>
+      <p style="margin:0 0 2px">희망 구획</p><div class="field">B-12</div>
+      <div style="display:flex;gap:8px;align-items:center"><div class="field cb">✓</div><span>개인 정보 수집에 동의합니다</span></div>
+      <p style="margin:10px 0 2px">서명</p><div style="position:relative;height:46px"><span class="sigmark" style="inset:0"></span>
+      <svg viewBox="0 0 320 46" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><path d="M20 32 c 10 -22, 18 -24, 20 -10 s 6 14, 14 2 s 12 -14, 20 0 c 16 4, 40 -6, 70 -4" stroke="#1d1d1f" stroke-width="2" fill="none"/></svg></div>
+      <span class="pno">1</span></div></div></div>` }));
+
+H('여는 상태와 오류');
+add('빈 화면', '아무 파일도 열지 않았을 때입니다. PDF를 끌어다 놓거나 「파일 열기」로 엽니다. 최근 문서는 이 브라우저에만 남습니다.',
+  win({ mode: 'view', side: false, title: 'Hossam PDF Viewer', sub: '열린 문서 없음', main: `<div class="main"><div class="empty">
+    <div class="dropzone">${ic('doc')}<b>PDF를 여기에 끌어다 놓으세요</b><span>또는</span><button type="button" class="btn main">${ic('open', 'sm')}파일 열기</button></div>
+    <div class="recent"><h4>최근 문서</h4><div class="group">
+      <div class="lrow">${ic('doc', 'sm')}<span class="l">도시 텃밭 안내서.pdf<small>어제 · 메모 5개</small></span></div>
+      <div class="lrow">${ic('lock', 'sm')}<span class="l">강의 자료 3주차.pdf<small>12월 15일 · 암호 걸림</small></span></div></div></div></div></div>` }));
+add('열 수 없는 파일', 'PDF가 아니거나 손상된 파일이면 까닭과 할 수 있는 일을 알려 줍니다.',
+  win({ mode: 'view', side: false, title: '회의록 최종.pdf', sub: '열 수 없음', main: '<div class="main"></div>',
+    layer: sheet(`<div class="appicon" style="color:var(--orange)">${ic('warn')}</div><h3>「회의록 최종.pdf」를 열 수 없습니다</h3><p>파일이 손상됐거나 PDF가 아닙니다. 파일을 만든 프로그램에서 PDF로 다시 저장해 보세요.</p>
+      <div class="acts"><button type="button" class="btn main">다른 파일 열기</button><button type="button" class="btn">닫기</button></div>`, 'center') }));
+add('큰 PDF 여는 중', '쪽이 많은 문서는 앞쪽부터 바로 보여 주고, 작은 쪽 그림은 뒤에서 차례로 만듭니다.',
+  win({ mode: 'view', title: '농업 기술 연감 2026.pdf', sub: '불러오는 중 · 1 / 812쪽', sideTab: 'thumbs', main: `<div class="main"><div class="canvas">${page1()}</div>
+    <div class="toast" style="background:var(--sheet);color:var(--label)"><span>작은 쪽 그림 만드는 중 · 212 / 812</span><span class="progress" style="width:120px"><i style="--v:26%"></i></span></div></div>` }));
+
+H('확장 팝업과 설정');
+add('확장 아이콘을 눌렀을 때', '툴바의 확장 아이콘을 누르면 열립니다. 지금 탭의 PDF를 뷰어로 열고, 파일 열기와 최근 문서로 갑니다. 파일 주소 접근이 꺼져 있으면 켜는 방법을 알려 줍니다.',
+  `<div class="row2"><div class="hpv"><div class="popup"><header><span class="logo">${ic('view')}</span><span><b>Hossam PDF Viewer</b><small>이 탭: example.org의 PDF</small></span></header>
+    <div class="sec"><button type="button" class="btn main" style="width:100%">${ic('view', 'sm')}이 탭의 PDF를 뷰어로 열기</button></div>
+    <div class="sec"><div class="lrow">${ic('open', 'sm')}<span class="l">파일 열기…</span></div><div class="lrow">${ic('doc', 'sm')}<span class="l">도시 텃밭 안내서.pdf<small>어제</small></span></div></div>
+    <div class="sec"><div class="warnbox">${ic('warn')}<div><p><b>내 컴퓨터의 PDF를 자동으로 열지 못합니다</b></p><p style="color:var(--label2)">확장 설정에서 「파일 URL에 대한 액세스 허용」을 켜 주세요.</p><button type="button" class="btn">확장 설정 열기</button></div></div></div>
+    <div class="sec"><div class="lrow">${ic('gear', 'sm')}<span class="l">설정</span>${ic('chev', 'sm')}</div></div></div></div>
+    <div class="hpv" data-theme="dark"><div class="popup"><header><span class="logo">${ic('view')}</span><span><b>Hossam PDF Viewer</b><small>이 탭: PDF 아님</small></span></header>
+    <div class="sec"><div class="lrow">${ic('open', 'sm')}<span class="l">파일 열기…</span></div><div class="lrow">${ic('doc', 'sm')}<span class="l">도시 텃밭 안내서.pdf<small>어제</small></span></div><div class="lrow">${ic('lock', 'sm')}<span class="l">강의 자료 3주차.pdf<small>12월 15일</small></span></div></div>
+    <div class="sec"><div class="lrow">${ic('web', 'sm')}<span class="l">웹 PDF 자동으로 열기<small>켜면 모든 사이트 접근 권한을 따로 묻습니다</small></span>${tog(0)}</div></div>
+    <div class="sec"><div class="lrow">${ic('gear', 'sm')}<span class="l">설정</span>${ic('chev', 'sm')}</div></div></div></div></div>`);
+add('환경 설정', '여는 방식, 펜과 메모 기본값, 저장 방식, 북마크와 임시 보관 자료를 정합니다.',
+  `<div class="hpv"><div class="win" style="height:520px"><div class="tb"><div class="title"><b>Hossam PDF Viewer 설정</b><small>버전 0.1.0 · 예시</small></div></div><div class="settings">
+    <nav><div class="on">${ic('open', 'sm')}여는 방식</div><div>${ic('pen', 'sm')}펜과 메모</div><div>${ic('save', 'sm')}저장</div><div>${ic('bookmark', 'sm')}북마크와 보관 자료</div><div>${ic('info', 'sm')}정보와 라이선스</div></nav>
+    <section><h3>여는 방식</h3>
+      <div class="group-h">내 컴퓨터의 PDF</div><div class="group">
+        <div class="lrow"><span class="l">주소창으로 연 PDF를 이 뷰어로 열기<small>파일 URL 접근이 켜져 있어야 합니다 · 지금 켜짐</small></span>${tog(1)}</div></div>
+      <div class="group-h">웹의 PDF</div><div class="group">
+        <div class="lrow"><span class="l">주소가 .pdf로 끝나는 웹 문서를 자동으로 열기<small>켜면 모든 사이트에 대한 접근 권한을 묻습니다</small></span>${tog(0)}</div>
+        <div class="lrow"><span class="l">확장 아이콘으로만 열기<small>권한을 넓히지 않고 필요할 때만 엽니다</small></span>${tog(1)}</div></div>
+      <div class="group-h">처음 열 때</div><div class="group">
+        <div class="lrow"><span class="l">쪽 표시</span><span style="color:var(--label2)">연속 스크롤 ${ic('down', 'sm')}</span></div>
+        <div class="lrow"><span class="l">사이드바</span><span style="color:var(--label2)">작은 쪽 ${ic('down', 'sm')}</span></div></div>
+    </section></div></div></div>`);
+
+// ---------- 그리기 ----------
+let n = 0;
+document.getElementById('out').innerHTML = S.map(s => {
+  if (s.h) return `<h2>${s.h}</h2>`;
+  n += 1;
+  return `<figure class="board" id="S${n}"><figcaption><b>S${n} ${s.title}</b><span>${s.note}</span></figcaption>${s.html}</figure>`;
+}).join('').replace(/<\/h2>(.*?)(?=<h2>|$)/gs, '</h2><div class="boards">$1</div>');
+
+// 시안 전체 화면 모드(고정 어두운 화면은 그대로 둔다)
+const fixedDark = [...document.querySelectorAll('.hpv[data-theme=dark]')];
+document.querySelectorAll('.mode-switch button').forEach(b => b.onclick = () => {
+  const dark = b.dataset.mode === 'dark';
+  document.querySelectorAll('.mode-switch button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  document.getElementById('wrap').classList.toggle('dark', dark);
+  document.querySelectorAll('.hpv').forEach(h => { if (!fixedDark.includes(h)) dark ? h.setAttribute('data-theme', 'dark') : h.removeAttribute('data-theme'); });
+});
+</script>
+</body>
+</html>
