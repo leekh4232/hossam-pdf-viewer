@@ -129,11 +129,14 @@ body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,
 [data-markup] .layer.links a,.selbox.still{pointer-events:none}
 [data-markup]:not([data-markup-tool=hl],[data-markup-tool=ul],[data-markup-tool=st],[data-markup-tool=marker-text]) .page{cursor:crosshair}
 /* a pen draws over annotations too, and on a touch screen a drag draws instead of scrolling */
-[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser]) .page{touch-action:none}
-[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser]) .layer.annots .hit{pointer-events:none}
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .page{touch-action:none}
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .layer.annots .hit{pointer-events:none}
 .preview{inset:0;width:100%;height:100%;overflow:visible}
 .preview path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .preview .erase{stroke:rgba(120,120,128,.4)}
+/* the lines of 지워지는 펜 fade away together (FADE_OUT in markup.ts) */
+.preview.gone{opacity:0;transition:opacity .5s}
+@media (prefers-reduced-motion:reduce){.preview.gone{transition:none}}
 /* a bar or card beside what it is for: under it, or over it (.up), from its right edge (.end) */
 .float{margin-top:8px}
 .float.up{margin-top:-8px;translate:0 -100%}
@@ -384,6 +387,8 @@ body[data-present] .strip{position:fixed;z-index:3;left:16px;bottom:16px;height:
 body[data-present] .strip>:not([data-tool][aria-pressed=true],.sw[aria-pressed=true]),body[data-present] #pens{display:none}
 body[data-present] .strip .ibtn{background:none;color:inherit}
 body[data-present] .strip .sw{box-shadow:inset 0 0 0 1px rgba(255,255,255,.45)}
+/* 지워지는 펜 is of 발표 모드 only */
+body:not([data-present]) .strip [data-tool=fade]{display:none}
 
 /* ---------- 환경 설정 (S31) ---------- */
 .settings{flex:1;min-height:0;display:flex}

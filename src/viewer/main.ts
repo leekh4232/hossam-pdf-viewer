@@ -741,6 +741,12 @@ document.addEventListener('keydown', (event) => {
   } else if (action === 'present') {
     if (presenting) stopPresenting();
     else startPresenting();
+  } else if (action === 'fade' || action === 'board') {
+    // the keys of 발표 모드 have nothing to do without it
+    if (!presenting) return;
+    if (action === 'board') void addBoard();
+    else if (markup.fading) setMode('view'); // its key turns 지워지는 펜 off too
+    else pickTool('fade');
   } else if (action === 'view') {
     // in 발표 모드 the key that has nothing else to do ends it
     if (shownMode !== 'view') setMode('view');
@@ -749,12 +755,18 @@ document.addEventListener('keydown', (event) => {
   } else if (action.startsWith('color')) {
     // only the 메모·펜 mode has colors to pick
     if (!markup.pickColor(Number(action.slice(5)) - 1)) return;
-  } else if (allowsMode('markup')) {
-    if (shownMode !== 'markup') setMode('markup');
-    markup.pickTool(action as 'pen' | 'marker' | 'text');
+  } else {
+    pickTool(action as 'pen' | 'marker' | 'text');
   }
   event.preventDefault();
 });
+
+/** Picks a tool of the 메모·펜 mode, turning the mode on, when the document allows it; when it does not, says why. */
+function pickTool(tool: 'pen' | 'marker' | 'text' | 'fade'): void {
+  if (!allowsMode('markup')) return;
+  if (shownMode !== 'markup') setMode('markup');
+  markup.pickTool(tool);
+}
 
 // ---------- full screen ----------
 
@@ -768,36 +780,45 @@ document.addEventListener('fullscreenchange', () => {
   fullBtn.setAttribute('aria-pressed', String(full));
   fullBtn.title = full ? '전체 화면 끝내기' : '전체 화면';
   fullBtn.querySelector('use')!.setAttribute('href', full ? '#i-unfull' : '#i-full');
-  if (full) void navigator.keyboard?.lock(['Escape']).catch(() => {});
-  else {
+  if (full) {
+    void navigator.keyboard?.lock(['Escape']).catch(() => {});
+    if (presenting) presenting.inFull = true;
+  } else {
     navigator.keyboard?.unlock();
-    stopPresenting(); // as when Esc is held: 발표 모드 is on the whole screen
+    // as when Esc is held: 발표 모드 is on the whole screen. The news of a full
+    // screen left just before may come after another 발표 모드 has started,
+    // which goes on until a full screen of its own ends.
+    if (presenting?.inFull) stopPresenting();
   }
 });
 
 // ---------- 발표 모드 ----------
 
 // One page at a time, fit to a black screen in full screen without the bars
-// around it, from the toolbar button or its key. The page keys, PageDown and
-// the wheel turn the pages, and the keys of the pen tools draw on them as in
+// around it, from the toolbar button or its key. The page keys and the wheel
+// turn the pages, and the keys of the pen tools draw on them as in
 // the 메모·펜 mode; a small mark in a corner shows the tool and its color
-// (CSS). Afterwards the view goes back to its layout and zoom, on the page
+// (CSS). Its own keys pick 지워지는 펜, whose lines fade away and leave
+// nothing in the document, and add a blank page after the one shown (빈 칠판
+// 쪽). Afterwards the view goes back to its layout and zoom, on the page
 // shown last.
 /**
- * The layout and zoom before 발표 모드, and the full screen it asked for,
- * none when the window was in full screen already; null while it is off.
+ * The layout and zoom before 발표 모드, the full screen it asked for, none when
+ * the window was in full screen already, and whether it is in full screen;
+ * null while it is off.
  */
-let presenting: { layout: Layout; fit: Fit; zoom: number; full: Promise<void> | null } | null = null;
+let presenting: { layout: Layout; fit: Fit; zoom: number; full: Promise<void> | null; inFull: boolean } | null = null;
 
 function startPresenting(): void {
   if (shownMode === 'pages') setMode('view');
   find.close();
-  const full = document.fullscreenElement ? null : document.documentElement.requestFullscreen().catch(() => {});
-  presenting = { layout: view.layout, fit: view.fit, zoom: view.zoom, full };
+  const inFull = document.fullscreenElement !== null;
+  const full = inFull ? null : document.documentElement.requestFullscreen().catch(() => {});
+  presenting = { layout: view.layout, fit: view.fit, zoom: view.zoom, full, inFull };
   document.body.toggleAttribute('data-present', true);
   view.setFit('page');
   view.setLayout('single');
-  main.focus(); // PageDown and PageUp go to the pages
+  main.focus(); // the keys that scroll go to the pages
 }
 
 function stopPresenting(): void {
@@ -805,11 +826,19 @@ function stopPresenting(): void {
   const { layout, fit, zoom, full } = presenting;
   presenting = null;
   document.body.removeAttribute('data-present');
+  markup.endFading();
   if (fit === 'none') view.setZoom(zoom);
   else view.setFit(fit);
   view.setLayout(layout);
   // its own full screen goes with it, even one still coming
   void full?.then(() => document.exitFullscreen()).catch(() => {});
+}
+
+/** 빈 칠판 쪽: a blank page after the one shown, added as the 「쪽」 mode adds one, and on to it. */
+async function addBoard(): Promise<void> {
+  if (!permissions.permit('assemble')) return;
+  const at = view.page + 1;
+  if (await organizer.addBlank(at)) view.goTo({ page: at, y: null });
 }
 
 byId('present-btn').addEventListener('click', startPresenting);
@@ -842,19 +871,21 @@ main.addEventListener(
 
 // ---------- start ----------
 
-settings = await loadSettings();
+/** Takes 환경 설정; its keys, colors and the time 지워지는 펜 lasts count at once. */
+function useSettings(loaded: Settings): void {
+  settings = loaded;
+  markup.setColors(settings.penColors, settings.markerColors);
+  markup.fadeSeconds = settings.fadeSeconds;
+}
+
+useSettings(await loadSettings());
 view.setLayout(settings.layout);
 if (settings.side === 'none') sideOpen = false;
 else tab = settings.side;
-markup.setColors(settings.penColors, settings.markerColors);
 if (settings.rememberTools && settings.tools) markup.useTools(settings.tools);
-// 환경 설정 may change in its own tab meanwhile: its keys and colors count at once, what it says about opening from the next document
+// 환경 설정 may change in its own tab meanwhile: what it says about opening counts from the next document
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
-  void loadSettings().then((loaded) => {
-    settings = loaded;
-    markup.setColors(settings.penColors, settings.markerColors);
-  });
+  if (!document.hidden) void loadSettings().then(useSettings);
 });
 
 const params = new URLSearchParams(location.search);

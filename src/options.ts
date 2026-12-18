@@ -48,6 +48,9 @@ choiceFor(byId<HTMLSelectElement>('layout'), 'layout');
 choiceFor(byId<HTMLSelectElement>('side'), 'side');
 choiceFor(byId<HTMLSelectElement>('save-to'), 'saveTo');
 byId('reset-tools').addEventListener('click', () => void saveSetting('tools', null));
+const fadeSeconds = byId<HTMLSelectElement>('fade-seconds');
+fadeSeconds.value = String(settings.fadeSeconds);
+fadeSeconds.addEventListener('change', () => void saveSetting('fadeSeconds', Number(fadeSeconds.value)));
 
 // ---------- the colors of the pen and the marker ----------
 
@@ -103,7 +106,7 @@ keyError.setAttribute('role', 'alert');
 /** Shows each action's keys again. */
 const showKeys: (() => void)[] = [];
 /** The actions shown under 「쪽 넘기기와 발표」. */
-const PAGE_ACTIONS = ['next', 'prev', 'present'];
+const PAGE_ACTIONS = ['next', 'prev', 'present', 'fade', 'board'];
 
 /** A button showing `text` that waits for a key while pressed and gives it to `got`, '' for Backspace or Delete. */
 function keyButton(text: string, label: string, got: (code: string) => void): HTMLButtonElement {

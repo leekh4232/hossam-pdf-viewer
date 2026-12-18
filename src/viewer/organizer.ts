@@ -158,8 +158,7 @@ export class Organizer {
   private act(name: string | undefined): void {
     const pages = this.pages;
     if (name === 'blank') {
-      const at = this.after;
-      void this.assemble({ op: 'blank', at }, [at]);
+      void this.addBlank(this.after);
     } else if (name === 'insert') {
       void this.pickFile(this.after);
     } else if (name === 'rotate') {
@@ -172,6 +171,11 @@ export class Organizer {
         if (done) showToast(`${pages.length}쪽을 지웠습니다`, this.undo);
       });
     }
+  }
+
+  /** Adds a blank page at `at`, the size of the page before it, and picks it; says whether it was added. 빈 칠판 쪽 of 발표 모드 adds its page here too. */
+  addBlank(at: number): Promise<boolean> {
+    return this.assemble({ op: 'blank', at }, [at]);
   }
 
   /** Asks the worker for a change of the pages, then picks `then` of the pages it leaves; says whether it was made. */

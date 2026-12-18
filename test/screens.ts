@@ -546,6 +546,8 @@ try {
     await press('[', 1);
     await press('ArrowRight', 2);
     await press('ArrowLeft', 1);
+    await press('PageDown', 2);
+    await press('PageUp', 1);
     // partway down a page, going back starts at its own top
     await press('ArrowDown', 2);
     await main.evaluate((el) => (el.scrollTop += 300));
@@ -567,10 +569,13 @@ try {
     await choose('[data-layout="two"]');
     await press('ArrowDown', 3);
     await press('ArrowUp', 1);
-    // 한 쪽 보기
+    // 한 쪽 보기: Page Up goes to the top of the page before, as [ does
     await choose('[data-layout="single"]');
     await press(']', 2);
     await press('[', 1);
+    await press('PageDown', 2);
+    await press('PageUp', 1);
+    assert.equal((await scrolled()).top, 0);
     await choose('[data-layout="continuous"]');
   });
 
@@ -635,6 +640,65 @@ try {
     await presenting.waitFor({ state: 'detached' });
     if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
     return `전체 화면 ${full ? '들어감' : '되지 않음'}`;
+  });
+
+  await check('지워지는 펜과 빈 칠판 쪽', async () => {
+    const presenting = viewer.locator('body[data-present]');
+    const shown = viewer.locator('.page.shown');
+    const dirty = viewer.locator('#doc-dirty');
+    await viewer.keyboard.press('f');
+    await presenting.waitFor();
+    await pageShown(viewer, '2 / 3쪽');
+    // L picks 지워지는 펜, which the mark in the corner shows
+    await viewer.keyboard.press('l');
+    await viewer.locator('#strip').waitFor();
+    assert.equal(await viewer.evaluate(() => document.body.dataset.markupTool), 'fade');
+    const marked = await viewer.locator('#strip > :visible').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+    assert.ok(marked.length === 2 && marked[0] === '지워지는 펜', marked.join());
+    // its lines go into no document and fade away together 3 seconds after the last one
+    const lines = shown.locator('.layer.boxes .preview');
+    const box = (await shown.boundingBox())!;
+    for (const y of [0.4, 0.5]) await drag(viewer, [box.x + box.width * 0.3, box.y + box.height * y], [box.x + box.width * 0.7, box.y + box.height * y]);
+    await waitForCount(lines, 2);
+    const drawn = Date.now();
+    await shot(viewer, 'present-fade');
+    await waitForCount(lines, 0);
+    const lasted = Date.now() - drawn;
+    assert.ok(lasted >= 2500, `${lasted}ms`);
+    // the toolbar with its dot is hidden in 발표 모드, so the dot's own attribute tells
+    assert.ok(await dirty.evaluate((el: HTMLElement) => el.hidden));
+    // L again goes back to the 보기 mode
+    await viewer.keyboard.press('l');
+    await viewer.locator('#strip').waitFor({ state: 'hidden' });
+    // W puts a blank white page after the one shown and goes to it, and so does Insert
+    await viewer.keyboard.press('w');
+    await pageShown(viewer, '3 / 4쪽');
+    await viewer.waitForFunction(() => !document.getElementById('doc-dirty')!.hidden);
+    const canvas = shown.locator('canvas');
+    await canvas.waitFor();
+    const middle = await canvas.evaluate((el: HTMLCanvasElement) => [...el.getContext('2d')!.getImageData(el.width / 2, el.height / 2, 1, 1).data].join());
+    assert.equal(middle, '255,255,255,255');
+    await shot(viewer, 'present-board');
+    await viewer.keyboard.press('Insert');
+    await pageShown(viewer, '4 / 5쪽');
+    // after 발표 모드 the pages show again: each blank page is the size of the page before it, and undone like any page added
+    await viewer.keyboard.press('f');
+    await presenting.waitFor({ state: 'detached' });
+    const pages = viewer.locator('.page');
+    const sizes = await pages.evaluateAll((els: HTMLElement[]) => els.slice(1, 4).map((el) => `${el.offsetWidth}×${el.offsetHeight}`));
+    assert.deepEqual(sizes, [sizes[0], sizes[0], sizes[0]]);
+    await viewer.keyboard.press('Control+z');
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(pages, 3);
+    await dirty.waitFor({ state: 'hidden' });
+    // without 발표 모드 their keys do nothing
+    await viewer.keyboard.press('w');
+    await viewer.keyboard.press('Insert');
+    await viewer.keyboard.press('l');
+    await viewer.waitForTimeout(300);
+    assert.equal(await pages.count(), 3);
+    assert.ok(await viewer.locator('#strip').isHidden());
+    return `선이 ${lasted}ms 뒤 사라짐`;
   });
 
   await check('최근 문서', async () => {
@@ -1366,8 +1430,9 @@ try {
       assert.ok(width > 800, `section ${width}px wide`);
       /** Each action's keys, then its + button. */
       const keysShown = () => options.locator('#sec-keys .keys').evaluateAll((boxes) => boxes.map((box) => [...box.children].map((button) => button.textContent).join(' ')));
-      const first = ['P', 'H', 'T', 'Esc', '] ↓ →', '[ ↑ ←', 'F', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+      const first = ['P', 'H', 'T', 'Esc', '] ↓ → Page Down', '[ ↑ ← Page Up', 'F', 'L', 'W Insert', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
       assert.deepEqual(await keysShown(), first.map((keys) => `${keys} +`));
+      assert.deepEqual(await options.locator('#page-keys .l').allInnerTexts(), ['다음 쪽', '이전 쪽', '발표 모드', '지워지는 펜', '빈 칠판 쪽']);
       const penKey = options.locator('#tool-keys .key').first();
       await penKey.click();
       assert.equal(await penKey.innerText(), '키를 누르세요');
@@ -1387,10 +1452,11 @@ try {
       await addKey('발표 모드').click();
       await options.keyboard.press('ArrowLeft');
       assert.equal(await text(options, '#sec-keys .errtxt'), '← 키는 이미 「이전 쪽」에 쓰고 있습니다');
-      assert.deepEqual((await keysShown()).slice(4, 7), ['] ↓ N +', '[ ↑ ← +', 'F +']);
+      assert.deepEqual((await keysShown()).slice(4, 7), ['] ↓ Page Down N +', '[ ↑ ← Page Up +', 'F +']);
       await shot(options, 'settings-keys-more');
       // the marker's list: a color changed, then one added
       await options.getByRole('tab', { name: '펜과 메모' }).click();
+      assert.equal(await options.locator('#fade-seconds').inputValue(), '3');
       const markerList = options.locator('#marker-colors input[type=color]');
       const add = options.locator('#marker-colors').getByRole('button', { name: '색 더하기' });
       await waitForCount(markerList, 4);

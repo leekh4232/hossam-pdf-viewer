@@ -31,18 +31,30 @@ export const KEY_ACTIONS: readonly (readonly [action: string, name: string, keys
   ['marker', '형광펜', ['KeyH']],
   ['text', '글 상자', ['KeyT']],
   ['view', '보기(마우스)', ['Escape']],
-  ['next', '다음 쪽', ['BracketRight', 'ArrowDown', 'ArrowRight']],
-  ['prev', '이전 쪽', ['BracketLeft', 'ArrowUp', 'ArrowLeft']],
+  ['next', '다음 쪽', ['BracketRight', 'ArrowDown', 'ArrowRight', 'PageDown']],
+  ['prev', '이전 쪽', ['BracketLeft', 'ArrowUp', 'ArrowLeft', 'PageUp']],
   ['present', '발표 모드', ['KeyF']],
+  ['fade', '지워지는 펜', ['KeyL']],
+  ['board', '빈 칠판 쪽', ['KeyW', 'Insert']],
   ...Array.from({ length: MAX_COLORS }, (_, i) => [`color${i + 1}`, `색 ${i + 1}`, [`Digit${(i + 1) % 10}`]] as const),
 ];
 
-/** The keys a shortcut can be: a letter, a digit, Esc, [ or ], or an arrow. */
-export const SHORTCUT_KEYS = /^(Key[A-Z]|Digit\d|Escape|Bracket(Left|Right)|Arrow(Up|Down|Left|Right))$/;
+/** The keys a shortcut can be: a letter, a digit, Esc, [ or ], an arrow, Page Up or Page Down, or Insert. */
+export const SHORTCUT_KEYS = /^(Key[A-Z]|Digit\d|Escape|Bracket(Left|Right)|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Insert)$/;
 
-const KEY_NAMES: Record<string, string> = { Escape: 'Esc', BracketLeft: '[', BracketRight: ']', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
+const KEY_NAMES: Record<string, string> = {
+  Escape: 'Esc',
+  BracketLeft: '[',
+  BracketRight: ']',
+  ArrowUp: '↑',
+  ArrowDown: '↓',
+  ArrowLeft: '←',
+  ArrowRight: '→',
+  PageUp: 'Page Up',
+  PageDown: 'Page Down',
+};
 
-/** A key as 환경 설정 shows it: P, 1, Esc, ], ↓. */
+/** A key as 환경 설정 shows it: P, 1, Esc, ], ↓, Page Down, Insert. */
 export const keyName = (code: string) => KEY_NAMES[code] ?? code.replace(/^(Key|Digit)/, '');
 
 export type Settings = {
@@ -68,6 +80,8 @@ export type Settings = {
   /** The colors of the pen's list and of the marker's, as #rrggbb, 1 to MAX_COLORS each, in the order the strip shows them. */
   penColors: string[];
   markerColors: string[];
+  /** How long the lines of 지워지는 펜 (발표 모드) stay after the last one ends, in seconds. */
+  fadeSeconds: number;
 };
 
 export const DEFAULTS: Settings = {
@@ -81,11 +95,19 @@ export const DEFAULTS: Settings = {
   shortcuts: Object.fromEntries(KEY_ACTIONS.map(([action, , keys]) => [action, [...keys]])),
   penColors: SWATCHES.map(([, hex]) => hex),
   markerColors: SWATCHES.slice(0, 4).map(([, hex]) => hex),
+  fadeSeconds: 3,
 };
 
 export async function loadSettings(): Promise<Settings> {
   const saved: { id: string; value: unknown }[] = await read('settings', (store) => store.getAll()).catch(() => []);
-  return { ...DEFAULTS, ...Object.fromEntries(saved.map(({ id, value }) => [id, value])) };
+  const settings: Settings = { ...DEFAULTS, ...Object.fromEntries(saved.map(({ id, value }) => [id, value])) };
+  return { ...settings, shortcuts: withAllActions(settings.shortcuts) };
+}
+
+/** The keys kept for each action; an action added since they were kept gets its first keys, those no other action took. */
+export function withAllActions(kept: Record<string, string[]>): Record<string, string[]> {
+  const taken = new Set(Object.values(kept).flat());
+  return Object.fromEntries(KEY_ACTIONS.map(([action, , keys]) => [action, kept[action] ?? keys.filter((key) => !taken.has(key))]));
 }
 
 export function saveSetting<K extends keyof Settings>(id: K, value: Settings[K]): Promise<void> {

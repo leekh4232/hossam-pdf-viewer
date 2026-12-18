@@ -70,11 +70,18 @@
       <div class="group">
         <div class="lrow"><span class="l">처음 색으로 되돌리기<small>펜 색과 형광펜 색을 처음 목록으로 돌립니다</small></span><button type="button" class="btn" id="reset-colors">되돌리기</button></div>
       </div>
+      <div class="group-h">발표 모드</div>
+      <div class="group">
+        <div class="lrow">
+          <span class="l">지워지는 펜이 사라지는 시간<small>마지막 선을 긋고 이만큼 지나면 그때까지 그은 선이 함께 사라집니다</small></span>
+          <label class="pick plain"><select id="fade-seconds" aria-label="지워지는 펜이 사라지는 시간"><option value="1">1초</option><option value="2">2초</option><option value="3">3초</option><option value="5">5초</option><option value="10">10초</option></select><svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg></label>
+        </div>
+      </div>
     </section>
 
     <section id="sec-keys" role="tabpanel" hidden>
       <h3>단축키</h3>
-      <p>문서를 볼 때 누르는 키입니다. 메모나 글 상자, 입력 칸에 글을 쓰는 중에는 키가 글자로 들어가고 방향키는 커서를 움직입니다. 키 단추를 누른 뒤 새 키를 누르면 바뀌고, Backspace를 누르면 그 키를 뺍니다. + 단추로 한 기능에 키를 더 줄 수 있습니다. 영문자, 숫자, Esc, [ ], 방향키를 쓸 수 있습니다. 색 키는 메모·펜 모드에서 쓰는 도구의 색을 도구 줄의 순서대로 고릅니다.</p>
+      <p>문서를 볼 때 누르는 키입니다. 메모나 글 상자, 입력 칸에 글을 쓰는 중에는 키가 글자로 들어가고 방향키는 커서를 움직입니다. 키 단추를 누른 뒤 새 키를 누르면 바뀌고, Backspace를 누르면 그 키를 뺍니다. + 단추로 한 기능에 키를 더 줄 수 있습니다. 영문자, 숫자, Esc, [ ], 방향키, Page Up, Page Down, Insert를 쓸 수 있습니다. 색 키는 메모·펜 모드에서 쓰는 도구의 색을 도구 줄의 순서대로 고릅니다. 지워지는 펜과 빈 칠판 쪽 키는 발표 모드에서만 씁니다.</p>
       <div class="group-h">모드와 도구</div>
       <div class="group" id="tool-keys"></div>
       <div class="group-h">쪽 넘기기와 발표</div>

@@ -6,7 +6,7 @@
 // they follow the zoom by themselves; text on them is sized from --k, the CSS
 // pixels of one point at the current zoom.
 import type { PageLink, PageSize, Point, Rect, Target } from '../shared/protocol.ts';
-import { drawBitmap, freeCanvas, isTyping, perFrame } from './dom.ts';
+import { drawBitmap, freeCanvas, perFrame } from './dom.ts';
 import { clampZoom, fitPage, fitWidth, pageAt, PX_PER_PT, renderScale, visibleRange } from './geometry.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -84,7 +84,6 @@ export class PageView {
     this.onDrawn = onDrawn;
     scroller.addEventListener('scroll', this.queueUpdate, { passive: true });
     scroller.addEventListener('wheel', (event) => this.wheel(event), { passive: false });
-    scroller.addEventListener('keydown', (event) => this.key(event));
     new ResizeObserver(() => this.refit()).observe(scroller);
   }
 
@@ -321,14 +320,6 @@ export class PageView {
     const starts = event.timeStamp - this.lastWheel > GESTURE_MS;
     this.lastWheel = event.timeStamp;
     if (starts && !event.ctrlKey && event.deltaY && this.turn(event.deltaY > 0 ? 1 : -1)) event.preventDefault();
-  }
-
-  /** PageDown/PageUp scroll and turn the page at its end; the page keys of 단축키 turn it in every layout (main.ts). */
-  private key(event: KeyboardEvent): void {
-    // the keys of a form field or a text box on a page move in its text
-    if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
-    const dir = event.key === 'PageDown' ? 1 : event.key === 'PageUp' ? -1 : 0;
-    if (dir && this.turn(dir)) event.preventDefault();
   }
 
   /**

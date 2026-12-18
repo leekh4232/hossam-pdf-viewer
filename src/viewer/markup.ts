@@ -1,12 +1,12 @@
 // What lies on the pages, and the 「메모·펜」 mode (mockup S6–S9, S25, S26):
 // its tool strip, marks on selected text, notes, text boxes, shapes, pen
 // lines, the marker on text or drawn freely, the eraser and signatures, the
-// colors and tools the keys pick (단축키), picking an annotation to move,
-// stretch, recolor, thicken or delete it, and the form fields. Annotations are
-// drawn into the page pictures by mupdf; over each page lie only boxes that
-// take the clicks, and a sketch of a line or a shape being drawn until the
-// picture shows it. Every change goes through Edits, which has the pages it
-// changed read again here.
+// colors and tools the keys pick (단축키), 지워지는 펜 of 발표 모드, picking an
+// annotation to move, stretch, recolor, thicken or delete it, and the form
+// fields. Annotations are drawn into the page pictures by mupdf; over each
+// page lie only boxes that take the clicks, and a sketch of a line or a shape
+// being drawn until the picture shows it. Every change goes through Edits,
+// which has the pages it changed read again here.
 import { smooth } from '../shared/ink.ts';
 import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type MarkKind, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
@@ -21,7 +21,8 @@ import { deleteSignature, saveSignature, signatures, type Signature } from './si
 import type { PdfWorker } from './worker-client.ts';
 
 type TextTool = 'hl' | 'ul' | 'st';
-type PenTool = 'pen' | 'marker' | 'eraser';
+/** 'fade' is 지워지는 펜 of 발표 모드: its lines leave nothing in the document. */
+type PenTool = 'pen' | 'marker' | 'eraser' | 'fade';
 type Tool = TextTool | 'note' | 'text' | 'shape' | PenTool;
 
 /** A color written #rrggbb. */
@@ -37,9 +38,10 @@ const BLACK = MOCKUP[4];
 /**
  * The place in its list of the color each tool starts with: yellow highlights
  * and notes, red lines on text and red pen lines, blue text boxes and shapes,
- * and a green marker, as in the mockup. The eraser has no color.
+ * and a green marker, as in the mockup; 지워지는 펜 is red like the pen. The
+ * eraser has no color.
  */
-const FIRST: Record<Tool, number> = { hl: 0, ul: 2, st: 2, note: 0, text: 3, shape: 3, pen: 2, marker: 1, eraser: 0 };
+const FIRST: Record<Tool, number> = { hl: 0, ul: 2, st: 2, note: 0, text: 3, shape: 3, pen: 2, marker: 1, eraser: 0, fade: 2 };
 /** The tools that take the marker's colors (환경 설정); the others take the pen's. */
 const MARKING = new Set<Tool>(['hl', 'marker']);
 const MARKS: Record<TextTool, MarkKind> = { hl: 'Highlight', ul: 'Underline', st: 'StrikeOut' };
@@ -53,8 +55,12 @@ const PENS: Record<PenTool, { name: string; width: number; opacity: number; rang
   pen: { name: '펜', width: 2, opacity: 1, range: [0.5, 8, 0.5] },
   marker: { name: '형광펜', width: 12, opacity: 0.35, range: [4, 24, 1] },
   eraser: { name: '지우개', width: 12, opacity: 1, range: [4, 40, 1] },
+  // a little wider than the pen, to be seen from the back of a room
+  fade: { name: '지워지는 펜', width: 3, opacity: 1, range: [0.5, 8, 0.5] },
 };
 const isPen = (tool: Tool): tool is PenTool => tool in PENS;
+/** How long the lines of 지워지는 펜 take to fade away, in milliseconds, as the CSS of .gone does. */
+const FADE_OUT = 500;
 
 /** The kinds of annotation the viewer edits, as its bar and the 주석 list name them; a pen drawing they name by its lines (획 3개). */
 export const NAMES: Record<string, string> = {
@@ -122,6 +128,11 @@ export class Markup {
   private drawing: { page: number; ref: number; pen: string } | null = null;
   /** The pen lines and eraser strokes being made, one after another. */
   private inking = Promise.resolve();
+  /** The lines of 지워지는 펜 on the pages, and the wait after the last one before they fade away. */
+  private fadeLines: Element[] = [];
+  private fadeTimer: ReturnType<typeof setTimeout> | 0 = 0;
+  /** How long the lines of 지워지는 펜 stay after the last one ends, in seconds (환경 설정). */
+  fadeSeconds = DEFAULTS.fadeSeconds;
   /** An annotation to pick once its page is read again: a signature just put in, to be moved into place. */
   private toPick: { page: number; ref: number } | null = null;
   /** The annotations of each page whose layers were made, as last read. */
@@ -196,6 +207,7 @@ export class Markup {
     this.annots.clear();
     this.drawing = null;
     this.toPick = null;
+    this.unfade(false);
   }
 
   /** Turns the 「메모·펜」 mode on or off. */
@@ -271,8 +283,19 @@ export class Markup {
   // ---------- tools ----------
 
   /** Picks `tool`, as its key does (단축키). */
-  pickTool(tool: 'pen' | 'marker' | 'text'): void {
+  pickTool(tool: 'pen' | 'marker' | 'text' | 'fade'): void {
     if (tool !== this.tool) this.setTool(tool);
+  }
+
+  /** Whether 지워지는 펜 is the tool in use in this mode. */
+  get fading(): boolean {
+    return this.on && this.tool === 'fade';
+  }
+
+  /** 발표 모드 ended: the lines of 지워지는 펜 go at once, and the pen takes its place. */
+  endFading(): void {
+    this.unfade(false);
+    if (this.tool === 'fade') this.setTool('pen');
   }
 
   /** Picks the color at `index` on the strip, as its key does (단축키); false when the tool in use has none there. */
@@ -561,6 +584,8 @@ export class Markup {
     }
     const line = [from];
     path.setAttribute('d', pathOf([from, from]));
+    // the lines of 지워지는 펜 drawn before wait for this one
+    if (tool === 'fade') clearTimeout(this.fadeTimer);
     this.track(
       event,
       page,
@@ -569,6 +594,7 @@ export class Markup {
         path.setAttribute('d', pathOf(line));
       },
       (_, moved) => {
+        if (tool === 'fade') return this.fadeLater(svg);
         const change: Change =
           tool === 'eraser'
             ? { op: 'erase', page, path: line, radius: width / 2, part: this.part }
@@ -592,6 +618,22 @@ export class Markup {
     // set once the change is made, as reload, which it went through, let go of the drawing
     this.drawing = change.op === 'ink' && result?.ref ? { page: change.page, ref: result.ref, pen } : null;
     this.endSketch(sketch, change.page, result);
+  }
+
+  /** Keeps a line of 지워지는 펜, which goes into no document, until fadeSeconds after the last one ends; then they all fade away. */
+  private fadeLater(line: Element): void {
+    this.fadeLines.push(line);
+    clearTimeout(this.fadeTimer);
+    this.fadeTimer = setTimeout(() => this.unfade(true), this.fadeSeconds * 1000);
+  }
+
+  /** Takes the lines of 지워지는 펜 away, fading them out when `slowly`. */
+  private unfade(slowly: boolean): void {
+    clearTimeout(this.fadeTimer);
+    const lines = this.fadeLines.splice(0);
+    if (!slowly) return lines.forEach((line) => line.remove());
+    for (const line of lines) line.classList.add('gone');
+    setTimeout(() => lines.forEach((line) => line.remove()), FADE_OUT);
   }
 
   // ---------- a picked annotation (S9) ----------
