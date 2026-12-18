@@ -4,11 +4,8 @@
 // after the document changed.
 import type { Listed } from '../shared/protocol.ts';
 import { SWATCHES } from '../shared/settings.ts';
-import { css, NAMES, swatchOf } from './markup.ts';
+import { colorName, css, NAMES } from './markup.ts';
 import type { PdfWorker } from './worker-client.ts';
-
-/** The swatches a chip leaves, as in the mockup: all but black. */
-const CHIPS = 4;
 
 type Parts = { chips: HTMLElement; list: HTMLElement; none: HTMLElement };
 
@@ -21,8 +18,8 @@ export class Notes {
   /** Each page's annotations as last read; null until read, or after a change. */
   private items: Listed[][] | null = null;
   private shown = false;
-  /** The swatch whose color is left, -1 for all. */
-  private color = -1;
+  /** The name of the color left, as colorName gives it; null for all. */
+  private color: string | null = null;
   private picked: HTMLElement | null = null;
 
   /** `go` takes the reader to an annotation picked in the list. */
@@ -30,17 +27,19 @@ export class Notes {
     this.worker = worker;
     this.parts = parts;
     this.go = go;
-    const chip = (index: number, label: string, background: string) => {
+    const chip = (name: string | null, background: string) => {
+      const label = name ?? '모든 색';
       const button = Object.assign(document.createElement('button'), { type: 'button', title: label });
       button.setAttribute('aria-label', label);
       button.style.background = background;
       button.addEventListener('click', () => {
-        this.color = index;
+        this.color = name;
         this.paint();
       });
       return button;
     };
-    parts.chips.append(chip(-1, '모든 색', 'var(--fill)'), ...SWATCHES.slice(0, CHIPS).map(([name, hex], i) => chip(i, name, hex)));
+    // the mockup's colors but black, which a chip leaves
+    parts.chips.append(chip(null, 'var(--fill)'), ...SWATCHES.slice(1).map(([name, hex]) => chip(name, hex)));
   }
 
   show(doc: number): void {
@@ -76,10 +75,10 @@ export class Notes {
   }
 
   private paint(): void {
-    for (const [i, button] of [...this.parts.chips.children].entries()) button.setAttribute('aria-pressed', String(i - 1 === this.color));
-    const all = this.color < 0;
+    for (const button of this.parts.chips.children) button.setAttribute('aria-pressed', String(button.getAttribute('aria-label') === (this.color ?? '모든 색')));
+    const all = this.color === null;
     const groups = (this.items ?? []).flatMap((items, page) => {
-      const kept = all ? items : items.filter((item) => swatchOf(item.color) === this.color);
+      const kept = all ? items : items.filter((item) => colorName(item.color) === this.color);
       if (!kept.length) return [];
       const ul = Object.assign(document.createElement('ul'), { className: 'slist' });
       ul.append(...kept.map((item) => this.row(page, item)));
@@ -98,7 +97,7 @@ export class Notes {
     if (item.color) dot.style.background = css(item.color);
     const ink = item.kind === 'Ink';
     const two = Object.assign(document.createElement('span'), { className: 'two' });
-    two.append(NAMES[item.kind] ?? (ink ? '펜 판서' : '주석'), Object.assign(document.createElement('small'), { textContent: ink ? `획 ${item.strokes}개` : item.text }));
+    two.append(item.picture ? '그림' : (NAMES[item.kind] ?? (ink ? '펜 판서' : '주석')), Object.assign(document.createElement('small'), { textContent: ink ? `획 ${item.strokes}개` : item.text }));
     go.append(dot, two);
     go.addEventListener('click', () => {
       this.picked?.classList.remove('on');

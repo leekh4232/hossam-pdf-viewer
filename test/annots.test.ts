@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import type { Annot, Change, Color, Point, Rect } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
-import { annotatedPdf, bookletPdf, formPdf, inkedPdf, lockedPdf } from './fixtures.ts';
+import { annotatedPdf, bookletPdf, formPdf, inkedPdf, lockedPdf, redOverBluePng, squaresPdf } from './fixtures.ts';
 
 // as the worker does
 engine.useKoreanFont(readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url)));
@@ -183,6 +183,81 @@ test("another program's annotations are listed, and the locked one and the stamp
   assert.equal(annots().length, 3);
   engine.change({ op: 'color', page: 0, ref: listed[0].ref, color: BLUE });
   assert.ok(near(only('Highlight').color!, BLUE, 0.01));
+});
+
+/** The size before it turns and the turn of the one picture on `page`. */
+const placed = (page = 0) => {
+  const { width, height, angle } = only('Stamp', page).picture!;
+  return [width, height, angle];
+};
+
+// the pages of squaresPdf() have their blue square from 542 to 742 points down on the first page, and the pictures stay clear of it
+test('a picture goes in, turns, and grows from a corner keeping its sides, and stays a picture in the saved file', () => {
+  engine.open(squaresPdf());
+  const made = engine.change({ op: 'image', page: 0, rect: [100, 100, 300, 200], angle: 0, data: redOverBluePng() });
+  const picture = only('Stamp');
+  assert.equal(picture.ref, made.ref);
+  assert.deepEqual([picture.editable, picture.drag], [true, 'stretch']);
+  assert.ok(near(picture.rect, [100, 100, 300, 200]), `picture at ${picture.rect}`);
+  assert.ok(near(placed(), [200, 100, 0], 0.01), `placed ${placed()}`);
+  // the first row of the image on top: red over 180 by 30 points, blue under it
+  assert.ok(count([110, 110, 290, 140], red) > 4800);
+  assert.ok(count([110, 160, 290, 190], blue) > 4800);
+
+  // a quarter turn clockwise about its middle puts its top on the right
+  engine.change({ op: 'turn', page: 0, ref: picture.ref, angle: 90 });
+  assert.ok(near(only('Stamp').rect, [150, 50, 250, 250]), `turned ${only('Stamp').rect}`);
+  assert.ok(near(placed(), [200, 100, 90], 0.01), `placed ${placed()}`);
+  assert.ok(count([205, 60, 245, 240], red) > 6400);
+  assert.ok(count([155, 60, 195, 240], blue) > 6400);
+
+  // a box half as wide and half as tall makes it half the size, turned as it was
+  engine.change({ op: 'move', page: 0, ref: picture.ref, rect: [100, 300, 150, 400] });
+  assert.ok(near(only('Stamp').rect, [100, 300, 150, 400]), `moved ${only('Stamp').rect}`);
+  assert.ok(near(placed(), [100, 50, 90], 0.01), `placed ${placed()}`);
+  engine.undo(false);
+  assert.ok(near(only('Stamp').rect, [150, 50, 250, 250]), `undone ${only('Stamp').rect}`);
+  engine.undo(true);
+
+  engine.open(engine.save(null, false));
+  assert.ok(only('Stamp').editable);
+  assert.ok(near(placed(), [100, 50, 90], 0.01), `reopened ${placed()}`);
+  assert.ok(count([127, 305, 148, 395], red) > 1700);
+});
+
+test('a picture turns with its page', () => {
+  engine.open(squaresPdf());
+  engine.change({ op: 'image', page: 0, rect: [100, 100, 300, 200], angle: 0, data: redOverBluePng() });
+  // turned a quarter clockwise, the A4 page is 842 points wide, and the picture's middle goes from (200, 150) to (842 - 150, 200)
+  engine.assemble({ op: 'rotate', pages: [0] });
+  assert.ok(near(only('Stamp').rect, [642, 100, 742, 300]), `on the turned page ${only('Stamp').rect}`);
+  assert.ok(near(placed(), [200, 100, 90], 0.01), `placed ${placed()}`);
+  assert.ok(count([697, 110, 737, 290], red) > 6400);
+  engine.undo(false);
+  assert.ok(near(placed(), [200, 100, 0], 0.01), `undone ${placed()}`);
+});
+
+test('a picture cut and put in again shows the same image; one whose image an undo took is refused, and the same file makes it anew', () => {
+  engine.open(squaresPdf());
+  engine.change({ op: 'image', page: 0, rect: [100, 100, 300, 200], angle: 30, data: redOverBluePng() });
+  const { ref, picture } = only('Stamp');
+  const { source } = picture!;
+  assert.ok(near(placed(), [200, 100, 30], 0.01), `placed ${placed()}`);
+  engine.change({ op: 'delete', page: 0, ref });
+  assert.equal(annots().length, 0);
+  // the viewer keeps the image's number, its size and its turn, and puts it in on the page it shows
+  const again: Change = { op: 'image', page: 1, rect: [500, 100, 700, 200], angle: 30, source };
+  engine.change(again);
+  assert.equal(only('Stamp', 1).picture!.source, source);
+  assert.ok(near(placed(1), [200, 100, 30], 0.01), `put in again ${placed(1)}`);
+  // back past the picture's making, its image is out of the document, and the same bytes put in again make a new one
+  for (let i = 0; i < 3; i++) engine.undo(false);
+  assert.throws(() => engine.change(again), /no image/);
+  assert.equal(annots(1).length, 0);
+  engine.change({ op: 'image', page: 1, rect: [500, 100, 700, 200], angle: 30, data: redOverBluePng() });
+  assert.notEqual(only('Stamp', 1).picture!.source, source);
+  // the red half, whose middle the turn of 30° clockwise about (600, 150) puts at (612, 128)
+  assert.ok(count([597, 118, 627, 138], red, 1) > 500);
 });
 
 /** Draws pen lines on the first page: red and 3 points wide, unless `more` says otherwise. */

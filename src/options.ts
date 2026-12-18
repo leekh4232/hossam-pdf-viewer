@@ -12,6 +12,7 @@ import { ago, sizeLabel } from './viewer/save.ts';
 const { version } = chrome.runtime.getManifest();
 byId('version').textContent = `버전 ${version}`;
 byId('about-version').textContent = version;
+byId('footer-version').textContent = version;
 
 // the sections, one at a time
 const nav = byId('nav');

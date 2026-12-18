@@ -58,6 +58,8 @@ export class PageView {
   zoom = 1;
   fit: Fit = 'width';
   layout: Layout = 'continuous';
+  /** Hears of every change of the zoom, which the bar of the text tool follows. */
+  onZoom: () => void = () => {};
   /** The worker's number for the document shown, 0 for none; pictures of any other are dropped. */
   doc = 0;
   private readonly scroller: HTMLElement;
@@ -312,6 +314,7 @@ export class PageView {
     this.zoom = zoom;
     const k = zoom * PX_PER_PT;
     this.list.style.setProperty('--k', String(k));
+    this.onZoom();
     this.slots.forEach(({ box }, i) => {
       box.style.width = `${Math.round(this.sizes[i].width * k)}px`;
       box.style.height = `${Math.round(this.sizes[i].height * k)}px`;

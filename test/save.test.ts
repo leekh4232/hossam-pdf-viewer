@@ -262,6 +262,7 @@ test('the sheet before closing counts the steps since the last save', () => {
   assert.equal(changesOf(steps, passwords), '메모 1개, 도형 1개와 펜 판서 1획을');
   assert.equal(changesOf(['note 0', 'text 2', ...Array<string>(5).fill('ink 1')], false), '메모 2개와 펜 판서 5획을');
   assert.equal(changesOf(['pages delete'], true), '쪽 변경 1번과 암호 변경을');
+  assert.equal(changesOf(['image 0', 'turn 0'], false), '그림 1개와 고침 1번을');
   assert.equal(changesOf([], true), '암호 변경을');
   assert.equal(changesOf([], false), '');
   assert.equal(changesOf(null, true), '', 'undone past the save: the sheet says 「고친 내용을」');

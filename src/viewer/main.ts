@@ -133,7 +133,7 @@ const edits = new Edits(
     keeper.changed(dirty);
   },
 );
-const markup = new Markup(view, worker, edits, selection, main, { strip, shapes: byId('shape-menu'), penPop: byId('pen-pop'), widthPop: byId('width-pop') });
+const markup = new Markup(view, worker, edits, selection, main, { strip, shapes: byId('shape-menu'), sizes: byId('size-menu'), penPop: byId('pen-pop'), widthPop: byId('width-pop') });
 const organizer = new Organizer(
   worker,
   edits,
@@ -362,7 +362,10 @@ function allowsMode(mode: Mode): boolean {
 
 modes.addEventListener('click', (event) => {
   const mode = (event.target as Element).closest('button')?.dataset.mode as Mode | undefined;
-  if (mode && allowsMode(mode)) setMode(mode);
+  if (!mode || !allowsMode(mode)) return;
+  // the grid of the 「쪽」 mode has no place in 발표 모드, whose toolbar Alt brings
+  if (mode === 'pages') stopPresenting();
+  setMode(mode);
 });
 
 /** What the document allows changed: the modes it denies get a lock, and its form fields show only when it lets them be filled. */
@@ -927,6 +930,7 @@ function stopPresenting(): void {
   const { layout, fit, zoom, full } = presenting;
   presenting = null;
   document.body.removeAttribute('data-present');
+  document.body.removeAttribute('data-peek');
   markup.endFading();
   if (fit === 'none') view.setZoom(zoom);
   else view.setFit(fit);
@@ -942,7 +946,42 @@ async function addBoard(): Promise<void> {
   if (await organizer.addBlank(at)) view.goTo({ page: at, y: null });
 }
 
-byId('present-btn').addEventListener('click', startPresenting);
+// in 발표 모드 Alt brings its button too, which ends it as its key does
+byId('present-btn').addEventListener('click', () => (presenting ? stopPresenting() : startPresenting()));
+
+// Alt held in 발표 모드 (⌥ on a Mac) brings the toolbar and the sidebar over
+// the page, for the mouse, until it is let go (CSS); a menu or a sheet opened
+// from them keeps them until it closes, and leaving the window lets them go.
+// The browser does not get the presses of Alt, so that on Windows letting it
+// go does not take the focus to the browser's menu.
+let altDown = false;
+function peek(on: boolean): void {
+  if (on) {
+    document.body.toggleAttribute('data-peek', true);
+  } else if (!document.querySelector(':popover-open, .sheet[open]')) {
+    document.body.removeAttribute('data-peek');
+    // a key would press the hidden button that has the focus
+    if (document.activeElement?.closest('.tb, .side')) main.focus();
+  }
+}
+for (const type of ['keydown', 'keyup'] as const) {
+  document.addEventListener(type, (event) => {
+    if (event.key !== 'Alt' || !presenting) return;
+    event.preventDefault();
+    altDown = type === 'keydown';
+    peek(altDown);
+  });
+}
+window.addEventListener('blur', () => {
+  altDown = false;
+  peek(false);
+});
+// a popover's toggle and a sheet's close do not bubble, so they are heard on the way down
+for (const type of ['toggle', 'close']) {
+  document.addEventListener(type, () => {
+    if (!altDown && document.body.hasAttribute('data-peek')) peek(false);
+  }, true);
+}
 
 // The tools keep their colors and widths for the next document while 환경 설정 says so (S31).
 let toolsTimer: ReturnType<typeof setTimeout> | 0 = 0;

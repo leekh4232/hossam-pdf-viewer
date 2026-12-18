@@ -43,9 +43,11 @@
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11h-9a5 5 0 0 0 0 10h3"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M15 4l5 5L9 20l-6 1 1-6z"/><path d="M13 6l5 5"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M16.5 3.5l4 4L8 20l-5 1 1-5z"/><path d="M4 16l4 4M14 6l4 4"/></symbol>
   <symbol id="i-marker" viewBox="0 0 24 24"><path d="M9 14l7-10 4 3-7 10z"/><path d="M9 14l-1 4 5-1M4 21h7"/></symbol>
   <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M15 4l6 6-9 9H7l-3-3z"/><path d="M10 9l6 6M12 19h8"/></symbol>
   <symbol id="i-fade" viewBox="0 0 24 24"><path d="M17 3l4 4-8 8-5 1 1-5z"/><path d="M6 18.5h.01M3 21h.01"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></symbol>
   <symbol id="i-sign" viewBox="0 0 24 24"><path d="M3 17c3-1 4-8 6-8s-1 9 2 9 3-5 5-5 1 4 5 3"/><path d="M3 21h18"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 15v4h14v-4"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></symbol>
@@ -66,8 +68,8 @@
     <div class="tools" id="tools" hidden>
       <div class="seg" id="modes" role="group" aria-label="도구 모음">
         <button type="button" data-mode="view" aria-pressed="true" title="보기"><svg class="ic sm" aria-hidden="true"><use href="#i-view"/></svg><span class="lbl">보기</span></button>
-        <button type="button" data-mode="markup" aria-pressed="false" title="메모·펜"><svg class="ic sm" aria-hidden="true"><use href="#i-note"/></svg><span class="lbl">메모·펜</span></button>
         <button type="button" data-mode="pages" aria-pressed="false" title="쪽"><svg class="ic sm" aria-hidden="true"><use href="#i-pages"/></svg><span class="lbl">쪽</span></button>
+        <button type="button" data-mode="markup" aria-pressed="false" title="메모·펜"><svg class="ic sm" aria-hidden="true"><use href="#i-note"/></svg><span class="lbl">메모·펜</span></button>
       </div>
       <span class="tsep"></span>
       <button type="button" class="ibtn" id="find-btn" aria-label="찾기" title="찾기"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
@@ -102,8 +104,10 @@
     <button type="button" class="ibtn" data-tool="text" aria-label="글 상자" title="글 상자"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></button>
     <button type="button" class="ibtn" data-tool="shape" id="shape-btn" aria-label="도형" title="도형" aria-haspopup="menu" popovertarget="shape-menu"><svg class="ic" aria-hidden="true"><use href="#i-shape"/></svg></button>
     <button type="button" class="ibtn" id="sign-btn" aria-label="서명" title="서명" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-sign"/></svg></button>
+    <button type="button" class="ibtn" id="image-btn" aria-label="그림 넣기" title="그림 넣기"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg></button>
     <span class="tsep"></span>
     <button type="button" class="ibtn" data-tool="pen" aria-label="펜" title="펜" popovertarget="pen-pop"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg></button>
+    <button type="button" class="ibtn" data-tool="pencil" aria-label="연필" title="연필" popovertarget="pen-pop"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg></button>
     <button type="button" class="ibtn" data-tool="marker" aria-label="형광펜" title="형광펜" popovertarget="pen-pop"><svg class="ic" aria-hidden="true"><use href="#i-marker"/></svg></button>
     <button type="button" class="ibtn" data-tool="eraser" aria-label="지우개" title="지우개" popovertarget="pen-pop"><svg class="ic" aria-hidden="true"><use href="#i-eraser"/></svg></button>
     <button type="button" class="ibtn" data-tool="fade" aria-label="지워지는 펜" title="지워지는 펜"><svg class="ic" aria-hidden="true"><use href="#i-fade"/></svg></button>
@@ -115,7 +119,13 @@
         <button type="button" data-free="true" aria-pressed="false" title="그린 대로 칠합니다">자유</button>
       </span>
       <label class="slider">굵기<input type="range" name="width"></label>
+      <span class="seg presets" role="group" aria-label="자주 쓰는 굵기" data-for="width"></span>
       <label class="slider hide-n pen-only">투명도<input type="range" name="opacity" min="10" max="100" step="5"></label>
+      <span class="seg presets pen-only" role="group" aria-label="자주 쓰는 투명도(%)" data-for="opacity"></span>
+    </span>
+    <span id="texts" hidden>
+      <span class="tsep"></span>
+      <button type="button" class="ibtn" id="size-btn" aria-haspopup="menu" popovertarget="size-menu" aria-label="글자 크기" title="글자 크기"><span id="size-value"></span><svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg></button>
     </span>
     <span class="grow"></span>
     <button type="button" class="ibtn" id="undo-btn" aria-label="실행 취소" title="실행 취소" disabled><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
@@ -196,10 +206,30 @@
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-shape="Line"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">화살표</span></button>
 </div>
 
+<div class="pop menu" id="size-menu" role="menu" aria-label="글자 크기" popover>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="8"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">8pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="9"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">9pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="10"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">10pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="11"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">11pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="12"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">12pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="14"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">14pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="16"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">16pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="18"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">18pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="20"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">20pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="24"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">24pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="28"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">28pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="32"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">32pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="36"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">36pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="48"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">48pt</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="72"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">72pt</span></button>
+</div>
+
 <div class="pop" id="pen-pop" popover aria-labelledby="pen-title">
   <h4 id="pen-title"></h4>
   <label class="r"><span class="l">굵기</span><input type="range" name="width"><output name="width"></output></label>
+  <div class="r"><span class="seg presets" role="group" aria-label="자주 쓰는 굵기" data-for="width"></span></div>
   <label class="r pen-only"><span class="l">투명도</span><input type="range" name="opacity" min="10" max="100" step="5"><output name="opacity"></output></label>
+  <div class="r pen-only"><span class="seg presets" role="group" aria-label="자주 쓰는 투명도(%)" data-for="opacity"></span></div>
   <hr class="pen-only">
   <h4 id="eraser-title" class="pen-only">지우개</h4>
   <div class="seg" role="group" aria-labelledby="eraser-title">
@@ -210,6 +240,7 @@
 
 <div class="pop" id="width-pop" popover aria-label="굵기">
   <label class="r"><span class="l">굵기</span><input type="range" name="width" min="0.5" max="24" step="0.5"><output name="width"></output></label>
+  <div class="r"><span class="seg presets" role="group" aria-label="자주 쓰는 굵기" data-for="width"></span></div>
 </div>
 
 <div class="pop menu" id="view-menu" role="menu" aria-label="보기 설정" popover>

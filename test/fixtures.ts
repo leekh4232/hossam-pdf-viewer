@@ -237,3 +237,18 @@ export const LINKS = (count: number): [mupdf.Rect, string][] => [
 
 /** Bytes that are not a PDF. */
 export const notPdf = (): Uint8Array<ArrayBuffer> => new TextEncoder().encode('This is a text file, not a PDF.\n');
+
+/** A PNG `width` by `height` pixels, red in its top half and blue in its bottom half, to put in as a picture. */
+export function redOverBluePng(width = 40, height = 20): ArrayBuffer {
+  const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [0, 0, width, height], false);
+  try {
+    const pixels = pixmap.getPixels();
+    const stride = pixmap.getStride();
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) pixels.set(y < height / 2 ? [255, 0, 0] : [0, 0, 255], y * stride + x * 3);
+    }
+    return pixmap.asPNG().slice().buffer;
+  } finally {
+    pixmap.destroy();
+  }
+}

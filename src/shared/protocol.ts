@@ -48,6 +48,9 @@ export type ShapeKind = 'Square' | 'Circle' | 'Line';
 /** Size of a note's icon, in points: mupdf draws it this size, whatever its rectangle. */
 export const NOTE_SIZE = 16;
 
+/** A picture put on a page (그림 넣기): its PDF image object, its size in points before it turns, and how far it turns clockwise, in degrees. */
+export type Picture = { source: number; width: number; height: number; angle: number };
+
 /** An annotation on a page: a note, a mark on text, a text box, a shape or a drawing. */
 export type Annot = {
   /** Its PDF object number, which names it in a change. */
@@ -75,6 +78,8 @@ export type Annot = {
   width: number;
   /** How many lines a drawing has; 0 for the other kinds. */
   strokes: number;
+  /** The picture a picture put in by the viewer shows; `rect` is the box around it as it turns. */
+  picture?: Picture;
 };
 
 /** A box of a form field that can be filled in. */
@@ -109,7 +114,7 @@ export type Change =
    * Pen or highlighter lines, each the places it passes through: a new
    * drawing, or more lines of drawing `ref`, which keeps its own color and width.
    */
-  | { op: 'ink'; page: number; strokes: Point[][]; color: Color; width: number; opacity: number; ref?: number }
+  | { op: 'ink'; page: number; strokes: Point[][]; color: Color; width: number; opacity: number; ref?: number; pencil?: boolean }
   /**
    * An eraser `radius` points wide drawn along `path` over the page's
    * drawings: it takes away every line it touches, or with `part` only what it passes over.
@@ -120,9 +125,17 @@ export type Change =
   /** Moves or resizes an annotation so that it fills `rect`; a text box grows down to the lines of its text. */
   | { op: 'move'; page: number; ref: number; rect: Rect }
   | { op: 'color'; page: number; ref: number; color: Color }
-  /** New text for a note or a text box; a text box also takes the `rect` the text fits in. */
-  | { op: 'contents'; page: number; ref: number; contents: string; rect?: Rect }
+  /** New text for a note or a text box; a text box also takes the `rect` the text fits in, and a new font `size` in points. */
+  | { op: 'contents'; page: number; ref: number; contents: string; rect?: Rect; size?: number }
   | { op: 'delete'; page: number; ref: number }
+  /**
+   * A picture (그림 넣기) from the bytes of an image file, or again from the
+   * image object `source` of one cut before; `rect` is its box before it
+   * turns `angle` degrees clockwise about its middle.
+   */
+  | { op: 'image'; page: number; rect: Rect; angle: number; data?: ArrayBuffer; source?: number }
+  /** Turns a picture about its middle to `angle` degrees clockwise. */
+  | { op: 'turn'; page: number; ref: number; angle: number }
   /** A text field's text or a list's choice. */
   | { op: 'field'; page: number; ref: number; value: string }
   /** Turns a check box or radio button on or off. */

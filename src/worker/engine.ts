@@ -4,7 +4,7 @@
 // messages, so Node tests can call it. Places it gives and takes are relative
 // to the top left corner of each page (mupdf's page box may start elsewhere).
 import * as mupdf from 'mupdf';
-import { erase } from '../shared/ink.ts';
+import { erase, GRAIN_BITS, GRAIN_SIZE, grainSpecks } from '../shared/ink.ts';
 import {
   allows,
   type Access,
@@ -807,11 +807,22 @@ const FIELDS: ReadonlySet<string> = new Set<Field['kind']>(['text', 'checkbox', 
 const isField = (kind: string): kind is Field['kind'] => FIELDS.has(kind);
 /** Line width of a new shape, in points. */
 const SHAPE_WIDTH = 2;
+/** The key that marks a drawing of 연필, which only this viewer reads, and the one of the catalog that keeps the document's grain of 연필. */
+const PENCIL = 'HPVPencil';
+const GRAIN = 'HPVPencilGrain';
+/**
+ * The key of a picture put in by the viewer (그림 넣기), a stamp, which only
+ * this viewer reads: its image and the matrix that puts the image's unit
+ * square on the page in PDF user space.
+ */
+const PICTURE = 'HPVImage';
+/** A picture's stamp name: mupdf draws a stamp of one of its standard names anew upright when it changes, and keeps the appearance of any other. */
+const PICTURE_NAME = 'Image';
 
 /** The annotations and fillable form fields of page `index`. */
 export function overlay(index: number): Overlay {
   return withPage(index, (page) => ({
-    annots: page.getAnnotations().flatMap((annot) => annotOf(index, annot)),
+    annots: page.getAnnotations().flatMap((annot) => annotOf(index, page, annot)),
     fields: page.getWidgets().flatMap((widget) => fieldOf(index, widget)),
   }));
 }
@@ -821,7 +832,7 @@ export function list(): Listed[][] {
   return boxes.map((_, index) =>
     withPage(index, (page) =>
       page.getAnnotations().flatMap((annot) =>
-        annotOf(index, annot).map((item) => ({ ...item, text: item.contents || (annot.hasQuadPoints() ? marked(index, annot.getQuadPoints()) : '') })),
+        annotOf(index, page, annot).map((item) => ({ ...item, text: item.contents || (annot.hasQuadPoints() ? marked(index, annot.getQuadPoints()) : '') })),
       ),
     ),
   );
@@ -852,7 +863,7 @@ function pageRefsOf(pdf: mupdf.PDFDocument): number[] {
   });
 }
 
-function annotOf(index: number, annot: mupdf.PDFAnnotation): Annot[] {
+function annotOf(index: number, page: mupdf.PDFPage, annot: mupdf.PDFAnnotation): Annot[] {
   const kind = annot.getType();
   // a note's popup is the viewer's own, and links have their layer
   if (kind === 'Popup' || kind === 'Link' || annot.getFlags() & UNSEEN) return [];
@@ -861,23 +872,28 @@ function annotOf(index: number, annot: mupdf.PDFAnnotation): Annot[] {
   // a text box keeps its color with its font
   const text = kind === 'FreeText' ? annot.getDefaultAppearance() : null;
   const onText = annot.hasQuadPoints();
-  return [
-    {
-      ref,
-      kind,
-      rect,
-      areas: onText ? annot.getQuadPoints().map((quad) => relative(index, bounds([quad]))) : [rect],
-      color: rgb(text?.color ?? annot.getColor()),
-      contents: annot.getContents(),
-      size: text?.size ?? 0,
-      modified: annot.getModificationDate().getTime(),
-      // an annotation written straight into the page's list has no number to name it by
-      editable: ref > 0 && editable(annot),
-      drag: onText ? 'none' : annot.hasIcon() ? 'move' : 'stretch',
-      width: annot.hasBorder() ? annot.getBorderWidth() : 0,
-      strokes: annot.hasInkList() ? lineCount(annot) : 0,
-    },
-  ];
+  const picture = pictureOf(page, annot);
+  const item: Annot = {
+    ref,
+    kind,
+    rect,
+    areas: onText ? annot.getQuadPoints().map((quad) => relative(index, bounds([quad]))) : [rect],
+    color: rgb(text?.color ?? annot.getColor()),
+    contents: annot.getContents(),
+    size: text?.size ?? 0,
+    modified: annot.getModificationDate().getTime(),
+    // an annotation written straight into the page's list has no number to name it by
+    editable: ref > 0 && editable(annot),
+    // a picture, a stamp, has the icon of its name but grows from its corners
+    drag: onText ? 'none' : annot.hasIcon() && !picture ? 'move' : 'stretch',
+    width: annot.hasBorder() ? annot.getBorderWidth() : 0,
+    strokes: annot.hasInkList() ? lineCount(annot) : 0,
+  };
+  if (picture) {
+    const { image, at } = picture;
+    item.picture = { source: image.asIndirect(), width: at.width, height: at.height, angle: at.angle };
+  }
+  return [item];
 }
 
 /** How many lines a drawing has, read without its points, which getInkList would read one by one. */
@@ -890,9 +906,109 @@ function lineCount(annot: mupdf.PDFAnnotation): number {
   }
 }
 
-/** Whether the viewer changes `annot`: a kind it edits that its maker did not lock. */
+/** Whether the viewer changes `annot`: a kind it edits, or a picture it put in, that its maker did not lock. */
 function editable(annot: mupdf.PDFAnnotation): boolean {
-  return EDITABLE.has(annot.getType()) && !(annot.getFlags() & LOCKED);
+  return (EDITABLE.has(annot.getType()) || isPicture(annot)) && !(annot.getFlags() & LOCKED);
+}
+
+function isPicture(annot: mupdf.PDFAnnotation): boolean {
+  if (annot.getType() !== 'Stamp') return false;
+  const obj = annot.getObject();
+  try {
+    return obj.get(PICTURE).isDictionary();
+  } finally {
+    obj.destroy();
+  }
+}
+
+/** Where a picture is on its page, in page space: its size before it turns, how far it turns clockwise in degrees, and its middle. */
+type Placed = { width: number; height: number; angle: number; center: mupdf.Point };
+
+/** A picture's image and where it is; null for an annotation that is not a picture. */
+function pictureOf(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation): { image: mupdf.PDFObject; at: Placed } | null {
+  if (annot.getType() !== 'Stamp') return null;
+  const obj = annot.getObject();
+  try {
+    const image = obj.get(PICTURE, 'Image');
+    const kept = obj.get(PICTURE, 'Matrix');
+    if (!image.isStream() || kept.length !== 6) return null;
+    // the unit square in page space: its sides are the picture's, the first turned as the picture
+    const m = mupdf.Matrix.concat(Array.from({ length: 6 }, (_, i) => kept.get(i).asNumber()) as mupdf.Matrix, page.getTransform());
+    return {
+      image,
+      at: {
+        width: Math.hypot(m[0], m[1]),
+        height: Math.hypot(m[2], m[3]),
+        angle: (Math.atan2(m[1], m[0]) * 180) / Math.PI,
+        center: [m[4] + (m[0] + m[2]) / 2, m[5] + (m[1] + m[3]) / 2],
+      },
+    };
+  } finally {
+    obj.destroy();
+  }
+}
+
+/** The matrix that puts an image's unit square, its first row on top, where `at` places a picture in page space. */
+function onPage({ width, height, angle, center }: Placed): mupdf.Matrix {
+  const upright: mupdf.Matrix = [width, 0, 0, -height, -width / 2, height / 2];
+  return mupdf.Matrix.concat(mupdf.Matrix.concat(upright, mupdf.Matrix.rotate(angle)), mupdf.Matrix.translate(...center));
+}
+
+/**
+ * Draws `image`, placed as `at`, as the appearance of the picture `annot`,
+ * and fits its rectangle around it. The appearance shows a form that shows
+ * the image: mupdf takes an appearance that shows an image alone for one of
+ * its own image stamps, and draws that anew upright when it changes.
+ */
+function paint(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation, image: mupdf.PDFObject, at: Placed): void {
+  const pdf = opened();
+  // rounded, as a content stream has no numbers like 1e-17
+  const m = mupdf.Matrix.concat(onPage(at), mupdf.Matrix.invert(page.getTransform())).map((v) => Math.round(v * 1e4) / 1e4 || 0) as mupdf.Matrix;
+  const box = mupdf.Rect.transform([0, 0, 1, 1], m);
+  const form = (content: string, name: string, shown: mupdf.PDFObject) =>
+    pdf.addStream(content, { Type: 'XObject', Subtype: 'Form', BBox: box, Resources: { XObject: { [name]: shown } } });
+  const obj = annot.getObject();
+  try {
+    // in user space, as the appearance's box is
+    obj.put('Rect', box);
+    obj.put('AP', { N: form('/P Do', 'P', form(`q ${m.join(' ')} cm /I Do Q`, 'I', image)) });
+    obj.put(PICTURE, { Image: image, Matrix: m });
+  } finally {
+    obj.destroy();
+  }
+}
+
+/** The image object of a new picture: the one numbered `source`, which a picture cut before showed, or one made of the bytes of a JPEG or PNG file. */
+function imageFor({ source, data }: { source?: number; data?: ArrayBuffer }): mupdf.PDFObject {
+  const pdf = opened();
+  let image: mupdf.PDFObject;
+  if (source) {
+    image = pdf.newIndirect(source);
+  } else {
+    const decoded = new mupdf.Image(data!);
+    try {
+      image = pdf.addImage(decoded);
+      // mupdf gives back the image it made of the same bytes before, even one an undo has taken out since
+      if (!isImage(image)) image = imageAnew(decoded);
+    } finally {
+      decoded.destroy();
+    }
+  }
+  // an undo may have taken away the image of a picture cut before
+  if (!isImage(image)) throw new Error('no image to put in');
+  return image;
+}
+
+const isImage = (obj: mupdf.PDFObject) => obj.isStream() && obj.get('Subtype').asName() === 'Image';
+
+/** `image` as a new object of the open document: made in an empty document, apart from the images mupdf keeps to give back, and copied over. */
+function imageAnew(image: mupdf.Image): mupdf.PDFObject {
+  const scratch = new mupdf.PDFDocument();
+  try {
+    return opened().graftObject(scratch.addImage(image));
+  } finally {
+    scratch.destroy();
+  }
 }
 
 /** The PDF object number of an annotation or a widget; 0 for one written straight into the page's list. */
@@ -1037,6 +1153,11 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
       annot.setColor(change.color);
       annot.setBorderWidth(change.width);
       annot.setOpacity(change.opacity);
+      if (change.pencil) {
+        const obj = annot.getObject();
+        obj.put(PENCIL, true);
+        obj.destroy();
+      }
       return made(annot);
     }
     case 'erase': {
@@ -1054,6 +1175,23 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
           remove(page, annot);
         }
       }
+      return;
+    }
+    case 'image': {
+      const image = imageFor(change);
+      const annot = page.createAnnotation('Stamp');
+      annot.setIcon(PICTURE_NAME);
+      annot.setColor([]); // a new stamp is red
+      const [x0, y0, x1, y1] = absoluteRect(index, change.rect);
+      paint(page, annot, image, { width: x1 - x0, height: y1 - y0, angle: change.angle, center: [(x0 + x1) / 2, (y0 + y1) / 2] });
+      return made(annot);
+    }
+    case 'turn': {
+      const annot = byRef(page.getAnnotations(), change.ref);
+      const picture = editable(annot) && pictureOf(page, annot);
+      if (!picture) throw new Error(`annotation ${change.ref} is not a picture the viewer turns`);
+      paint(page, annot, picture.image, { ...picture.at, angle: change.angle });
+      redraw(annot);
       return;
     }
     case 'field':
@@ -1077,10 +1215,17 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
         remove(page, annot);
         return;
       }
-      if (change.op === 'move') fit(annot, absoluteRect(index, change.rect));
-      else if (change.op === 'color') recolor(annot, change.color);
+      if (change.op === 'move') {
+        const picture = pictureOf(page, annot);
+        if (picture) refit(page, annot, picture, absoluteRect(index, change.rect));
+        else fit(annot, absoluteRect(index, change.rect));
+      } else if (change.op === 'color') recolor(annot, change.color);
       else if (change.op === 'width') annot.setBorderWidth(change.width);
       else {
+        if (change.size) {
+          const { font, color } = annot.getDefaultAppearance();
+          annot.setDefaultAppearance(font, change.size, color);
+        }
         annot.setContents(change.contents);
         if (change.rect) annot.setRect(fitText(annot, absoluteRect(index, change.rect), true));
       }
@@ -1093,6 +1238,61 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
 function redraw(annot: mupdf.PDFAnnotation): void {
   annot.setModificationDate(new Date());
   annot.update();
+  shade(annot);
+}
+
+/**
+ * Gives a drawing of 연필 its grain once mupdf drew it: its lines are stroked
+ * with the grain in their color, in place of the color alone. Every change of
+ * the drawing has mupdf draw it again, plain, and the grain goes on again.
+ */
+function shade(annot: mupdf.PDFAnnotation): void {
+  const obj = annot.getObject();
+  try {
+    const ap = obj.get('AP', 'N');
+    if (!obj.get(PENCIL).asBoolean() || !ap.isStream()) return;
+    const content = ap.readStream().asString();
+    // mupdf strokes the lines in the color it sets with RG (pdf-appearance.c)
+    const grained = content.replace(/^(\S+ \S+ \S+) RG$/m, '/GrainCS CS $1 /Grain SCN');
+    if (grained === content) return;
+    const pdf = opened();
+    let resources = ap.get('Resources');
+    if (!resources.isDictionary()) resources = ap.put('Resources', pdf.newDictionary());
+    resources.put('ColorSpace', { GrainCS: ['Pattern', 'DeviceRGB'] });
+    resources.put('Pattern', { Grain: grainOf(pdf) });
+    ap.writeStream(grained);
+  } finally {
+    obj.destroy();
+  }
+}
+
+/**
+ * The grain of 연필 of `pdf`: a tiling pattern of specks without a color of
+ * its own, made once and kept in the catalog, so that an undo that takes it
+ * away takes away the drawings that use it too.
+ */
+function grainOf(pdf: mupdf.PDFDocument): mupdf.PDFObject {
+  const root = pdf.getTrailer().get('Root');
+  const kept = root.get(GRAIN);
+  if (kept.isStream()) return kept;
+  // a mask paints where its bit is 0
+  const bits = new Uint8Array((GRAIN_BITS * GRAIN_BITS) / 8);
+  grainSpecks().forEach((lead, i) => {
+    if (!lead) bits[i >> 3] |= 0x80 >> (i & 7);
+  });
+  const specks = pdf.addStream(bits, { Type: 'XObject', Subtype: 'Image', Width: GRAIN_BITS, Height: GRAIN_BITS, ImageMask: true, BitsPerComponent: 1 });
+  const grain = pdf.addStream(`q ${GRAIN_SIZE} 0 0 ${GRAIN_SIZE} 0 0 cm /S Do Q`, {
+    Type: 'Pattern',
+    PatternType: 1,
+    PaintType: 2, // the color comes with the lines
+    TilingType: 1,
+    BBox: [0, 0, GRAIN_SIZE, GRAIN_SIZE],
+    XStep: GRAIN_SIZE,
+    YStep: GRAIN_SIZE,
+    Resources: { XObject: { S: specks } },
+  });
+  root.put(GRAIN, grain);
+  return grain;
 }
 
 /** Deletes `annot` from `page` and lets go of it, as the page no longer lists it for withPage to let go of. */
@@ -1108,6 +1308,7 @@ function made(annot: mupdf.PDFAnnotation): number {
     annot.setCreationDate(now);
     annot.setModificationDate(now);
     annot.update();
+    shade(annot);
     return refOf(annot);
   } finally {
     annot.destroy();
@@ -1138,6 +1339,16 @@ function fit(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect): void {
     annot.setRect([...map([r0, r1]), ...map([r2, r3])]);
   }
   if (annot.getType() === 'FreeText') annot.setRect(fitText(annot, annot.getRect(), true));
+}
+
+/**
+ * Moves a picture to the box `to` around it as it turns, which grows as the
+ * picture does: it keeps its angle and the ratio of its sides.
+ */
+function refit(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation, { image, at }: { image: mupdf.PDFObject; at: Placed }, [x0, y0, x1, y1]: mupdf.Rect): void {
+  const [a0, b0, a1, b1] = annot.getBounds();
+  const scale = Math.sqrt(((x1 - x0) / (a1 - a0)) * ((y1 - y0) / (b1 - b0)));
+  paint(page, annot, image, { width: at.width * scale, height: at.height * scale, angle: at.angle, center: [(x0 + x1) / 2, (y0 + y1) / 2] });
 }
 
 /** A text box's color is the color of its text; the others' is their own. */

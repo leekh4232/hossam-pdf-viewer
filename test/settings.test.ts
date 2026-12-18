@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULTS, KEY_ACTIONS, keyName, MAX_COLORS, SHORTCUT_KEYS, withAllActions } from '../src/shared/settings.ts';
+import { DEFAULTS, KEY_ACTIONS, keyName, MAX_COLORS, SHORTCUT_KEYS, turnLists, withAllActions } from '../src/shared/settings.ts';
 
 test('the keys start as P, H, T, Esc, ] ↓ → Page Down, [ ↑ ← Page Up, F, L, W Insert and 1 to 9 and 0, each a key a shortcut can be and on one action only', () => {
   assert.deepEqual(
@@ -13,10 +13,23 @@ test('the keys start as P, H, T, Esc, ] ↓ → Page Down, [ ↑ ← Page Up, F,
   assert.ok(['Tab', 'Backspace', 'Delete', 'ShiftLeft', 'Space', 'Enter', 'F5', 'Home', 'End', 'Minus'].every((key) => !SHORTCUT_KEYS.test(key)));
 });
 
-test('the color lists start with the mockup colors, and there is a key for each of the most colors a list holds', () => {
-  assert.deepEqual(DEFAULTS.penColors, ['#ffd60a', '#34c759', '#ff6b6b', '#0a84ff', '#1d1d1f']);
-  assert.deepEqual(DEFAULTS.markerColors, ['#ffd60a', '#34c759', '#ff6b6b', '#0a84ff']);
+test('the color lists go black, blue, red, green, yellow, the marker\'s brighter and without black, and there is a key for each of the most colors a list holds', () => {
+  assert.deepEqual(DEFAULTS.penColors, ['#1d1d1f', '#0a84ff', '#ff6b6b', '#34c759', '#ffd60a']);
+  assert.deepEqual(DEFAULTS.markerColors, ['#33ccff', '#ff5c8a', '#66ee55', '#fff200']);
   assert.equal(KEY_ACTIONS.filter(([action]) => action.startsWith('color')).length, MAX_COLORS);
+});
+
+test('lists kept as they started before take the new ones, and each tool keeps its color; a list of the user\'s own stays', () => {
+  const OLD_PEN = ['#ffd60a', '#34c759', '#ff6b6b', '#0a84ff', '#1d1d1f'];
+  const tools = { colors: { pen: 4, note: 0, hl: 0, marker: 1 }, shape: 'Square', pens: {}, part: false, free: false };
+  // the pen's list kept as it started, the marker's never kept: black, yellow, yellow and green, as before
+  assert.deepEqual(turnLists({ penColors: OLD_PEN, tools }), { palette: 2, penColors: DEFAULTS.penColors, tools: { ...tools, colors: { pen: 0, note: 4, hl: 3, marker: 2 } } });
+  // the pen's own list and its places stay; the marker's turn
+  const own = ['#000000', '#ffffff'];
+  assert.deepEqual(turnLists({ penColors: own, tools }).tools?.colors, { pen: 4, note: 0, hl: 3, marker: 2 });
+  assert.equal(turnLists({ penColors: own }).penColors, undefined);
+  // nothing kept: only the mark that it is done
+  assert.deepEqual(turnLists({}), { palette: 2 });
 });
 
 test('keys kept before an action was added give it its first keys, those no other action took', () => {

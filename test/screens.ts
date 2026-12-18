@@ -2,6 +2,7 @@
 // (dist/) into Playwright's Chromium without a window, takes pictures of the
 // viewer and the popup and of the matching mockup boards, and checks what the
 // pages show. Usage: node test/screens.ts <folder for pictures and result.json>
+// [built extension, dist/ when left out]
 // Uses the Chromium already in Playwright's cache; it downloads nothing.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -13,10 +14,10 @@ import { pathToFileURL } from 'node:url';
 import * as mupdf from 'mupdf';
 import { chromium, type BrowserContext, type Dialog, type Locator, type Page } from 'playwright-core';
 import { originPattern, viewerHref } from '../src/shared/source.ts';
-import { bookletPdf, formPdf, lockedPdf, notPdf, scanPdf } from './fixtures.ts';
+import { bookletPdf, formPdf, lockedPdf, notPdf, redOverBluePng, scanPdf } from './fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
-const dist = path.join(root, 'dist');
+const dist = path.resolve(process.argv[3] ?? path.join(root, 'dist'));
 const out = path.resolve(process.argv[2] ?? path.join(tmpdir(), 'hpv-shots'));
 type Status = 'PASS' | 'FAIL' | 'SKIP';
 const results: { name: string; status: Status; detail?: string }[] = [];
@@ -645,6 +646,12 @@ try {
     await pageShown(viewer, '2 / 3쪽');
     await shown.locator('canvas').waitFor();
     await shot(viewer, 'present');
+    // Alt held brings the toolbar over the page until it is let go
+    await viewer.keyboard.down('Alt');
+    await viewer.locator('.tb').waitFor();
+    await shot(viewer, 'present-alt');
+    await viewer.keyboard.up('Alt');
+    await viewer.locator('.tb').waitFor({ state: 'hidden' });
     // P draws with the pen as in the 메모·펜 mode; a small mark in a corner shows the tool and its color
     await viewer.keyboard.press('p');
     await viewer.locator('#strip').waitFor();
@@ -768,8 +775,11 @@ try {
   const hits = () => viewer.locator('.page').first().locator('.layer.annots .hit');
   const bar = viewer.locator('.layer.boxes .minibar');
   const markup = viewer.locator('#modes [data-mode=markup]');
+  /** The pointer over the first page, as Chrome took it from the CSS of the tool. */
+  const pointer = () => viewer.locator('.page').first().evaluate((page) => getComputedStyle(page).cursor);
 
   await check('메모·펜 모드', async () => {
+    assert.deepEqual(await viewer.locator('#modes button').evaluateAll((buttons) => buttons.map((button) => button.getAttribute('data-mode'))), ['view', 'pages', 'markup']);
     await markup.click();
     await viewer.locator('#strip').waitFor();
     assert.equal(await markup.getAttribute('aria-pressed'), 'true');
@@ -793,6 +803,7 @@ try {
 
   await check('붙임 메모', async () => {
     await viewer.click('#strip [data-tool=note]');
+    assert.match(await pointer(), /svg.*crosshair$/);
     const at = await firstPageAt(viewer);
     await viewer.mouse.click(...at(530, 200));
     const card = viewer.locator('.note-pop');
@@ -815,6 +826,27 @@ try {
   await check('글 상자', async () => {
     await scrollFirstPageTo(viewer, 640);
     await viewer.click('#strip [data-tool=text]');
+    // the size of the next box, from its menu of 8 to 72 points; the bar of the pointer is as tall as a line of it
+    const sizes = viewer.locator('#size-menu');
+    const pickSize = async (size: number) => {
+      await viewer.click('#size-btn');
+      await sizes.locator(`[data-size="${size}"]`).click();
+      await sizes.waitFor({ state: 'hidden' });
+    };
+    assert.equal(await text(viewer, '#size-value'), '12pt');
+    const bar12 = await pointer();
+    assert.match(bar12, /svg.*text$/);
+    await viewer.click('#size-btn');
+    await sizes.waitFor();
+    assert.equal(await sizes.locator('[data-size]').count(), 15);
+    await shot(viewer, 'text-sizes');
+    await viewer.keyboard.press('Escape');
+    await pickSize(18);
+    assert.equal(await text(viewer, '#size-value'), '18pt');
+    assert.equal(await sizes.locator('[aria-checked=true]').getAttribute('data-size'), '18');
+    assert.notEqual(await pointer(), bar12);
+    await pickSize(12);
+    assert.equal(await pointer(), bar12);
     const at = await firstPageAt(viewer);
     await viewer.mouse.click(...at(72, 700));
     const box = viewer.locator('.tbox');
@@ -874,8 +906,8 @@ try {
   });
 
   // ---------- pens and signatures (S8, S9, S25) ----------
-  /** The green marker over white: the green swatch at 35%. */
-  const MARKER: RGB = [184, 235, 197];
+  /** The green marker over white: the marker's green swatch at 35%. */
+  const MARKER: RGB = [201, 249, 196];
   const tool = (name: string) => viewer.locator(`#strip [data-tool=${name}]`);
   const penCard = viewer.locator('#pen-pop');
 
@@ -884,10 +916,18 @@ try {
     await tool('pen').click();
     assert.equal(await tool('pen').getAttribute('aria-pressed'), 'true');
     assert.ok(await penCard.isHidden());
+    assert.deepEqual(await viewer.locator('#strip .sw').evaluateAll((swatches) => swatches.map((sw) => sw.getAttribute('aria-label'))), ['검정', '파랑', '빨강', '초록', '노랑']);
+    const penPointer = await pointer();
+    assert.match(penPointer, /svg.*crosshair$/);
     await tool('pen').click();
     await penCard.waitFor();
     assert.equal(await text(viewer, '#pen-title'), '펜');
     assert.deepEqual(await penCard.locator('output').allInnerTexts(), ['2.0', '100%']);
+    // the values used most, beside the sliders, set them at a press
+    assert.deepEqual(await penCard.locator('.presets[data-for=width] button').allInnerTexts(), ['1', '2', '4', '6']);
+    assert.deepEqual(await penCard.locator('.presets[data-for=opacity] button').allInnerTexts(), ['25', '50', '75', '100']);
+    await penCard.locator('.presets[data-for=width] button[value="4"]').click();
+    assert.equal(await text(viewer, '#pen-pop output[name=width]'), '4.0');
     await penCard.locator('input[name=width]').fill('6');
     assert.equal(await viewer.locator('#pens input[name=width]').inputValue(), '6');
     assert.equal(await text(viewer, '#pen-pop output[name=width]'), '6.0');
@@ -899,6 +939,8 @@ try {
     await waitForPixels(viewer, RED, [110, 713, 240, 717], 100);
     await waitForPixels(viewer, RED, [110, 733, 240, 737], 100);
     await tool('marker').click();
+    assert.match(await pointer(), /svg.*crosshair$/);
+    assert.notEqual(await pointer(), penPointer);
     // the marker first marks text; 자유 draws where it goes
     assert.equal(await viewer.locator('#strip [data-free=false]').getAttribute('aria-pressed'), 'true');
     await viewer.click('#strip [data-free=true]');
@@ -952,6 +994,17 @@ try {
   const markupTool = (page: Page) => page.evaluate(() => (document.body.hasAttribute('data-markup') ? document.body.dataset.markupTool : 'view'));
   const pressedColor = () => viewer.locator('#strip .sw[aria-pressed=true]').getAttribute('aria-label');
 
+  await check('연필', async () => {
+    await tool('pencil').click();
+    assert.equal(await markupTool(viewer), 'pencil');
+    assert.match(await pointer(), /svg.*crosshair$/);
+    await dragOnFirstPage(viewer, [100, 785], [300, 785]);
+    await waitForCount(hits(), 2);
+    await shot(viewer, 'pencil');
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(hits(), 1);
+  });
+
   await check('단축키', async () => {
     await viewer.locator('#main').focus();
     await viewer.keyboard.press('Escape');
@@ -962,7 +1015,7 @@ try {
     await viewer.locator('#strip').waitFor();
     assert.equal(await markupTool(viewer), 'pen');
     await viewer.keyboard.press('2');
-    assert.equal(await pressedColor(), '초록');
+    assert.equal(await pressedColor(), '파랑');
     await viewer.keyboard.press('3');
     assert.equal(await pressedColor(), '빨강');
     // H: the marker, with its own four colors, so 5 picks none
@@ -1007,7 +1060,7 @@ try {
     await viewer.click('#strip [data-free=false]');
     assert.equal(await markupTool(viewer), 'marker-text');
     assert.ok(await viewer.locator('#pens input[name=width]').isHidden());
-    await viewer.keyboard.press('1');
+    await viewer.keyboard.press('4');
     assert.equal(await pressedColor(), '노랑');
     await scrollFirstPageTo(viewer, 100);
     await selectFirstLine(viewer);
@@ -1056,6 +1109,59 @@ try {
     assert.equal(await text(viewer, '.sheet .lrow .l'), '저장한 서명 없음');
     await sheet.getByRole('button', { name: '취소' }).click();
     await sheet.waitFor({ state: 'detached' });
+  });
+
+  await check('그림 넣기', async () => {
+    const RED_PART: RGB = [255, 0, 0];
+    const BLUE_PART: RGB = [0, 0, 255];
+    /** Waits until the frame of the picked picture turns `angle` degrees clockwise, give or take a hundredth. */
+    const turned = (angle: number) =>
+      viewer.waitForFunction((angle) => Math.abs(parseFloat(document.querySelector<HTMLElement>('.selbox')?.style.rotate ?? '') - angle) < 0.01, angle);
+    /** The box of the picked picture's frame, as it turns, in points of the first page. */
+    const framed = async (): Promise<[number, number, number, number]> => {
+      const page = (await viewer.locator('.page').first().boundingBox())!;
+      const box = (await viewer.locator('.selbox').boundingBox())!;
+      const k = 595 / page.width;
+      return [(box.x - page.x) * k, (box.y - page.y) * k, (box.x + box.width - page.x) * k, (box.y + box.height - page.y) * k];
+    };
+    // a PNG of 160 by 80 pixels goes in 120 by 60 points, in the middle of what shows, and is picked
+    await stubPicker(viewer, '모종 배치도.png', new Uint8Array(redOverBluePng(160, 80)));
+    await viewer.click('#image-btn');
+    await waitForCount(hits(), 4);
+    await viewer.locator('.minibar .what', { hasText: '그림' }).waitFor();
+    const [x0, y0, x1, y1] = await framed();
+    assert.ok(Math.abs(x1 - x0 - 120) < 3 && Math.abs(y1 - y0 - 60) < 3, `picture ${x1 - x0} by ${y1 - y0}`);
+    // its red half on top
+    const [w, h] = [x1 - x0, y1 - y0];
+    await waitForPixels(viewer, RED_PART, [x0 + w * 0.2, y0 + h * 0.1, x1 - w * 0.2, y0 + h * 0.4], 200);
+    await waitForPixels(viewer, BLUE_PART, [x0 + w * 0.2, y0 + h * 0.6, x1 - w * 0.2, y1 - h * 0.1], 200);
+    await shot(viewer, 'picture');
+    // a quarter turn clockwise puts the red half on the right
+    await bar.getByRole('button', { name: '90° 돌리기' }).click();
+    await turned(90);
+    const [a0, b0, a1, b1] = await framed();
+    const [v, u] = [a1 - a0, b1 - b0];
+    await waitForPixels(viewer, RED_PART, [a0 + v * 0.6, b0 + u * 0.2, a1 - v * 0.1, b1 - u * 0.2], 200);
+    await waitForPixels(viewer, BLUE_PART, [a0 + v * 0.1, b0 + u * 0.2, a0 + v * 0.4, b1 - u * 0.2], 200);
+    // ⌘X cuts it, and ⌘V puts it in again as it was
+    await viewer.keyboard.press('Control+x');
+    await waitForCount(hits(), 3);
+    await viewer.keyboard.press('Control+v');
+    await waitForCount(hits(), 4);
+    await turned(90);
+    // the handle above it turns it toward the pointer, by 15° with Shift: straight up is 0°
+    const handle = (await viewer.locator('.selbox .turn').boundingBox())!;
+    const frame = (await viewer.locator('.selbox').boundingBox())!;
+    await viewer.keyboard.down('Shift');
+    await drag(viewer, [handle.x + handle.width / 2, handle.y + handle.height / 2], [frame.x + frame.width / 2 + 3, frame.y - 120]);
+    await viewer.keyboard.up('Shift');
+    await turned(0);
+    // and the page draws it so once the turn is done: its upper half red, with no blue left of the quarter turn
+    const [c0, d0, c1, d1] = await framed();
+    const top: [number, number, number, number] = [c0 + (c1 - c0) * 0.2, d0 + (d1 - d0) * 0.1, c1 - (c1 - c0) * 0.2, d0 + (d1 - d0) * 0.4];
+    await waitForPixels(viewer, RED_PART, top, 200);
+    await waitForPixels(viewer, BLUE_PART, top, 0, 0);
+    await shot(viewer, 'picture-turned');
   });
 
   await check('양식 채우기', async () => {
@@ -1444,6 +1550,9 @@ try {
     try {
       await options.waitForLoadState();
       assert.match(options.url(), /\/options\.html$/);
+      // the version and the home page under every tab
+      assert.equal(await text(options, '#footer-version'), '0.1.0');
+      assert.equal(await options.locator('footer.about-meta a[href="https://hpv.hossam.kr"]').count(), 1);
       await options.locator('#web-icon[aria-checked]').waitFor();
       assert.equal(await options.locator('#file-redirect').getAttribute('aria-checked'), 'true');
       assert.equal(await options.locator('#web-auto').getAttribute('aria-checked'), 'false');
@@ -1549,7 +1658,7 @@ try {
       await waitForCount(markerList, 9);
       await options.click('#reset-colors');
       await waitForCount(markerList, 4);
-      assert.equal(await markerList.first().inputValue(), '#ffd60a');
+      assert.equal(await markerList.first().inputValue(), '#33ccff');
       await options.getByRole('tab', { name: '단축키' }).click();
       await options.click('#reset-keys');
       assert.deepEqual(await keysShown(), first.map((keys) => `${keys} +`));

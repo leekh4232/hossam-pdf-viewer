@@ -134,3 +134,18 @@ const overlaps = (a: Rect, b: Rect) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b
 
 /** Hundredths of a point are finer than any screen or printer draws, and keep the file small. */
 const round = (v: number) => Math.round(v * 100) / 100;
+
+/** The grain of 연필: GRAIN_BITS by GRAIN_BITS specks, about 0.75 points each, on a square GRAIN_SIZE points a side that repeats along its lines. */
+export const GRAIN_SIZE = 24;
+export const GRAIN_BITS = 32;
+
+/** Which specks of the grain of 연필 are lead, row by row: about 62 in 100, the same in every document and in a line being drawn. */
+export function grainSpecks(): boolean[] {
+  let seed = 0x2f6b3a91;
+  return Array.from({ length: GRAIN_BITS * GRAIN_BITS }, () => {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) % 100 < 62;
+  });
+}

@@ -52,7 +52,8 @@ const STEPS: [ops: string[], name: string, unit: string][] = [
   [['shape'], '도형', '개'],
   [['ink'], '펜 판서', '획'],
   [['erase'], '지우개', '번'],
-  [['move', 'color', 'width', 'contents', 'delete'], '고침', '번'],
+  [['image'], '그림', '개'],
+  [['move', 'color', 'width', 'contents', 'delete', 'turn'], '고침', '번'],
   [['field', 'toggle'], '양식', '칸'],
   [['pages'], '쪽 변경', '번'],
 ];

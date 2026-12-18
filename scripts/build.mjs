@@ -1,9 +1,10 @@
-// Builds the unpacked extension into dist/: the static pages from static/,
-// the TypeScript entry points bundled by esbuild, and mupdf copied as is.
+// Builds the unpacked extension into dist/, or the folder given after the
+// command: the static pages from static/, the TypeScript entry points bundled
+// by esbuild, and mupdf copied as is.
 import { cp, rm } from 'node:fs/promises';
 import { build } from 'esbuild';
 
-const out = 'dist';
+const out = process.argv[2] ?? 'dist';
 
 await rm(out, { recursive: true, force: true });
 await cp('static', out, { recursive: true });

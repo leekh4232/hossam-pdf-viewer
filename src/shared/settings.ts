@@ -11,16 +11,29 @@ export type Tools = {
   pens: Record<string, { width: number; opacity: number }>;
   part: boolean;
   free: boolean;
+  /** The font size of a new text box, in points; tools kept before 묶음 C have none. */
+  textSize?: number;
 };
 
-/** The colors of the mockup, which the pen's list starts with and the marker's with the first four; the chips of the 주석 list are those four. */
+/** The colors of the mockup, in the order the pen's list starts with (주인 요청 2026-12-18: 검정, 파랑, 빨강, 초록, 노랑); the chips of the 주석 list are all but black. */
 export const SWATCHES = [
-  ['노랑', '#ffd60a'],
-  ['초록', '#34c759'],
-  ['빨강', '#ff6b6b'],
-  ['파랑', '#0a84ff'],
   ['검정', '#1d1d1f'],
+  ['파랑', '#0a84ff'],
+  ['빨강', '#ff6b6b'],
+  ['초록', '#34c759'],
+  ['노랑', '#ffd60a'],
 ] as const;
+
+/** The colors the marker's list starts with: those of the pen but black, in the same order, brighter, as real highlighters are. */
+export const MARKER_SWATCHES = [
+  ['파랑', '#33ccff'],
+  ['빨강', '#ff5c8a'],
+  ['초록', '#66ee55'],
+  ['노랑', '#fff200'],
+] as const;
+
+/** The tools that take the marker's colors: the highlight on text and the marker; the others take the pen's. */
+export const MARKER_TOOLS: readonly string[] = ['hl', 'marker'];
 
 /** Most colors a list holds, as many as the keys 1 to 9 and 0 that pick them. */
 export const MAX_COLORS = 10;
@@ -82,6 +95,8 @@ export type Settings = {
   markerColors: string[];
   /** How long the lines of 지워지는 펜 (발표 모드) stay after the last one ends, in seconds. */
   fadeSeconds: number;
+  /** Which order of the color lists the kept tools' places are for: 2 since 묶음 C turned the lists round (see turnLists). */
+  palette: number;
 };
 
 export const DEFAULTS: Settings = {
@@ -94,14 +109,53 @@ export const DEFAULTS: Settings = {
   saveTo: 'downloads',
   shortcuts: Object.fromEntries(KEY_ACTIONS.map(([action, , keys]) => [action, [...keys]])),
   penColors: SWATCHES.map(([, hex]) => hex),
-  markerColors: SWATCHES.slice(0, 4).map(([, hex]) => hex),
+  markerColors: MARKER_SWATCHES.map(([, hex]) => hex),
   fadeSeconds: 3,
+  palette: 2,
 };
 
 export async function loadSettings(): Promise<Settings> {
   const saved: { id: string; value: unknown }[] = await read('settings', (store) => store.getAll()).catch(() => []);
-  const settings: Settings = { ...DEFAULTS, ...Object.fromEntries(saved.map(({ id, value }) => [id, value])) };
+  const kept: Partial<Settings> = Object.fromEntries(saved.map(({ id, value }) => [id, value]));
+  if (kept.palette !== DEFAULTS.palette) {
+    const turned = turnLists(kept);
+    Object.assign(kept, turned);
+    for (const id of Object.keys(turned) as (keyof Settings)[]) void saveSetting(id, turned[id]!);
+  }
+  const settings: Settings = { ...DEFAULTS, ...kept };
   return { ...settings, shortcuts: withAllActions(settings.shortcuts) };
+}
+
+/** The lists as they started before 묶음 C turned them round. */
+const OLD_LISTS = {
+  penColors: ['#ffd60a', '#34c759', '#ff6b6b', '#0a84ff', '#1d1d1f'],
+  markerColors: ['#ffd60a', '#34c759', '#ff6b6b', '#0a84ff'],
+};
+
+/**
+ * The settings that bring those kept before 묶음 C to the lists it starts
+ * with now, to be kept in their place, so that it is done once. A list never
+ * changed, or kept as it started, takes the new one, and the places of the
+ * tools' colors in it turn with it, so that each tool keeps its color; a list
+ * the user made stays as it is.
+ */
+export function turnLists(kept: Partial<Settings>): Partial<Settings> {
+  const turned: Partial<Settings> = { palette: DEFAULTS.palette };
+  const fresh = { penColors: false, markerColors: false };
+  for (const id of ['penColors', 'markerColors'] as const) {
+    const list = kept[id];
+    if (list && list.join() !== OLD_LISTS[id].join()) continue;
+    fresh[id] = true;
+    if (list) turned[id] = DEFAULTS[id];
+  }
+  if (kept.tools) {
+    const colors = Object.entries(kept.tools.colors).map(([tool, i]) => {
+      const id = MARKER_TOOLS.includes(tool) ? 'markerColors' : 'penColors';
+      return [tool, fresh[id] ? OLD_LISTS[id].length - 1 - i : i] as const;
+    });
+    turned.tools = { ...kept.tools, colors: Object.fromEntries(colors) };
+  }
+  return turned;
 }
 
 /** The keys kept for each action; an action added since they were kept gets its first keys, those no other action took. */

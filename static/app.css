@@ -110,6 +110,10 @@ body[data-capture] .page,body[data-capture] .page *{cursor:crosshair}
 .sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
 #shape-btn{anchor-name:--shape-btn}
 #shape-menu{position-anchor:--shape-btn;inset:auto;top:anchor(bottom);left:anchor(left);min-width:150px}
+/* the size of the text of a text box, new or being typed in */
+#texts{display:flex;align-items:center;gap:6px}
+#size-btn{display:inline-flex;align-items:center;gap:2px;anchor-name:--size-btn;font-variant-numeric:tabular-nums}
+#size-menu{position-anchor:--size-btn;inset:auto;top:anchor(bottom);left:anchor(left);min-width:110px;max-height:min(70vh,460px);overflow:auto}
 /* the pens (S8): their sliders in the strip and in the card under a pen's button; the width card of a picked line (S9) */
 .slider{display:inline-flex;align-items:center;gap:6px;color:var(--label2);font-size:12px;flex:none}
 input[type=range]{width:72px;height:4px;margin:0;border-radius:2px;appearance:none;background:linear-gradient(90deg,var(--accent) var(--v,40%),var(--fill) var(--v,40%))}
@@ -121,7 +125,7 @@ input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;b
 /* the eraser has no color and no opacity; the marker marks text or draws freely, and on text it has no width or opacity */
 [data-markup-tool=eraser] :is(.strip .sw,.pen-only){display:none}
 #pens{display:flex;align-items:center;gap:6px}
-body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,[data-markup-tool=marker-text] #pens .slider{display:none}
+body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,[data-markup-tool=marker-text] #pens :is(.slider,.presets){display:none}
 .layer.links{z-index:1}
 .layer.annots{z-index:2}
 .layer.fields{z-index:3}
@@ -132,9 +136,14 @@ body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,
 .layer.annots .hit{cursor:pointer}
 [data-markup] .layer.links a,.selbox.still{pointer-events:none}
 [data-markup]:not([data-markup-tool=hl],[data-markup-tool=ul],[data-markup-tool=st],[data-markup-tool=marker-text]) .page{cursor:crosshair}
+/* the pointers of the tools that draw (cursors.ts): a pencil for the pens, a highlighter, a sticky note, a bar as tall as a line of text */
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=pencil],[data-markup-tool=fade]) .page{cursor:var(--pen-cursor)}
+[data-markup]:is([data-markup-tool=marker],[data-markup-tool=marker-text]) .page{cursor:var(--marker-cursor)}
+[data-markup][data-markup-tool=note] .page{cursor:var(--note-cursor)}
+[data-markup][data-markup-tool=text] .page{cursor:var(--text-cursor)}
 /* a pen draws over annotations too, and on a touch screen a drag draws instead of scrolling */
-[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .page{touch-action:none}
-[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .layer.annots .hit{pointer-events:none}
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=pencil],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .page{touch-action:none}
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=pencil],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .layer.annots .hit{pointer-events:none}
 .preview{inset:0;width:100%;height:100%;overflow:visible}
 .preview path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .preview .erase{stroke:rgba(120,120,128,.4)}
@@ -162,6 +171,9 @@ body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,
 .selbox i:nth-child(2){right:-5px;top:-5px;cursor:nesw-resize}
 .selbox i:nth-child(3){left:-5px;bottom:-5px;cursor:nesw-resize}
 .selbox i:nth-child(4){right:-5px;bottom:-5px;cursor:nwse-resize}
+/* a picture's handle to turn it, on a stem above its top edge */
+.selbox .turn{left:calc(50% - 5.5px);top:-27px;border-radius:50%;cursor:grab}
+.selbox .turn::after{content:"";position:absolute;left:calc(50% - .5px);top:100%;width:1px;height:17px;background:var(--accent)}
 /* form fields, in the mockup's colors whatever the theme, as they lie on paper */
 .field{display:flex;align-items:center;padding:0 .4em;border:1px solid #b9c7e8;border-radius:3px;background:#eef3ff;color:#1d1d1f;font-family:Helvetica,Arial,var(--font)}
 .field:focus{border-color:#0071ec;box-shadow:0 0 0 3px rgba(0,113,236,.25);outline:none}
@@ -260,6 +272,11 @@ body:has(#gbar:not([hidden])) .toast{bottom:62px}
 .pop .r{display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 4px}
 .pop .r .l{flex:1;min-width:0}
 .pop output{width:34px;text-align:right;font-variant-numeric:tabular-nums}
+/* the values a width or an opacity is often set to, beside its slider; in the strip only while there is room */
+.presets button{justify-content:center;min-width:28px;padding:0 6px;font-variant-numeric:tabular-nums}
+.pop .presets{flex:1}
+.pop .presets button{flex:1}
+@media (max-width:1240px){.strip .presets{display:none}}
 .pop .seg{margin:0 4px}
 #view-btn{anchor-name:--view-btn}
 #view-menu{position-anchor:--view-btn;inset:auto;top:anchor(bottom);right:anchor(right)}
@@ -400,6 +417,9 @@ body[data-present] .strip .ibtn{background:none;color:inherit}
 body[data-present] .strip .sw{box-shadow:inset 0 0 0 1px rgba(255,255,255,.45)}
 /* 지워지는 펜 is of 발표 모드 only */
 body:not([data-present]) .strip [data-tool=fade]{display:none}
+/* Alt held brings the toolbar and the sidebar, if open, over the page (main.ts) */
+body[data-present][data-peek] .tb{display:flex;position:fixed;z-index:5;top:0;left:0;right:0;box-shadow:var(--shadow)}
+body[data-present][data-peek] .side{display:flex;position:fixed;z-index:5;top:52px;bottom:0;left:0;box-shadow:var(--shadow)}
 
 /* ---------- 환경 설정 (S31) ---------- */
 .settings{flex:1;min-height:0;display:flex}
@@ -415,6 +435,11 @@ body:not([data-present]) .strip [data-tool=fade]{display:none}
 .settings .key{min-width:44px}
 .settings .key[aria-pressed=true]{border-color:var(--accent);color:var(--accent-text)}
 .settings .errtxt{color:var(--red)}
+/* who made it, at the foot of every part of 환경 설정, in the words of Hossam MD Viewer */
+.about-meta{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;flex:none;padding:8px 16px;border-top:1px solid var(--sep);background:var(--bg2);color:var(--label2);font-size:12px}
+.about-meta b{color:var(--label);font-weight:500}
+.about-meta a{color:var(--accent-text);text-decoration:none}
+.about-meta a:hover{text-decoration:underline}
 /* the color lists: a swatch to change, its button to take it out, and one to add */
 .colors{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px}
 .colors .chip{position:relative;display:inline-grid}
