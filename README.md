@@ -153,7 +153,12 @@
 
 ## 설치
 
-- 아직 크롬 웹 스토어에 없어 저장소에서 빌드해 개발자 모드로 설치함
+- 크롬 웹 스토어에서 설치함. 크롬 125 이상이 필요함
+- 스토어 주소는 첫 등록 뒤에 소개 페이지([`docs/index.html`](docs/index.html)) 「설치 방법」에 적음
+- 컴퓨터의 PDF를 열려면 확장의 「세부정보」에서 「파일 URL에 대한 액세스 허용」을 켬. 스토어에서 설치해도 처음에는 꺼져 있음
+
+### 저장소에서 빌드해 설치
+
 - 필요한 것: Node.js와 npm, 크롬 125 이상
 
 1. 저장소를 받고 그 폴더에서 `npm ci`
@@ -170,7 +175,7 @@
 - 단축키: 「모드와 도구」, 「쪽 넘기기와 발표」, 「색」 묶음과 처음 키로 되돌리기
 - 저장: 다른 이름으로 저장할 위치, 저장하지 않은 변경 임시 보관
 - 북마크와 보관 자료: 문서별로 지움
-- 정보와 라이선스: 버전, 함께 넣은 라이브러리와 글꼴의 라이선스
+- 정보와 라이선스: 버전, 이 확장의 저작권·라이선스·소스 코드 링크, 함께 넣은 라이브러리와 글꼴의 라이선스
 - 모든 탭 아래에 버전, 개발자, 홈페이지, GitHub, 문의 링크
 - 바꾼 값은 브라우저(IndexedDB)에만 둠
 
@@ -180,6 +185,7 @@
 - `webNavigation`: 로컬 .pdf와 자동 열기를 켠 웹 .pdf를 크롬 기본 PDF 뷰어보다 먼저 이 뷰어로 돌림. 주소만 봄
 - `file:///*`: 로컬 PDF를 읽음. 크롬의 「파일 URL에 대한 액세스 허용」도 켜야 함
 - `http://*/*`, `https://*/*`: 선택 권한이라 설치할 때 요청하지 않음. 웹 PDF를 처음 열 때 그 사이트만, 웹 PDF 자동 열기를 켤 때 모든 사이트를 물음. 자동 열기를 끄면 모든 사이트 권한을 돌려줌
+- 설치할 때 크롬은 `webNavigation` 때문에 방문 기록을 읽는다는 경고(공식 문서의 영문 「Read your browsing history」)를 보여 줌
 - 「글꼴」(Local Font Access): manifest 권한이 아니라 크롬이 쓰는 중에 묻는 권한. 글 상자의 글꼴 단추를 처음 누를 때 묻고, 허용하면 이 컴퓨터의 글꼴 목록과 고른 글꼴 파일을 읽음. 크롬의 사이트 설정에서 거둘 수 있음
 
 ## 개인정보
@@ -199,14 +205,19 @@
 - `npm run build`: `dist/`에 확장을 만듦
 - `npm run typecheck`: 형식 검사
 - `npm test`: 단위 시험(`test/*.test.ts`)
+- `npm run zip`: `npm run build` 뒤에 실행. `dist/`를 크롬 웹 스토어에 올릴 `release/hossam-pdf-viewer-<버전>.zip`으로 묶음
 - `npm run screens -- <사진 폴더>`: headless 크로미움으로 화면을 확인하고 사진을 남김. playwright-core가 쓰는 크로미움이 있어야 함
+- `npm run store-shots`: 같은 크로미움으로 크롬 웹 스토어 스크린숏(1280x800 PNG)을 시험용 문서로 찍어 `store/screenshots/`에 둠
 - 개발에 쓴 Node.js는 23.7.0임. 시험은 .ts 파일을 Node로 바로 실행함
 - 설계와 결정 기록은 [`DESIGN.md`](DESIGN.md), 확정한 화면 시안은 [`mockup/index.html`](mockup/index.html)
 
 ## 라이선스
 
-- 확장 자체의 라이선스는 아직 정하지 않음. 저장소 공개 범위와 함께 정함
-- MuPDF.js(`mupdf` 1.28.6): GNU AGPL-3.0-or-later. 빌드하면 `dist/vendor/mupdf/LICENSE`에 전문이 들어감
+- 이 확장은 GNU Affero General Public License 3.0 이상(`AGPL-3.0-or-later`)으로 배포함. 전문은 [`LICENSE`](LICENSE)
+- 저작권 표시: © 2026 이광호
+- 소스 코드는 https://github.com/leekh4232/hossam-pdf-viewer 에 있음. 크롬 웹 스토어에서 받은 확장도 같은 라이선스를 따름
+- 빌드하면 `dist/LICENSE.txt`에 전문이 들어가고, 환경 설정 「정보와 라이선스」에서 열림
+- MuPDF.js(`mupdf` 1.28.6): GNU AGPL-3.0-or-later. 빌드하면 `dist/vendor/mupdf/LICENSE.txt`에 전문이 들어감
 - 나눔고딕: SIL Open Font License 1.1. 아래 「함께 넣은 글꼴」
 
 ## 함께 넣은 글꼴
