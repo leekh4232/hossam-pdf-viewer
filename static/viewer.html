@@ -9,6 +9,11 @@
 </head>
 <body class="hpv">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-side" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M9 5v14M5.5 8.5h1.5M5.5 11h1.5"/></symbol>
+  <symbol id="i-outline" viewBox="0 0 24 24"><path d="M4 6h2M9 6h11M6 11h2M11 11h9M6 16h2M11 16h9"/></symbol>
+  <symbol id="i-thumbs" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
   <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
   <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5M8 10.5h5M10.5 8v5"/></symbol>
@@ -16,32 +21,74 @@
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></symbol>
   <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
   <symbol id="i-web" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></symbol>
+  <!-- the sepia reading theme: white paper becomes #f4ecd8 and black ink #4a3b28, as in the mockup -->
+  <filter id="sepia" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".6667 0 0 0 .2902 0 .6941 0 0 .2314 0 0 .6902 0 .1569 0 0 0 1 0"/></filter>
 </svg>
 
 <div class="app">
   <header class="tb">
+    <button type="button" class="ibtn" id="side-btn" aria-label="사이드바 보기" title="사이드바 보기" aria-pressed="true" hidden><svg class="ic" aria-hidden="true"><use href="#i-side"/></svg></button>
     <div class="title"><b id="doc-name">Hossam PDF Viewer</b><small id="doc-sub">열린 문서 없음</small></div>
-    <button type="button" class="ibtn" id="view-btn" aria-label="보기 설정" title="보기 설정" aria-haspopup="menu" popovertarget="view-menu" hidden><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg></button>
-  </header>
-  <main class="main" id="main" tabindex="0">
-    <div class="empty" id="empty">
-      <div class="dropzone" id="dropzone">
-        <svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg>
-        <b>PDF를 여기에 끌어다 놓으세요</b>
-        <span>또는</span>
-        <button type="button" class="btn main" id="open-btn"><svg class="ic sm" aria-hidden="true"><use href="#i-open"/></svg>파일 열기</button>
-      </div>
+    <div class="tools" id="tools" hidden>
+      <button type="button" class="ibtn" id="find-btn" aria-label="찾기" title="찾기"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
+      <label class="inp" id="find-box" hidden><svg class="ic sm" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="find-input" aria-label="문서에서 찾기" placeholder="찾기" autocomplete="off" spellcheck="false"></label>
+      <button type="button" class="ibtn" id="view-btn" aria-label="보기 설정" title="보기 설정" aria-haspopup="menu" popovertarget="view-menu"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg></button>
     </div>
-    <div class="pages" id="pages" hidden></div>
-  </main>
+  </header>
+  <div class="body">
+    <aside class="side" id="side" hidden>
+      <div class="seg" id="side-tabs" role="tablist" aria-label="사이드바">
+        <button type="button" role="tab" id="tab-outline" aria-controls="outline" aria-selected="false" aria-label="목차" title="목차"><svg class="ic sm" aria-hidden="true"><use href="#i-outline"/></svg></button>
+        <button type="button" role="tab" id="tab-thumbs" aria-controls="thumbs" aria-selected="true" aria-label="작은 쪽" title="작은 쪽"><svg class="ic sm" aria-hidden="true"><use href="#i-thumbs"/></svg></button>
+      </div>
+      <div class="panel" id="outline" role="tabpanel" aria-labelledby="tab-outline" hidden>
+        <h4>문서 목차</h4>
+        <p class="none" id="outline-none" hidden>이 문서에는 목차가 없습니다.</p>
+        <ul class="slist outline" id="outline-list"></ul>
+      </div>
+      <div class="thumbs" id="thumbs" role="tabpanel" aria-labelledby="tab-thumbs"></div>
+      <div class="panel" id="finds" hidden>
+        <h4 id="find-status"></h4>
+        <ul class="slist" id="find-list"></ul>
+        <div class="foot">
+          <button type="button" id="find-case" aria-pressed="false">대소문자 구분 <span>끔</span></button> ·
+          <button type="button" id="find-word" aria-pressed="false">낱말 단위 <span>끔</span></button>
+        </div>
+      </div>
+    </aside>
+    <main class="main" id="main" tabindex="0">
+      <div class="empty" id="empty">
+        <div class="dropzone" id="dropzone">
+          <svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg>
+          <b>PDF를 여기에 끌어다 놓으세요</b>
+          <span>또는</span>
+          <button type="button" class="btn main" id="open-btn"><svg class="ic sm" aria-hidden="true"><use href="#i-open"/></svg>파일 열기</button>
+        </div>
+        <div class="recent" id="recent" hidden>
+          <h4>최근 문서</h4>
+          <div class="group" id="recent-list"></div>
+        </div>
+      </div>
+      <div class="pages" id="pages" data-theme="light" hidden></div>
+    </main>
+  </div>
 </div>
 
 <div class="menu" id="view-menu" role="menu" aria-label="보기 설정" popover>
+  <div class="hd">쪽 표시</div>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-layout="single"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">한 쪽씩</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-layout="continuous"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">연속 스크롤</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-layout="two"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">두 쪽 나란히</span></button>
+  <hr>
   <div class="hd">확대</div>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-fit="width"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">폭 맞춤</span></button>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-fit="page"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">쪽 맞춤</span></button>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-fit="actual"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">100%</span><span class="kbd" id="actual-key">⌘0</span></button>
+  <hr>
+  <div class="hd">읽기 테마</div>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-theme="light"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">밝게</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-theme="sepia"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">세피아</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-theme="dark"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">어둡게</span></button>
 </div>
-<input type="file" id="file-input" accept=".pdf,application/pdf" hidden>
 </body>
 </html>

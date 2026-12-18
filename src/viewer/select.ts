@@ -1,0 +1,98 @@
+// Text selection on the pages. A drag selects the text between its ends, a
+// double click a word and a triple click a line; ⌘C copies it. The pages have
+// no text in the DOM, so every move asks the worker what text lies between
+// the two points, at most one request at a time.
+import type { Point, SelectMode, Selection } from '../shared/protocol.ts';
+import type { PageView } from './pages.ts';
+import type { PdfWorker } from './worker-client.ts';
+
+export class TextSelection {
+  private readonly view: PageView;
+  private readonly worker: PdfWorker;
+  /** The page the selection is on, -1 for none. */
+  private page = -1;
+  private from: Point = [0, 0];
+  private to: Point = [0, 0];
+  private mode: SelectMode = 'chars';
+  private dragging = false;
+  /** Bumped by every new selection, so a late answer about an older one is dropped. */
+  private serial = 0;
+  private asking = false;
+  private askAgain = false;
+  /** The layer the selection is drawn in. */
+  private marks: HTMLElement | null = null;
+  private text = '';
+
+  constructor(view: PageView, worker: PdfWorker, scroller: HTMLElement) {
+    this.view = view;
+    this.worker = worker;
+    // Mouse events, not pointer events: only mousedown counts the clicks of a double or triple click.
+    scroller.addEventListener('mousedown', (event) => this.start(event));
+    addEventListener('mousemove', (event) => {
+      if (!this.dragging) return;
+      this.to = view.pointOn(this.page, event.clientX, event.clientY);
+      void this.ask();
+    });
+    addEventListener('mouseup', () => (this.dragging = false));
+    scroller.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') this.clear();
+    });
+    document.addEventListener('copy', (event) => {
+      // text chosen in a text box is copied by the browser as usual
+      if (!this.text || document.activeElement?.matches('input, textarea')) return;
+      event.clipboardData?.setData('text/plain', this.text);
+      event.preventDefault();
+    });
+  }
+
+  clear(): void {
+    this.serial++;
+    this.page = -1;
+    this.dragging = false;
+    this.marks?.replaceChildren();
+    this.marks = null;
+    this.text = '';
+  }
+
+  private start(event: MouseEvent): void {
+    if (event.button !== 0) return;
+    const target = event.target as Element;
+    if (target.closest('a')) return; // a link is followed, not selected
+    this.clear();
+    const page = this.view.pageOf(target);
+    if (page < 0) return;
+    this.page = page;
+    this.from = this.to = this.view.pointOn(page, event.clientX, event.clientY);
+    this.mode = event.detail >= 3 ? 'lines' : event.detail === 2 ? 'words' : 'chars';
+    this.dragging = true;
+    if (this.mode !== 'chars') void this.ask();
+  }
+
+  private async ask(): Promise<void> {
+    if (this.page < 0) return;
+    if (this.asking) {
+      this.askAgain = true;
+      return;
+    }
+    this.asking = true;
+    const { serial, page } = this;
+    try {
+      const selection = await this.worker.request('select', this.view.doc, { page, from: this.from, to: this.to, mode: this.mode });
+      if (serial === this.serial) this.draw(selection);
+    } catch {
+      // the document was replaced, and the selection with it
+    }
+    this.asking = false;
+    if (this.askAgain) {
+      this.askAgain = false;
+      void this.ask();
+    }
+  }
+
+  private draw({ rects, text }: Selection): void {
+    this.marks ??= this.view.layer(this.page, 'sel');
+    this.marks.replaceChildren();
+    for (const rect of rects) this.view.mark(this.page, 'sel', rect);
+    this.text = text;
+  }
+}

@@ -1,0 +1,118 @@
+// Small pictures of the pages in the sidebar (mockup S1). Only those in or
+// near the shown part of the list are drawn, one at a time, so the pages of
+// the main view never wait long behind them in the worker's queue; pictures
+// that scroll far away are dropped again.
+import type { PageSize } from '../shared/protocol.ts';
+import { drawBitmap, freeCanvas } from './dom.ts';
+import type { PdfWorker } from './worker-client.ts';
+
+/** Width of a small page in CSS pixels, as in the mockup. */
+const WIDTH = 84;
+
+export class Thumbs {
+  private readonly list: HTMLElement;
+  private readonly worker: PdfWorker;
+  private readonly watcher: IntersectionObserver;
+  private doc = 0;
+  private sizes: PageSize[] = [];
+  private items: HTMLElement[] = [];
+  /** Pages in or near the shown part of the list, in the order they came near. */
+  private readonly near = new Set<number>();
+  /** Pages drawn, or tried and failed, since they came near. */
+  private readonly drawn = new Set<number>();
+  private drawing = false;
+  private current = -1;
+
+  constructor(list: HTMLElement, worker: PdfWorker, go: (page: number) => void) {
+    this.list = list;
+    this.worker = worker;
+    this.watcher = new IntersectionObserver((entries) => this.seen(entries), { root: list, rootMargin: '300px 0px' });
+    // the list changes size when it shows again, after the marked page may have changed
+    new ResizeObserver(() => this.follow()).observe(list);
+    list.addEventListener('click', (event) => {
+      const item = (event.target as Element).closest<HTMLElement>('.thumb');
+      if (item) go(Number(item.dataset.page));
+    });
+  }
+
+  show(doc: number, sizes: PageSize[]): void {
+    this.clear();
+    this.doc = doc;
+    this.sizes = sizes;
+    this.items = sizes.map(({ width, height }, i) => {
+      const item = Object.assign(document.createElement('button'), { type: 'button', className: 'thumb' });
+      item.dataset.page = String(i);
+      item.setAttribute('aria-label', `${i + 1}쪽`);
+      const mini = Object.assign(document.createElement('span'), { className: 'mini' });
+      mini.style.height = `${Math.round((WIDTH * height) / width)}px`;
+      item.append(mini, String(i + 1));
+      this.watcher.observe(item);
+      return item;
+    });
+    this.list.replaceChildren(...this.items);
+  }
+
+  clear(): void {
+    this.watcher.disconnect();
+    this.list.replaceChildren();
+    this.items = [];
+    this.near.clear();
+    this.drawn.clear();
+    this.doc = 0;
+    this.current = -1;
+  }
+
+  /** Marks the page being read. */
+  mark(page: number): void {
+    if (page === this.current) return;
+    this.items[this.current]?.removeAttribute('aria-current');
+    this.items[page]?.setAttribute('aria-current', 'page');
+    this.current = page;
+    this.follow();
+  }
+
+  /** Scrolls the list to the marked page, when the list is shown. */
+  private follow(): void {
+    if (this.list.checkVisibility()) this.items[this.current]?.scrollIntoView({ block: 'nearest' });
+  }
+
+  private seen(entries: IntersectionObserverEntry[]): void {
+    for (const { target, isIntersecting } of entries) {
+      const i = Number((target as HTMLElement).dataset.page);
+      if (isIntersecting) {
+        this.near.add(i);
+      } else {
+        this.near.delete(i);
+        this.drawn.delete(i);
+        const canvas = target.querySelector('canvas');
+        if (canvas) freeCanvas(canvas);
+      }
+    }
+    this.drawNext();
+  }
+
+  private drawNext(): void {
+    if (this.drawing) return;
+    const page = [...this.near].find((i) => !this.drawn.has(i));
+    if (page === undefined) return;
+    const doc = this.doc;
+    this.drawing = true;
+    this.drawn.add(page);
+    this.worker
+      .request('render', doc, { page, scale: (WIDTH * devicePixelRatio) / this.sizes[page].width })
+      .then(
+        (bitmap) => {
+          if (doc !== this.doc || !this.near.has(page)) return bitmap.close();
+          const canvas = document.createElement('canvas');
+          drawBitmap(canvas, bitmap);
+          this.items[page].firstElementChild!.replaceChildren(canvas);
+          this.drawn.add(page); // again, in case it went away and came back meanwhile
+        },
+        () => {}, // a page that cannot be drawn keeps a blank picture
+      )
+      .finally(() => {
+        this.drawing = false;
+        this.drawNext();
+      });
+  }
+}

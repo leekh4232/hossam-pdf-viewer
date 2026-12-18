@@ -1,43 +1,59 @@
-// The continuous-scroll page list. Every page gets a box sized from its PDF
-// size and the zoom; only the pages near the viewport get a picture from the
-// worker, and pictures far away are dropped to keep memory down.
-import type { PageSize } from '../shared/protocol.ts';
-import { perFrame } from './dom.ts';
+// The page list. Every page gets a box sized from its PDF size and the zoom;
+// only the pages near the viewport get a picture from the worker, and pictures
+// far away are dropped to keep memory down. Pages run one under another, two
+// to a row, or one at a time. Links, find marks and the text selection sit on
+// layers over a page, placed in percent so they follow the zoom by themselves.
+import type { PageLink, PageSize, Point, Rect, Target } from '../shared/protocol.ts';
+import { drawBitmap, freeCanvas, perFrame } from './dom.ts';
 import { clampZoom, fitPage, fitWidth, pageAt, PX_PER_PT, renderScale, visibleRange } from './geometry.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 /** How the zoom follows the window: fit the widest page, fit a whole page, or stay put. */
 export type Fit = 'width' | 'page' | 'none';
+export type Layout = 'single' | 'continuous' | 'two';
 
 type Range = [first: number, last: number];
 
-/** Pages drawn ahead of the visible ones on each side, so scrolling finds them ready. */
-const AHEAD = 1;
 /** Pages whose pictures are kept beyond the visible ones on each side. */
 const KEEP = 3;
 /** Most picture pixels kept at once, about 160 MB as RGBA; past it, the farthest pictures go first. */
 const KEEP_PIXELS = 40_000_000;
 /** Pictures are redrawn once the zoom has held this long, not for every step of a pinch. */
 const SETTLE_MS = 120;
+/** Space left above a page the view jumps to. */
+const MARGIN = 8;
+/** Space left above the height a link leads to. */
+const LEAD = 40;
+/** Wheel events closer together than this belong to one wheel gesture. */
+const GESTURE_MS = 300;
 
-type Slot = { box: HTMLDivElement; canvas: HTMLCanvasElement | null; scale: number };
+type Slot = { box: HTMLDivElement; canvas: HTMLCanvasElement | null; scale: number; linked: boolean };
+
+/** Puts `el` over `rect` of a page, in percent of the page. */
+function place(el: HTMLElement, [x0, y0, x1, y1]: Rect, { width, height }: PageSize): void {
+  el.style.cssText = `left:${(x0 / width) * 100}%;top:${(y0 / height) * 100}%;width:${((x1 - x0) / width) * 100}%;height:${((y1 - y0) / height) * 100}%`;
+}
 
 export class PageView {
   zoom = 1;
   fit: Fit = 'width';
+  layout: Layout = 'continuous';
+  /** The worker's number for the document shown, 0 for none; pictures of any other are dropped. */
+  doc = 0;
   private readonly scroller: HTMLElement;
   private readonly list: HTMLElement;
   private readonly worker: PdfWorker;
   private readonly onPage: (page: number, count: number) => void;
-  /** The worker's number for the document shown, 0 for none; pictures of any other are dropped. */
-  private doc = 0;
   private sizes: PageSize[] = [];
   private slots: Slot[] = [];
   private tops: number[] = [];
   private heights: number[] = [];
+  /** The page on screen in the single layout. */
+  private single = 0;
   private rendering = false;
   /** Timer that holds back new pictures while the zoom keeps changing. */
   private settling = 0;
+  private lastWheel = -GESTURE_MS;
   private readonly queueUpdate = perFrame(() => this.update());
 
   constructor(scroller: HTMLElement, list: HTMLElement, worker: PdfWorker, onPage: (page: number, count: number) => void) {
@@ -46,20 +62,34 @@ export class PageView {
     this.worker = worker;
     this.onPage = onPage;
     scroller.addEventListener('scroll', this.queueUpdate, { passive: true });
-    new ResizeObserver(() => (this.fit === 'none' ? this.queueUpdate() : this.setFit(this.fit))).observe(scroller);
+    scroller.addEventListener('wheel', (event) => this.wheel(event), { passive: false });
+    scroller.addEventListener('keydown', (event) => this.key(event));
+    new ResizeObserver(() => this.refit()).observe(scroller);
+  }
+
+  get count(): number {
+    return this.slots.length;
   }
 
   get hasPages(): boolean {
     return this.slots.length > 0;
   }
 
+  /** The page in the middle of the view; in a row of two, the first of the row. */
+  get page(): number {
+    if (this.layout === 'single') return this.single;
+    return this.tops.length ? pageAt(this.tops, this.scroller.scrollTop + this.scroller.clientHeight / 2) : 0;
+  }
+
   show(doc: number, sizes: PageSize[]): void {
     this.clear();
     this.doc = doc;
     this.sizes = sizes;
-    this.slots = sizes.map(() => ({ box: Object.assign(document.createElement('div'), { className: 'page' }), canvas: null, scale: 0 }));
+    this.slots = sizes.map(() => ({ box: Object.assign(document.createElement('div'), { className: 'page' }), canvas: null, scale: 0, linked: false }));
     this.list.append(...this.slots.map((slot) => slot.box));
     this.list.hidden = false;
+    this.single = 0;
+    this.slots[0].box.classList.add('shown');
     this.scroller.scrollTo(0, 0);
     this.setFit(this.fit === 'none' ? 'width' : this.fit);
   }
@@ -77,16 +107,25 @@ export class PageView {
     this.heights = [];
   }
 
-  /** Zooms to fit, and fits again whenever the window changes size. */
-  setFit(fit: 'width' | 'page'): void {
+  /** Zooms to fit, and fits again whenever the window changes size. A whole page fits the row of `page`. */
+  setFit(fit: 'width' | 'page', page = this.page): void {
     this.fit = fit;
     if (!this.hasPages) return;
     const style = getComputedStyle(this.list);
     const w = this.scroller.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
     const h = this.scroller.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    const page = this.sizes[this.current()];
-    const widest = this.sizes.reduce((max, size) => Math.max(max, size.width), 0);
-    this.applyZoom(fit === 'width' ? fitWidth(w, widest) : fitPage(w, h, page.width, page.height));
+    const perRow = this.perRow;
+    const gaps = (perRow - 1) * parseFloat(style.columnGap);
+    if (fit === 'width') {
+      const widest = this.sizes.reduce((max, size) => Math.max(max, size.width), 0);
+      this.applyZoom(fitWidth(w - gaps, widest * perRow));
+    } else {
+      const first = page - (page % perRow);
+      const row = this.sizes.slice(first, first + perRow);
+      const width = row.reduce((sum, size) => sum + size.width, 0);
+      const height = row.reduce((max, size) => Math.max(max, size.height), 0);
+      this.applyZoom(fitPage(w - gaps, h, width, height));
+    }
   }
 
   /** A zoom of its own (⌘+, ⌘-, pinch, 100%); window size changes no longer refit. */
@@ -95,15 +134,103 @@ export class PageView {
     if (this.hasPages) this.applyZoom(clampZoom(zoom));
   }
 
-  /** The page in the middle of the view. */
-  private current(): number {
-    return this.tops.length ? pageAt(this.tops, this.scroller.scrollTop + this.scroller.clientHeight / 2) : 0;
+  setLayout(layout: Layout): void {
+    const page = this.page;
+    this.layout = layout;
+    this.list.classList.toggle('single', layout === 'single');
+    this.list.classList.toggle('two', layout === 'two');
+    if (!this.hasPages) return;
+    if (layout === 'single') this.showSingle(page);
+    else this.measure();
+    this.refit(page);
+    this.goTo({ page, y: null });
+  }
+
+  /** Scrolls to a place: the top of a page, or a height on it. */
+  goTo({ page, y }: Target): void {
+    if (!this.hasPages) return;
+    const i = Math.max(0, Math.min(this.slots.length - 1, page));
+    if (this.layout === 'single' && i !== this.single) this.showSingle(i);
+    const s = this.scroller;
+    if (y !== null) s.scrollTop = this.tops[i] + y * this.zoom * PX_PER_PT - LEAD;
+    else s.scrollTop = this.layout === 'single' || i === 0 ? 0 : this.tops[i] - MARGIN;
+    this.update();
+  }
+
+  /** Scrolls just enough to show a rectangle of page `i`, as for a find match. */
+  reveal(i: number, [x0, y0, x1, y1]: Rect): void {
+    if (this.layout === 'single' && i !== this.single) this.showSingle(i);
+    const s = this.scroller;
+    const box = this.slots[i].box;
+    const k = this.zoom * PX_PER_PT;
+    const [top, bottom] = [box.offsetTop + y0 * k, box.offsetTop + y1 * k];
+    const [left, right] = [box.offsetLeft + x0 * k, box.offsetLeft + x1 * k];
+    if (top < s.scrollTop || bottom > s.scrollTop + s.clientHeight) s.scrollTop = (top + bottom - s.clientHeight) / 2;
+    if (left < s.scrollLeft || right > s.scrollLeft + s.clientWidth) s.scrollLeft = (left + right - s.clientWidth) / 2;
+    this.update();
+  }
+
+  /** The index of the page `el` is on, or -1. */
+  pageOf(el: Element): number {
+    const box = el.closest('.page');
+    return this.slots.findIndex((slot) => slot.box === box);
+  }
+
+  /** A pointer position as a place on page `i`, kept inside the page. */
+  pointOn(i: number, clientX: number, clientY: number): Point {
+    const r = this.slots[i].box.getBoundingClientRect();
+    const { width, height } = this.sizes[i];
+    const within = (v: number, max: number) => Math.max(0, Math.min(max, v));
+    return [within(((clientX - r.left) / r.width) * width, width), within(((clientY - r.top) / r.height) * height, height)];
+  }
+
+  /** The layer called `name` over page `i`, made on first use. */
+  layer(i: number, name: string): HTMLElement {
+    const box = this.slots[i].box;
+    let layer = box.querySelector<HTMLElement>(`:scope > .layer.${name}`);
+    if (!layer) {
+      layer = Object.assign(document.createElement('div'), { className: `layer ${name}` });
+      box.append(layer);
+    }
+    return layer;
+  }
+
+  /** Puts a mark over `rect` of page `i`, in the page's layer called `name`. */
+  mark(i: number, name: string, rect: Rect): HTMLSpanElement {
+    const mark = document.createElement('span');
+    place(mark, rect, this.sizes[i]);
+    this.layer(i, name).append(mark);
+    return mark;
+  }
+
+  /** Pages side by side in a row. */
+  private get perRow(): number {
+    return this.layout === 'two' ? 2 : 1;
+  }
+
+  /** Fits the zoom to the window again; a zoom of its own stays, and only the pictures follow. */
+  private refit(page?: number): void {
+    if (this.fit === 'none') this.queueUpdate();
+    else this.setFit(this.fit, page);
+  }
+
+  private showSingle(i: number): void {
+    this.slots[this.single]?.box.classList.remove('shown');
+    this.single = i;
+    this.slots[i].box.classList.add('shown');
+    this.measure();
+  }
+
+  private measure(): void {
+    this.tops = this.slots.map(({ box }) => box.offsetTop);
+    this.heights = this.slots.map(({ box }) => box.offsetHeight);
   }
 
   /** Lays the pages out for `zoom`, keeping the same spot of the same page in the middle of the view. */
   private applyZoom(zoom: number): void {
+    if (!this.hasPages) return;
     const s = this.scroller;
-    const page = this.current();
+    const page = this.page;
     const within = this.tops.length ? (s.scrollTop + s.clientHeight / 2 - this.tops[page]) / this.heights[page] : 0;
     const across = (s.scrollLeft + s.clientWidth / 2) / s.scrollWidth;
     this.zoom = zoom;
@@ -112,8 +239,7 @@ export class PageView {
       box.style.width = `${Math.round(this.sizes[i].width * k)}px`;
       box.style.height = `${Math.round(this.sizes[i].height * k)}px`;
     });
-    this.tops = this.slots.map(({ box }) => box.offsetTop);
-    this.heights = this.slots.map(({ box }) => box.offsetHeight);
+    this.measure();
     s.scrollTop = this.tops[page] + within * this.heights[page] - s.clientHeight / 2;
     s.scrollLeft = across * s.scrollWidth - s.clientWidth / 2;
     // Pictures already shown are stretched to the new size meanwhile.
@@ -127,16 +253,50 @@ export class PageView {
     this.update();
   }
 
+  // ---------- turning pages in the single layout ----------
+
+  /** The wheel at the end of a page turns it, once per wheel gesture, so a long scroll does not run through pages. */
+  private wheel(event: WheelEvent): void {
+    const starts = event.timeStamp - this.lastWheel > GESTURE_MS;
+    this.lastWheel = event.timeStamp;
+    if (starts && !event.ctrlKey && event.deltaY && this.turn(event.deltaY > 0 ? 1 : -1, true)) event.preventDefault();
+  }
+
+  /** ←/→ turn the page; PageDown/PageUp scroll and turn it at its end. */
+  private key(event: KeyboardEvent): void {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const dir = event.key === 'ArrowRight' || event.key === 'PageDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'PageUp' ? -1 : 0;
+    if (dir && this.turn(dir, event.key.startsWith('Page'))) event.preventDefault();
+  }
+
+  /**
+   * In the single layout, shows the next page (`dir` 1) or the one before.
+   * With `atEnd`, only when the view is at that end of the page; going back
+   * then shows the end of the page before. Says whether it turned.
+   */
+  private turn(dir: 1 | -1, atEnd: boolean): boolean {
+    const s = this.scroller;
+    const page = this.single + dir;
+    if (this.layout !== 'single' || page < 0 || page >= this.slots.length) return false;
+    if (atEnd && (dir > 0 ? s.scrollTop + s.clientHeight < s.scrollHeight - 1 : s.scrollTop > 0)) return false;
+    this.goTo({ page, y: null });
+    if (atEnd && dir < 0) s.scrollTop = s.scrollHeight;
+    return true;
+  }
+
+  // ---------- pictures ----------
+
   /** Reports the current page, drops pictures that are far or over the budget, and asks for missing ones. */
   private update(): void {
     if (!this.hasPages) return;
     const range = this.visible(); // layout is read before anything below changes the page
-    this.onPage(this.current(), this.slots.length);
+    this.onPage(this.page, this.slots.length);
     this.trim(range);
     this.renderNext(range);
   }
 
   private visible(): Range {
+    if (this.layout === 'single') return [this.single, this.single];
     const top = this.scroller.scrollTop;
     return visibleRange(this.tops, this.heights, top, top + this.scroller.clientHeight);
   }
@@ -165,7 +325,8 @@ export class PageView {
   /** Asks the worker for one picture at a time: visible pages first, then the ones just outside. */
   private renderNext([first, last]: Range = this.visible()): void {
     if (this.rendering || this.settling || !this.hasPages) return;
-    const order = [...range(first, last), ...range(Math.max(0, first - AHEAD), first - 1), ...range(last + 1, Math.min(this.slots.length - 1, last + AHEAD))];
+    const ahead = this.perRow;
+    const order = [...range(first, last), ...range(Math.max(0, first - ahead), first - 1), ...range(last + 1, Math.min(this.slots.length - 1, last + ahead))];
     const page = order.find((i) => this.slots[i].scale !== this.targetScale(i));
     if (page === undefined) return;
     const doc = this.doc;
@@ -191,23 +352,47 @@ export class PageView {
 
   private draw(i: number, scale: number, bitmap: ImageBitmap): void {
     const slot = this.slots[i];
-    const canvas = slot.canvas ?? slot.box.appendChild(document.createElement('canvas'));
-    slot.canvas = canvas;
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
-    bitmap.close();
+    slot.canvas ??= slot.box.appendChild(document.createElement('canvas'));
+    drawBitmap(slot.canvas, bitmap);
     slot.scale = scale;
+    if (!slot.linked) this.addLinks(i);
   }
 
   private release(i: number): void {
     const slot = this.slots[i];
-    if (slot.canvas) {
-      slot.canvas.width = 0; // gives the picture's memory back right away
-      slot.canvas.remove();
-      slot.canvas = null;
-    }
+    if (slot.canvas) freeCanvas(slot.canvas);
+    slot.canvas = null;
     slot.scale = 0;
+  }
+
+  // ---------- links ----------
+
+  /** Puts the page's links over it when it is first drawn. */
+  private addLinks(i: number): void {
+    this.slots[i].linked = true;
+    const doc = this.doc;
+    this.worker.request('links', doc, { page: i }).then(
+      (links) => {
+        if (doc === this.doc && links.length) this.layer(i, 'links').append(...links.map((link) => this.anchor(i, link)));
+      },
+      () => {}, // a page whose links cannot be read just has none
+    );
+  }
+
+  /** A web link opens in a new tab; a link inside the document scrolls to its place. */
+  private anchor(i: number, { rect, target, uri }: PageLink): HTMLAnchorElement {
+    const a = document.createElement('a');
+    place(a, rect, this.sizes[i]);
+    if (uri) {
+      Object.assign(a, { href: uri, target: '_blank', rel: 'noopener noreferrer', title: uri });
+    } else if (target) {
+      Object.assign(a, { href: '#', title: `${target.page + 1}쪽으로 가기` });
+      a.addEventListener('click', (event) => {
+        event.preventDefault();
+        this.goTo(target);
+      });
+    }
+    return a;
   }
 }
 

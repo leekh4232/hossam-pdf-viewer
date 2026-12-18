@@ -1,5 +1,7 @@
 // Small DOM parts of the viewer: the centered sheet the mockup uses for prompts
-// and errors (S13, S28), and a once-per-frame wrapper.
+// and errors (S13, S28), icons, page pictures, rows of the recent list (the
+// popup has them too) and a once-per-frame wrapper.
+import { whenLabel, type Recent } from '../shared/recent.ts';
 
 export type SheetAction = { label: string; main?: boolean; run: () => void };
 
@@ -61,13 +63,39 @@ export function perFrame(run: () => void): () => void {
   };
 }
 
+/** Puts `bitmap` on `canvas` at its own size, then frees the bitmap. */
+export function drawBitmap(canvas: HTMLCanvasElement, bitmap: ImageBitmap): void {
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+  bitmap.close();
+}
+
+/** Takes a picture away and gives its memory back right away, before garbage collection would. */
+export function freeCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = 0;
+  canvas.remove();
+}
+
 /** A line icon from the page's SVG sprite. */
-function icon(name: string): SVGSVGElement {
+export function icon(name: string, size = ''): SVGSVGElement {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('class', 'ic');
+  svg.setAttribute('class', size ? `ic ${size}` : 'ic');
   svg.setAttribute('aria-hidden', 'true');
   const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
   use.setAttribute('href', `#i-${name}`);
   svg.append(use);
   return svg;
+}
+
+/** A row of the recent list: the document's name, and below it when it was opened. */
+export function recentRow({ name, openedAt }: Recent, now: number): HTMLButtonElement {
+  const row = Object.assign(document.createElement('button'), { type: 'button', className: 'lrow', title: name });
+  const label = Object.assign(document.createElement('span'), { className: 'l' });
+  label.append(
+    Object.assign(document.createElement('span'), { className: 'n', textContent: name }),
+    Object.assign(document.createElement('small'), { textContent: whenLabel(openedAt, now) }),
+  );
+  row.append(icon('doc', 'sm'), label);
+  return row;
 }

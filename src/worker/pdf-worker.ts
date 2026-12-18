@@ -17,6 +17,10 @@ const handlers: { [K in CallName]: Handler<K> } = {
     const { width, height, pixels } = engine.render(page, scale);
     return createImageBitmap(new ImageData(pixels, width, height));
   },
+  outline: () => engine.outline(),
+  links: ({ page }) => engine.links(page),
+  find: ({ page, needle, options }) => engine.find(page, needle, options),
+  select: ({ page, from, to, mode }) => engine.select(page, from, to, mode),
 };
 
 /** The document the viewer opened last. */

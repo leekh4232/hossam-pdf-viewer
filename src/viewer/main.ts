@@ -1,26 +1,70 @@
 // Viewer page. Opens a PDF from ?file= (a file:// address sent by the
-// background, or the tab the popup sent), from the 「파일 열기」 button or from
-// a drop, and shows it in the continuous-scroll page view.
+// background, or the tab the popup sent), from ?recent= (a recent document
+// picked in the popup), from the 「파일 열기」 button, a drop or the recent list,
+// and shows it with the sidebar, find, text selection and the view menu.
+import type { PageSize } from '../shared/protocol.ts';
+import { recentById, recentList, remember, type Recent } from '../shared/recent.ts';
 import { extensionSettingsUrl, fileNameFromUrl, originPattern, sourceKind } from '../shared/source.ts';
-import { closeSheet, perFrame, showSheet } from './dom.ts';
+import { closeSheet, perFrame, recentRow, showSheet } from './dom.ts';
+import { Find } from './find.ts';
 import { stepZoom } from './geometry.ts';
-import { PageView } from './pages.ts';
+import { Outline } from './outline.ts';
+import { PageView, type Layout } from './pages.ts';
+import { TextSelection } from './select.ts';
+import { Thumbs } from './thumbs.ts';
 import { PdfWorker } from './worker-client.ts';
 
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const nameEl = byId('doc-name');
 const subEl = byId('doc-sub');
 const main = byId('main');
+const pagesEl = byId('pages');
 const empty = byId('empty');
 const dropzone = byId('dropzone');
-const viewBtn = byId<HTMLButtonElement>('view-btn');
+const sideBtn = byId('side-btn');
+const side = byId('side');
+const tools = byId('tools');
 const menu = byId('view-menu');
-const fileInput = byId<HTMLInputElement>('file-input');
+
+/** Whether a document is shown; the toolbar tools and the sidebar are for it. */
+let docOpen = false;
+/** The id of the sidebar panel picked with the tabs. */
+let tab = 'thumbs';
+let sideOpen = true;
+/** Whether the sidebar was open before find took it over. */
+let sideBefore = true;
 
 const worker = new PdfWorker();
-const view = new PageView(main, byId('pages'), worker, (page, count) => {
+const view = new PageView(main, pagesEl, worker, (page, count) => {
   subEl.textContent = `${page + 1} / ${count}쪽`;
+  thumbs.mark(page);
+  outline.mark(page);
 });
+const thumbs = new Thumbs(byId('thumbs'), worker, (page) => view.goTo({ page, y: null }));
+const outline = new Outline(byId('outline-list'), byId('outline-none'), ({ target, uri }) => {
+  if (target) view.goTo(target);
+  else if (uri) window.open(uri, '_blank', 'noopener,noreferrer');
+});
+const selection = new TextSelection(view, worker, main);
+const find = new Find(
+  view,
+  worker,
+  {
+    button: byId('find-btn'),
+    box: byId('find-box'),
+    input: byId<HTMLInputElement>('find-input'),
+    status: byId('find-status'),
+    list: byId('find-list'),
+    matchCase: byId('find-case'),
+    wholeWord: byId('find-word'),
+  },
+  (finding) => {
+    // the matches take the sidebar over while find is open; then it goes back as it was
+    if (finding) [sideBefore, sideOpen] = [sideOpen, true];
+    else sideOpen = sideBefore;
+    layoutSide();
+  },
+);
 /** Bumped by every open, so an earlier open that finishes late cannot replace a later one. */
 let openCount = 0;
 
@@ -30,22 +74,76 @@ function setTitle(name: string, sub: string): void {
   document.title = name;
 }
 
+/** Shows an opened document with its small pages and outline. */
+function showDocument(doc: number, pages: PageSize[]): void {
+  find.close();
+  selection.clear();
+  empty.hidden = true;
+  docOpen = true;
+  layoutSide(); // before the pages, so they fit the room the sidebar leaves
+  thumbs.show(doc, pages);
+  outline.clear();
+  view.show(doc, pages);
+  worker
+    .request('outline', doc, {})
+    .catch(() => []) // an outline that cannot be read shows as none
+    .then((nodes) => view.doc === doc && outline.show(nodes));
+  main.focus();
+}
+
 /** Back to the empty viewer; `name` and `sub` stay in the title while a sheet explains why. */
 function showEmpty(name = 'Hossam PDF Viewer', sub = '열린 문서 없음'): void {
+  find.close();
+  selection.clear();
   view.clear();
+  thumbs.clear();
+  outline.clear();
   menu.togglePopover(false);
   empty.hidden = false;
-  viewBtn.hidden = true;
+  docOpen = false;
+  layoutSide();
   setTitle(name, sub);
+  void showRecents();
 }
+
+// ---------- sidebar ----------
+
+/** Shows the sidebar with its chosen tab, or with the matches while find is open. */
+function layoutSide(): void {
+  const finding = find.isOpen;
+  sideBtn.hidden = tools.hidden = !docOpen;
+  side.hidden = !docOpen || !sideOpen;
+  sideBtn.setAttribute('aria-pressed', String(!side.hidden));
+  byId('side-tabs').hidden = finding;
+  for (const button of side.querySelectorAll('[role=tab]')) {
+    const panel = button.getAttribute('aria-controls')!;
+    button.setAttribute('aria-selected', String(panel === tab));
+    byId(panel).hidden = finding || panel !== tab;
+  }
+  byId('finds').hidden = !finding;
+}
+
+sideBtn.addEventListener('click', () => {
+  sideOpen = !sideOpen;
+  layoutSide();
+});
+byId('side-tabs').addEventListener('click', (event) => {
+  const button = (event.target as Element).closest('[role=tab]');
+  if (!button) return;
+  tab = button.getAttribute('aria-controls')!;
+  layoutSide();
+});
 
 // ---------- opening ----------
 
 const LOCAL_UNREADABLE = '파일을 옮기거나 지웠을 수 있습니다. 파일을 다시 열어 보세요.';
 const WEB_UNREADABLE = '주소가 바뀌었거나 연결이 끊겼을 수 있습니다. 원래 페이지에서 다시 열어 보세요.';
 
+/** Where a document came from, kept in the recent list so it can be opened again. */
+type Source = Pick<Recent, 'url' | 'handle'>;
+
 /** Reads the bytes with `read`, opens them in the worker and shows the pages. */
-async function open(name: string, read: () => Promise<ArrayBuffer>, unreadable = LOCAL_UNREADABLE): Promise<void> {
+async function open(name: string, read: () => Promise<ArrayBuffer>, source: Source = {}, unreadable = LOCAL_UNREADABLE): Promise<void> {
   const ticket = ++openCount;
   closeSheet();
   menu.togglePopover(false);
@@ -60,10 +158,9 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, unreadable =
   if (!opened) return engineFailed();
   const { doc, result } = opened;
   if (result.ok) {
-    empty.hidden = true;
-    viewBtn.hidden = false;
-    view.show(doc, result.pages);
-    main.focus();
+    showDocument(doc, result.pages);
+    // the list only helps; a document opens even when it cannot be kept there
+    if (source.url || source.handle) void remember({ name, ...source }).catch(() => {});
   } else if (result.reason === 'password') {
     // Placeholder until stage 3 adds the password sheet (mockup S13, S14).
     cannotOpen(name, `「${name}」에 암호가 걸려 있습니다`, '암호가 걸린 PDF는 아직 열 수 없습니다.', 'lock');
@@ -73,16 +170,23 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, unreadable =
 }
 
 const openFile = (file: File) => open(file.name, () => file.arrayBuffer());
+const openHandle = (handle: FileSystemFileHandle) => open(handle.name, async () => (await handle.getFile()).arrayBuffer(), { handle });
+
+/** The 「파일 열기」 button. Unlike a file input, the picker gives a handle the recent list can open again. */
+async function pickFile(): Promise<void> {
+  const [handle] = await window.showOpenFilePicker({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }).catch(() => []);
+  if (handle) await openHandle(handle);
+}
 
 async function openUrl(url: string): Promise<void> {
   const kind = sourceKind(url);
   if (!kind) return showEmpty();
   const name = fileNameFromUrl(url);
   if (kind === 'file') {
-    if (await chrome.extension.isAllowedFileSchemeAccess()) await open(name, () => readFileUrl(url));
+    if (await chrome.extension.isAllowedFileSchemeAccess()) await open(name, () => readFileUrl(url), { url });
     else askFileAccess(name);
   } else if (await chrome.permissions.contains({ origins: [originPattern(url)] })) {
-    await open(name, () => fetchBytes(url), WEB_UNREADABLE);
+    await open(name, () => fetchBytes(url), { url }, WEB_UNREADABLE);
   } else {
     askSiteAccess(url, name);
   }
@@ -116,7 +220,7 @@ function cannotOpen(name: string, title: string, text: string, icon = 'warn'): v
     title,
     text,
     actions: [
-      { label: '다른 파일 열기', main: true, run: () => fileInput.click() },
+      { label: '다른 파일 열기', main: true, run: () => void pickFile() },
       { label: '닫기', run: () => showEmpty() },
     ],
   });
@@ -167,14 +271,49 @@ function askSiteAccess(url: string, name: string): void {
   });
 }
 
+// ---------- recent documents ----------
+
+/** Rows on the empty screen; the popup shows fewer. */
+const RECENT_SHOWN = 5;
+
+async function showRecents(): Promise<void> {
+  const list = (await recentList().catch((): Recent[] => [])).slice(0, RECENT_SHOWN);
+  const now = Date.now();
+  byId('recent-list').replaceChildren(
+    ...list.map((entry) => {
+      const row = recentRow(entry, now);
+      row.addEventListener('click', () => void openRecent(entry));
+      return row;
+    }),
+  );
+  byId('recent').hidden = list.length === 0;
+}
+
+/** Opens a recent document. A file handle needs the user's leave again, which takes a click. */
+async function openRecent({ name, url, handle }: Recent): Promise<void> {
+  if (url) return openUrl(url);
+  if (!handle) return;
+  if ((await handle.queryPermission()) === 'granted') return openHandle(handle);
+  // a click on the list can ask right away; the popup's ?recent= comes without one, so a sheet asks for it
+  if (navigator.userActivation.isActive) {
+    if ((await handle.requestPermission()) === 'granted') await openHandle(handle);
+    return;
+  }
+  showEmpty(name, '권한 필요');
+  showSheet({
+    icon: 'doc',
+    title: `「${name}」 다시 열기`,
+    text: '「열기」를 누르면 브라우저가 이 파일을 다시 읽어도 되는지 묻습니다.',
+    actions: [
+      { label: '열기', main: true, run: () => void handle.requestPermission().then((state) => (state === 'granted' ? openHandle(handle) : showEmpty())) },
+      { label: '닫기', run: () => showEmpty() },
+    ],
+  });
+}
+
 // ---------- file button and drop ----------
 
-byId('open-btn').addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', () => {
-  const file = fileInput.files?.[0];
-  fileInput.value = '';
-  if (file) void openFile(file);
-});
+byId('open-btn').addEventListener('click', () => void pickFile());
 
 // A file dropped anywhere on the window opens. A file that is not a PDF gets
 // the 「열 수 없습니다」 sheet from mupdf's answer (mockup S28).
@@ -190,41 +329,54 @@ document.addEventListener('dragleave', (event) => {
 document.addEventListener('drop', (event) => {
   event.preventDefault();
   dropzone.classList.remove('over');
-  const file = event.dataTransfer?.files[0];
-  if (file) void openFile(file);
+  const item = event.dataTransfer?.items[0];
+  if (item?.kind !== 'file') return;
+  // both can only be had during the event; the handle lets the recent list open the file again
+  const file = item.getAsFile();
+  void item
+    .getAsFileSystemHandle()
+    .catch(() => null)
+    .then((handle) => (handle?.kind === 'file' ? openHandle(handle as FileSystemFileHandle) : file && openFile(file)));
 });
 
-// ---------- zoom ----------
+// ---------- view menu and zoom ----------
 
 // The menu is a popover: the browser opens it from the button, and closes it
 // on Escape or a click outside. Its place under the button is set in CSS.
+// Its items choose the page layout, the zoom and the reading theme.
 menu.addEventListener('beforetoggle', (event) => {
   if (event.newState !== 'open') return;
-  for (const item of menu.querySelectorAll<HTMLElement>('[data-fit]')) {
-    const fit = item.dataset.fit;
-    const on = fit === 'actual' ? view.fit === 'none' && Math.abs(view.zoom - 1) < 1e-6 : fit === view.fit;
+  const fit = view.fit !== 'none' ? view.fit : Math.abs(view.zoom - 1) < 1e-6 ? 'actual' : '';
+  for (const item of menu.querySelectorAll<HTMLElement>('[role=menuitemradio]')) {
+    const { layout, theme } = item.dataset;
+    const on = layout ? layout === view.layout : theme ? theme === pagesEl.dataset.theme : item.dataset.fit === fit;
     item.setAttribute('aria-checked', String(on));
   }
 });
 menu.addEventListener('toggle', (event) => {
-  if (event.newState === 'open') (menu.querySelector<HTMLElement>('[aria-checked="true"]') ?? menu.querySelector<HTMLElement>('[data-fit]'))?.focus();
+  if (event.newState === 'open') menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
 });
 menu.addEventListener('click', (event) => {
-  const fit = (event.target as Element).closest<HTMLElement>('[data-fit]')?.dataset.fit;
-  if (fit === 'width' || fit === 'page') view.setFit(fit);
+  const item = (event.target as Element).closest<HTMLElement>('[role=menuitemradio]');
+  if (!item) return;
+  const { layout, theme, fit } = item.dataset;
+  if (layout) view.setLayout(layout as Layout);
+  else if (theme) pagesEl.dataset.theme = theme;
   else if (fit === 'actual') view.setZoom(1);
-  else return;
+  else view.setFit(fit as 'width' | 'page');
   menu.hidePopover();
   main.focus();
 });
 byId('actual-key').textContent = navigator.userAgent.includes('Mac') ? '⌘0' : 'Ctrl+0';
 
-// ⌘+ / ⌘- / ⌘0 (Ctrl on Windows) zoom the document instead of the browser page.
+// ⌘+ / ⌘- / ⌘0 (Ctrl on Windows) zoom the document instead of the browser
+// page, and ⌘F finds in the document instead of in the page around it.
 document.addEventListener('keydown', (event) => {
   if (!(event.metaKey || event.ctrlKey) || event.altKey || !view.hasPages) return;
   if (event.key === '=' || event.key === '+') view.setZoom(stepZoom(view.zoom, 1));
   else if (event.key === '-') view.setZoom(stepZoom(view.zoom, -1));
   else if (event.key === '0') view.setZoom(1);
+  else if (event.key === 'f') find.open();
   else return;
   event.preventDefault();
 });
@@ -250,6 +402,9 @@ main.addEventListener(
 
 // ---------- start ----------
 
-const file = new URLSearchParams(location.search).get('file');
+const params = new URLSearchParams(location.search);
+const file = params.get('file');
+const recent = params.get('recent');
 if (file) void openUrl(file);
+else if (recent) void recentById(recent).then((entry) => (entry ? openRecent(entry) : showEmpty()), () => showEmpty());
 else showEmpty();

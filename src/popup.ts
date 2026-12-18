@@ -1,7 +1,10 @@
 // Toolbar popup (mockup S30): opens the PDF in this tab in the viewer, opens an
-// empty viewer for a file on this computer, and says when file URL access is off.
-// Clicking the icon grants activeTab, which lets the popup read this tab's address.
+// empty viewer for a file on this computer or a recent document, and says when
+// file URL access is off. Clicking the icon grants activeTab, which lets the
+// popup read this tab's address.
+import { recentList } from './shared/recent.ts';
 import { extensionSettingsUrl, isPdfUrl, sourceKind, viewerHref } from './shared/source.ts';
+import { recentRow } from './viewer/dom.ts';
 
 const VIEWER = chrome.runtime.getURL('viewer.html');
 const byId = (id: string) => document.getElementById(id) as HTMLElement;
@@ -24,7 +27,23 @@ byId('open-file').addEventListener('click', () => {
   window.close();
 });
 
-if (!(await chrome.extension.isAllowedFileSchemeAccess())) {
+/** Recent documents under 「파일 열기」; the empty viewer shows more. */
+const RECENT_SHOWN = 3;
+const [recent, fileAccess] = await Promise.all([recentList().catch(() => []), chrome.extension.isAllowedFileSchemeAccess()]);
+const now = Date.now();
+const rows = recent.slice(0, RECENT_SHOWN).map((entry) => {
+  const row = recentRow(entry, now);
+  // a file picked or dropped earlier opens through its handle, which only the viewer can ask leave for
+  const href = entry.url ? viewerHref(VIEWER, entry.url) : `${VIEWER}?recent=${encodeURIComponent(entry.id)}`;
+  row.addEventListener('click', () => {
+    void chrome.tabs.create({ url: href });
+    window.close();
+  });
+  return row;
+});
+byId('open-file').after(...rows);
+
+if (!fileAccess) {
   byId('access-sec').hidden = false;
   byId('open-settings').addEventListener('click', () => {
     void chrome.tabs.create({ url: extensionSettingsUrl(chrome.runtime.id) });

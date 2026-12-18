@@ -8,14 +8,23 @@ const A4: PageSpec = { width: 595, height: 842 };
 /** Escapes text for a PDF string literal. */
 const pdfString = (text: string) => `(${text.replace(/[\\()]/g, '\\$&')})`;
 
-/** Builds a PDF with one page per spec; `draw` gives each page's content stream. */
-function makePdf(pages: PageSpec[], draw: (index: number, page: PageSpec) => string, saveOptions = ''): Uint8Array<ArrayBuffer> {
+/**
+ * Builds a PDF with one page per spec; `draw` gives each page's content
+ * stream, and `finish` can add to the document before it is saved.
+ */
+function makePdf(
+  pages: PageSpec[],
+  draw: (index: number, page: PageSpec) => string,
+  saveOptions = '',
+  finish?: (doc: mupdf.PDFDocument) => void,
+): Uint8Array<ArrayBuffer> {
   const doc = new mupdf.PDFDocument();
   try {
     const fonts = { F1: doc.addSimpleFont(new mupdf.Font('Helvetica')), F2: doc.addSimpleFont(new mupdf.Font('Helvetica-Bold')) };
     pages.forEach((page, i) => {
       doc.insertPage(-1, doc.addPage([0, 0, page.width, page.height], page.rotate ?? 0, { Font: fonts }, draw(i, page)));
     });
+    finish?.(doc);
     const buffer = doc.saveToBuffer(saveOptions);
     try {
       return buffer.asUint8Array().slice();
@@ -45,19 +54,74 @@ const SENTENCES = [
   'Leafy greens grow well even where the sun only reaches in the morning.',
 ];
 
-/** A text document of `count` A4 pages that looks like a short guide, for screen checks. */
-export function bookletPdf(count = 3): Uint8Array<ArrayBuffer> {
-  return makePdf(Array.from({ length: count }, () => A4), (i, { width, height }) => {
-    const title = i === 0 ? 'Urban Garden Guide' : SECTIONS[i % SECTIONS.length];
-    const lines = Array.from({ length: 34 }, (_, k) => SENTENCES[(i + k) % SENTENCES.length]);
-    return [
-      `BT /F2 ${i === 0 ? 24 : 16} Tf 72 ${height - 90} Td ${pdfString(title)} Tj ET`,
-      `0.55 g BT /F1 11 Tf 72 ${height - 112} Td ${pdfString('Growing vegetables on a balcony or rooftop - sample document')} Tj ET`,
-      `0.17 g BT /F1 11 Tf 16 TL 72 ${height - 150} Td ${lines.map((line, k) => `${pdfString(line)} ${k ? "'" : 'Tj'}`).join(' ')} ET`,
-      `0.55 g BT /F1 9 Tf ${width / 2 - 3} 36 Td ${pdfString(String(i + 1))} Tj ET`,
-    ].join('\n');
-  });
+type OutlineEntry = { title: string; page: number; children?: OutlineEntry[] };
+
+/** Adds an outline to `doc`; every entry leads 72 points below the top of its A4 page. */
+function addOutline(doc: mupdf.PDFDocument, entries: OutlineEntry[]): void {
+  const root = doc.addObject({ Type: 'Outlines' });
+  root.put('Count', addEntries(doc, root, entries));
+  doc.getTrailer().get('Root').put('Outlines', root);
 }
+
+/** Puts `entries` under `parent`, opened; gives how many entries that shows. */
+function addEntries(doc: mupdf.PDFDocument, parent: mupdf.PDFObject, entries: OutlineEntry[]): number {
+  const items = entries.map(({ title, page }) => doc.addObject({ Title: `(${title})`, Parent: parent, Dest: [doc.findPage(page), 'XYZ', 0, A4.height - 72, 0] }));
+  items.forEach((item, i) => {
+    if (i > 0) item.put('Prev', items[i - 1]);
+    if (i < items.length - 1) item.put('Next', items[i + 1]);
+  });
+  parent.put('First', items[0]);
+  parent.put('Last', items[items.length - 1]);
+  let shown = items.length;
+  entries.forEach(({ children }, i) => {
+    if (!children?.length) return;
+    const under = addEntries(doc, items[i], children);
+    items[i].put('Count', under);
+    shown += under;
+  });
+  return shown;
+}
+
+/**
+ * A text document of `count` A4 pages that looks like a short guide. Its
+ * outline has the first page's title with the other pages' titles under it.
+ * The first page has a link to the last page over 「Go to the last page」, a web
+ * link over 「www.example.org」, and a javascript: link the viewer must drop.
+ */
+export function bookletPdf(count = 3): Uint8Array<ArrayBuffer> {
+  const title = (i: number) => (i === 0 ? 'Urban Garden Guide' : SECTIONS[i % SECTIONS.length]);
+  return makePdf(
+    Array.from({ length: count }, () => A4),
+    (i, { width, height }) => {
+      const lines = Array.from({ length: 34 }, (_, k) => SENTENCES[(i + k) % SENTENCES.length]);
+      return [
+        `BT /F2 ${i === 0 ? 24 : 16} Tf 72 ${height - 90} Td ${pdfString(title(i))} Tj ET`,
+        `0.55 g BT /F1 11 Tf 72 ${height - 112} Td ${pdfString('Growing vegetables on a balcony or rooftop - sample document')} Tj ET`,
+        `0.17 g BT /F1 11 Tf 16 TL 72 ${height - 150} Td ${lines.map((line, k) => `${pdfString(line)} ${k ? "'" : 'Tj'}`).join(' ')} ET`,
+        `0.55 g BT /F1 9 Tf ${width / 2 - 3} 36 Td ${pdfString(String(i + 1))} Tj ET`,
+        i === 0 ? `0 0 0.8 rg BT /F1 11 Tf 72 60 Td ${pdfString('Go to the last page')} Tj 328 0 Td ${pdfString('www.example.org')} Tj ET` : '',
+      ].join('\n');
+    },
+    '',
+    (doc) => {
+      addOutline(doc, [{ title: title(0), page: 0, children: Array.from({ length: count - 1 }, (_, k) => ({ title: title(k + 1), page: k + 1 })) }]);
+      const first = doc.loadPage(0);
+      try {
+        // link boxes are in page space, from the top left
+        for (const [rect, uri] of LINKS(count)) first.createLink(rect, uri).destroy();
+      } finally {
+        first.destroy();
+      }
+    },
+  );
+}
+
+/** The links bookletPdf puts on its first page. */
+export const LINKS = (count: number): [mupdf.Rect, string][] => [
+  [[72, 770, 168, 786], `#page=${count}`],
+  [[400, 770, 490, 786], 'https://www.example.org/'],
+  [[250, 770, 300, 786], 'javascript:alert(1)'],
+];
 
 /** Bytes that are not a PDF. */
 export const notPdf = (): Uint8Array<ArrayBuffer> => new TextEncoder().encode('This is a text file, not a PDF.\n');

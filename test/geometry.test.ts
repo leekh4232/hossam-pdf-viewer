@@ -46,3 +46,13 @@ test('visibleRange skips a page whose bottom is already above the view', () => {
   assert.deepEqual(visibleRange(tops, heights, 105, 150), [1, 1]); // 105 is in the gap below page 0
   assert.deepEqual(visibleRange(tops, heights, 230, 900), [2, 2]);
 });
+
+test('pages two to a row share a top, and the row counts as one', () => {
+  const tops = [0, 0, 110, 110, 220];
+  const heights = [100, 100, 100, 100, 100];
+  assert.equal(pageAt(tops, 50), 0); // the first page of the row
+  assert.equal(pageAt(tops, 120), 2);
+  assert.equal(pageAt(tops, 999), 4);
+  assert.deepEqual(visibleRange(tops, heights, 0, 150), [0, 3]); // both pages of the second row
+  assert.deepEqual(visibleRange(tops, heights, 105, 230), [2, 4]);
+});

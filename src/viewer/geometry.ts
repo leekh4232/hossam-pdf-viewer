@@ -1,5 +1,5 @@
-// Page geometry for continuous scrolling: zoom steps, fitting, render size and
-// which pages a scroll position shows.
+// Page geometry: zoom steps, fitting, render size and which pages a scroll
+// position shows. Pages laid out two to a row share one top.
 
 /** CSS pixels per PDF point at 100%: 72 points and 96 CSS pixels are both one inch. */
 export const PX_PER_PT = 96 / 72;
@@ -38,7 +38,10 @@ export function renderScale(zoom: number, dpr: number, widthPt: number, heightPt
   return Math.min(zoom * PX_PER_PT * dpr, Math.sqrt(MAX_PIXELS / (widthPt * heightPt)));
 }
 
-/** Index of the page whose box, with the gap below it, contains `y`. `tops` is ascending. */
+/**
+ * Index of the page whose row, with the gap below it, contains `y`; the first
+ * page of the row. `tops` is ascending, and equal for the pages of one row.
+ */
 export function pageAt(tops: readonly number[], y: number): number {
   let lo = 0;
   let hi = tops.length - 1;
@@ -47,13 +50,21 @@ export function pageAt(tops: readonly number[], y: number): number {
     if (tops[mid] <= y) lo = mid;
     else hi = mid - 1;
   }
+  while (lo > 0 && tops[lo - 1] === tops[lo]) lo--;
   return lo;
 }
 
-/** First and last page that overlap the span from `top` to `bottom`. */
+/** First and last page that overlap the span from `top` to `bottom`; whole rows. */
 export function visibleRange(tops: readonly number[], heights: readonly number[], top: number, bottom: number): [number, number] {
   let first = pageAt(tops, top);
-  // `top` in the gap below a page: that page is already out of view
-  if (tops[first] + heights[first] <= top && first < tops.length - 1) first++;
-  return [first, Math.max(first, pageAt(tops, bottom))];
+  const end = rowEnd(tops, first);
+  // `top` in the gap below a row: that row is already out of view
+  if (tops[first] + Math.max(...heights.slice(first, end + 1)) <= top && end < tops.length - 1) first = end + 1;
+  return [first, Math.max(first, rowEnd(tops, pageAt(tops, bottom)))];
+}
+
+/** The last page of the row that page `i` is in. */
+function rowEnd(tops: readonly number[], i: number): number {
+  while (i < tops.length - 1 && tops[i + 1] === tops[i]) i++;
+  return i;
 }

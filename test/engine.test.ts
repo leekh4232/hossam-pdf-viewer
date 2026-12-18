@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import * as engine from '../src/worker/engine.ts';
-import { notPdf, squaresPdf } from './fixtures.ts';
+import { bookletPdf, LINKS, notPdf, squaresPdf } from './fixtures.ts';
 
 after(() => engine.close());
 
@@ -51,6 +51,57 @@ test('a PDF with an open password is reported, not opened', () => {
 
 test('bytes that are not a PDF are reported as broken', () => {
   assert.deepEqual(engine.open(notPdf()), { ok: false, reason: 'broken' });
+});
+
+test('outline gives the entries with their pages, heights and nesting', () => {
+  engine.open(bookletPdf(3));
+  const leaf = (title: string, page: number) => ({ title, open: false, children: [], target: { page, y: 72 }, uri: null });
+  assert.deepEqual(engine.outline(), [
+    { title: 'Urban Garden Guide', open: true, children: [leaf('Soil and compost', 1), leaf('Watering', 2)], target: { page: 0, y: 72 }, uri: null },
+  ]);
+});
+
+test('a PDF without an outline gives an empty one', () => {
+  engine.open(squaresPdf());
+  assert.deepEqual(engine.outline(), []);
+});
+
+test('links lead to a page or a web address, and a javascript: link is dropped', () => {
+  engine.open(bookletPdf(3));
+  const [toPage, toWeb] = LINKS(3);
+  const links = engine.links(0);
+  assert.equal(links.length, 2);
+  assert.deepEqual([links[0].rect, links[0].target?.page, links[0].uri], [toPage[0], 2, null]);
+  assert.deepEqual(links[1], { rect: toWeb[0], target: null, uri: 'https://www.example.org/' });
+  assert.deepEqual(engine.links(1), []);
+});
+
+test('find gives each match with the words around it', () => {
+  engine.open(bookletPdf(3));
+  const hits = engine.find(0, 'COMPOST', { matchCase: false, wholeWord: false });
+  assert.equal(hits.length, 6); // the compost sentence is on every sixth of the 34 lines
+  assert.deepEqual([hits[0].before, hits[0].match, hits[0].after], ['…the soil as ', 'compost', '.']);
+  const [x0, y0, x1, y1] = hits[0].rect;
+  assert.ok(x0 > 72 && x1 > x0 && y1 > y0 && y0 > 150, `rect ${hits[0].rect}`);
+  assert.equal(engine.find(0, 'COMPOST', { matchCase: true, wholeWord: false }).length, 0);
+});
+
+test('find by whole word skips a match inside a longer word', () => {
+  engine.open(bookletPdf(3));
+  // 「Growing」 in the line under the title, and 「grow」 on five of the lines
+  assert.equal(engine.find(0, 'grow', { matchCase: false, wholeWord: false }).length, 6);
+  assert.equal(engine.find(0, 'grow', { matchCase: false, wholeWord: true }).length, 5);
+});
+
+test('select gives the text and boxes between two points, or the word or line under one', () => {
+  engine.open(bookletPdf(3));
+  // the first body line has its baseline 150 points from the top and starts at x 72
+  const line = 'A single planter box on a balcony is enough to start a small vegetable garden.';
+  const drag = engine.select(0, [72, 146], [200, 146], 'chars');
+  assert.equal(drag.rects.length, 1);
+  assert.ok(drag.text.startsWith('A single planter') && line.startsWith(drag.text), drag.text);
+  assert.equal(engine.select(0, [95, 146], [95, 146], 'words').text, 'single');
+  assert.equal(engine.select(0, [95, 146], [95, 146], 'lines').text.trim(), line);
 });
 
 test('render without an open document throws', () => {

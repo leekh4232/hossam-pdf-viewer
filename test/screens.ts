@@ -79,6 +79,34 @@ async function gotoRedirected(page: Page, url: string): Promise<void> {
 const text = (page: Page, selector: string) => page.locator(selector).innerText();
 const firstPicture = (page: Page) => page.locator('.page canvas').first().waitFor({ timeout: 20_000 });
 const pageWidth = async (page: Page) => (await page.locator('.page').first().boundingBox())?.width ?? 0;
+const pageShown = (page: Page, sub: string) => page.waitForFunction((sub) => document.getElementById('doc-sub')?.textContent === sub, sub);
+
+/**
+ * Makes the viewer's file picker hand over a file with `bytes`, kept in the
+ * page's private file system, as if the user had picked it: a test browser
+ * cannot work the real picker.
+ */
+async function stubPicker(page: Page, name: string, bytes: Uint8Array): Promise<void> {
+  await page.evaluate(
+    async ({ name, data }) => {
+      const handle = await (await navigator.storage.getDirectory()).getFileHandle(name, { create: true });
+      const writer = await handle.createWritable();
+      await writer.write(new Uint8Array(data));
+      await writer.close();
+      window.showOpenFilePicker = async () => [handle];
+    },
+    { name, data: [...bytes] },
+  );
+}
+
+/** Waits until ⌘C would copy text that starts with `start`, as a copy event shows it. */
+function waitForCopy(page: Page, start: string): Promise<unknown> {
+  return page.waitForFunction((start) => {
+    const data = new DataTransfer();
+    document.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data }));
+    return data.getData('text/plain').startsWith(start);
+  }, start);
+}
 
 /** Share of dark pixels in the first page picture, to tell a drawn page from a blank one. */
 function inkOnFirstPage(page: Page): Promise<number> {
@@ -141,6 +169,7 @@ async function popupCheck(context: BrowserContext, id: string, name: string, war
     await popup.setViewportSize({ width: 380, height: 320 });
     await popup.goto(`chrome-extension://${id}/popup.html`);
     await popup.locator('#open-file').waitFor();
+    await popup.locator('#open-file ~ .lrow').first().waitFor(); // a recent document, opened by the checks before
     await popup.locator('#access-sec').waitFor({ state: warned ? 'visible' : 'hidden' });
     await popup.locator('.popup').screenshot({ path: path.join(out, `${name}.png`) });
   } finally {
@@ -167,8 +196,6 @@ await mkdir(out, { recursive: true });
 const files = await temp('hpv-files-');
 const booklet = path.join(files, 'Urban garden guide.pdf');
 await writeFile(booklet, bookletPdf(3));
-const broken = path.join(files, 'broken.pdf');
-await writeFile(broken, notPdf());
 const bookletUrl = pathToFileURL(booklet).href;
 
 const server = createServer((request, response) => {
@@ -195,7 +222,8 @@ try {
   });
 
   await check('파일 열기로 연 문서', async () => {
-    await viewer.setInputFiles('#file-input', booklet);
+    await stubPicker(viewer, 'Urban garden guide.pdf', bookletPdf(3));
+    await viewer.click('#open-btn');
     await firstPicture(viewer);
     await shot(viewer, 'doc');
     assert.equal(await text(viewer, '#doc-name'), 'Urban garden guide.pdf');
@@ -203,6 +231,18 @@ try {
     const ink = await inkOnFirstPage(viewer);
     assert.ok(ink > 0.005, `page looks blank (${ink})`);
     return `글자 픽셀 비율 ${ink.toFixed(3)}`;
+  });
+
+  await check('사이드바와 작은 쪽', async () => {
+    await viewer.locator('.thumb canvas').first().waitFor();
+    assert.equal(await viewer.locator('#side-btn').getAttribute('aria-pressed'), 'true');
+    assert.equal(await viewer.locator('.thumb').count(), 3);
+    assert.equal((await text(viewer, '.thumb[aria-current=page]')).trim(), '1');
+    await viewer.locator('.thumb').nth(2).click();
+    await pageShown(viewer, '3 / 3쪽');
+    assert.equal((await text(viewer, '.thumb[aria-current=page]')).trim(), '3');
+    await viewer.locator('.thumb').first().click();
+    await pageShown(viewer, '1 / 3쪽');
   });
 
   await check('어두운 모드', async () => {
@@ -235,13 +275,111 @@ try {
 
   await check('끝까지 스크롤', async () => {
     await viewer.locator('#main').evaluate((main) => main.scrollTo(0, main.scrollHeight));
-    await viewer.waitForFunction(() => document.getElementById('doc-sub')?.textContent === '3 / 3쪽');
+    await pageShown(viewer, '3 / 3쪽');
     await viewer.locator('.page').nth(2).locator('canvas').waitFor();
     await shot(viewer, 'scrolled');
   });
 
+  await check('목차', async () => {
+    await viewer.click('#tab-outline');
+    await viewer.locator('.outline li').first().waitFor();
+    assert.deepEqual(await viewer.locator('.outline .t').allInnerTexts(), ['Urban Garden Guide', 'Soil and compost', 'Watering']);
+    assert.equal(await text(viewer, '.outline li.on .t'), 'Watering'); // the view is at the end, from the check before
+    await viewer.locator('.outline .go', { hasText: 'Soil and compost' }).click();
+    await pageShown(viewer, '2 / 3쪽');
+    assert.equal(await text(viewer, '.outline li.on .t'), 'Soil and compost');
+    await shot(viewer, 'outline');
+    await viewer.click('#tab-thumbs');
+  });
+
+  await check('링크', async () => {
+    await viewer.locator('.thumb').first().click();
+    const links = viewer.locator('.page').first().locator('.layer.links a');
+    await links.first().waitFor();
+    assert.equal(await links.count(), 2); // the javascript: link is left out
+    assert.equal(await links.nth(1).getAttribute('href'), 'https://www.example.org/');
+    assert.equal(await links.nth(1).getAttribute('target'), '_blank');
+    await links.first().click();
+    await pageShown(viewer, '3 / 3쪽');
+  });
+
+  await check('찾기', async () => {
+    await viewer.keyboard.press('Control+f');
+    await viewer.locator('#find-input').waitFor();
+    await viewer.keyboard.type('compost');
+    await viewer.waitForFunction(() => /곳 찾음$/.test(document.getElementById('find-status')?.textContent ?? ''));
+    const status = await text(viewer, '#find-status');
+    const count = Number(/(\d+)곳/.exec(status)?.[1]);
+    assert.equal(await viewer.locator('.findhit').count(), count);
+    assert.equal(await viewer.locator('#find-list li').count(), count);
+    assert.equal(await viewer.locator('.findhit.cur').count(), 1);
+    const current = () => viewer.locator('#find-list li').evaluateAll((rows) => rows.findIndex((row) => row.classList.contains('on')));
+    const before = await current();
+    await viewer.keyboard.press('Enter');
+    assert.equal(await current(), (before + 1) % count);
+    await shot(viewer, 'find');
+    await viewer.keyboard.press('Escape');
+    assert.equal(await viewer.locator('.findhit').count(), 0);
+    assert.ok(await viewer.locator('#find-btn').isVisible());
+    return status;
+  });
+
+  await check('글자 선택과 복사', async () => {
+    await viewer.locator('.thumb').first().click();
+    await pageShown(viewer, '1 / 3쪽');
+    const box = (await viewer.locator('.page').first().boundingBox())!;
+    // a place on the first page in points, as a place in the window; the first body line is at 146
+    const at = (x: number, y: number): [number, number] => [box.x + (x * box.width) / 595, box.y + (y * box.width) / 595];
+    await viewer.mouse.move(...at(72, 146));
+    await viewer.mouse.down();
+    await viewer.mouse.move(...at(200, 146), { steps: 5 });
+    await viewer.mouse.up();
+    await waitForCopy(viewer, 'A single planter');
+    assert.ok((await viewer.locator('.layer.sel > *').count()) > 0);
+    await shot(viewer, 'selection');
+    await viewer.mouse.dblclick(...at(95, 146));
+    await waitForCopy(viewer, 'single');
+  });
+
+  await check('보기 설정: 두 쪽, 한 쪽, 읽기 테마', async () => {
+    const choose = async (item: string) => {
+      await viewer.click('#view-btn');
+      await viewer.click(item);
+    };
+    const top = (i: number) => viewer.locator('.page').nth(i).evaluate((el) => (el as HTMLElement).offsetTop);
+    await choose('[data-layout="two"]');
+    assert.equal(await top(0), await top(1));
+    await viewer.locator('.page').nth(1).locator('canvas').waitFor();
+    await shot(viewer, 'two-up');
+    await choose('[data-layout="single"]');
+    assert.equal(await viewer.locator('.page:visible').count(), 1);
+    await viewer.keyboard.press('ArrowRight');
+    await pageShown(viewer, '2 / 3쪽');
+    await viewer.locator('.page.shown canvas').waitFor();
+    await shot(viewer, 'single');
+    await choose('[data-theme="sepia"]');
+    assert.match(await viewer.locator('.page.shown canvas').evaluate((canvas) => getComputedStyle(canvas).filter), /url/);
+    await shot(viewer, 'sepia');
+    await choose('[data-theme="dark"]');
+    await shot(viewer, 'reading-dark');
+    await choose('[data-theme="light"]');
+    await choose('[data-layout="continuous"]');
+  });
+
+  await check('최근 문서', async () => {
+    await viewer.goto(viewerUrl);
+    await viewer.locator('#recent .lrow').first().waitFor();
+    assert.deepEqual(await viewer.locator('#recent .lrow .n').allInnerTexts(), ['Urban garden guide.pdf']);
+    await shot(viewer, 'empty-recent');
+    await viewer.locator('#recent .lrow').first().click();
+    await firstPicture(viewer);
+    assert.equal(await text(viewer, '#doc-name'), 'Urban garden guide.pdf');
+  });
+
   await check('열 수 없는 파일', async () => {
-    await viewer.setInputFiles('#file-input', broken);
+    await viewer.goto(viewerUrl);
+    await stubPicker(viewer, 'broken.pdf', notPdf());
+    await viewer.click('#open-btn');
     await viewer.locator('.sheet').waitFor();
     await shot(viewer, 'broken');
     assert.equal(await text(viewer, '#sheet-title'), '「broken.pdf」를 열 수 없습니다');
@@ -286,7 +424,7 @@ try {
     const mockup = await newPage(context, 'mockup');
     await mockup.setViewportSize({ width: 1120, height: 800 });
     await mockup.goto(pathToFileURL(path.join(root, 'mockup', 'index.html')).href);
-    for (const board of ['S1', 'S2', 'S22', 'S27', 'S28', 'S30']) {
+    for (const board of ['S1', 'S2', 'S3', 'S21', 'S22', 'S27', 'S28', 'S30']) {
       await mockup.locator(`#${board}`).screenshot({ path: path.join(out, `mockup-${board}.png`) });
     }
     await mockup.close();

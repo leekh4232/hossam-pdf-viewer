@@ -5,19 +5,19 @@
 html,body{height:100%;margin:0}
 [hidden]{display:none!important}
 
-.hpv{--bg:#ffffff;--bg2:#f5f5f7;--canvas:#e3e3e8;--label:#1d1d1f;--label2:rgba(60,60,67,.78);--label3:rgba(60,60,67,.45);
+.hpv{--bg:#ffffff;--bg2:#f5f5f7;--side:#f0f0f3;--canvas:#e3e3e8;--label:#1d1d1f;--label2:rgba(60,60,67,.78);--label3:rgba(60,60,67,.45);
   --sep:rgba(60,60,67,.18);--fill:rgba(120,120,128,.16);--fill2:rgba(120,120,128,.1);--accent:#0071ec;--accent-text:#0062ce;--on-accent:#fff;
-  --red:#d70015;--orange:#c55300;--sheet:#ffffff;--dim:rgba(0,0,0,.22);--paper:#ffffff;
+  --sel:rgba(0,113,236,.14);--red:#d70015;--orange:#c55300;--sheet:#ffffff;--dim:rgba(0,0,0,.22);--paper:#ffffff;
   --shadow:0 1px 3px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.08);
   --font:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI","Malgun Gothic",sans-serif;
   color:var(--label);background:var(--bg);font:13px/18px var(--font)}
 @media (prefers-color-scheme:dark){
-  .hpv{--bg:#1e1e20;--bg2:#2a2a2d;--canvas:#111113;--label:#f5f5f7;--label2:rgba(235,235,245,.72);--label3:rgba(235,235,245,.4);
+  .hpv{--bg:#1e1e20;--bg2:#2a2a2d;--side:#232326;--canvas:#111113;--label:#f5f5f7;--label2:rgba(235,235,245,.72);--label3:rgba(235,235,245,.4);
     --sep:rgba(84,84,88,.65);--fill:rgba(120,120,128,.32);--fill2:rgba(120,120,128,.2);--accent:#0a7cf0;--accent-text:#4aa3ff;--on-accent:#fff;
-    --red:#ff6961;--orange:#ffb340;--sheet:#2a2a2d;--dim:rgba(0,0,0,.45);--paper:#f7f7f5;
+    --sel:rgba(74,163,255,.2);--red:#ff6961;--orange:#ffb340;--sheet:#2a2a2d;--dim:rgba(0,0,0,.45);--paper:#f7f7f5;
     --shadow:0 1px 3px rgba(0,0,0,.5),0 10px 30px rgba(0,0,0,.4)}
 }
-.hpv button{font:inherit;color:inherit}
+.hpv button,.hpv input{font:inherit;color:inherit}
 .hpv :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 .ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .ic.sm{width:14px;height:14px}
@@ -30,17 +30,79 @@ html,body{height:100%;margin:0}
 .tb .title small{display:block;color:var(--label2);font-size:11px;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ibtn{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;flex:none}
 .ibtn:hover{background:var(--fill2)}
-body:has(#view-menu:popover-open) #view-btn{background:var(--fill);color:var(--accent-text)}
+.ibtn[aria-pressed=true],body:has(#view-menu:popover-open) #view-btn{background:var(--fill);color:var(--accent-text)}
+.tools{display:flex;align-items:center;gap:10px;flex:none}
+.inp{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--sep);border-radius:6px;background:var(--bg);color:var(--label)}
+.inp:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.inp input{flex:1;min-width:0;height:100%;padding:0;border:0;background:none}
+.inp input:focus-visible{outline:none} /* the box around it shows the ring */
+#find-box{width:170px}
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--fill2);flex:none}
+.seg button{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;white-space:nowrap}
+.seg button[aria-selected=true]{background:var(--bg);box-shadow:0 1px 2px rgba(0,0,0,.14);font-weight:600}
+@media (prefers-color-scheme:dark){.seg button[aria-selected=true]{background:#5a5a5f}}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border:1px solid var(--sep);border-radius:7px;background:var(--bg);white-space:nowrap;flex:none}
 .btn.main{border-color:transparent;background:var(--accent);color:var(--on-accent);font-weight:600}
 
+.body{flex:1;min-height:0;display:flex}
+
 /* The scroll area. .main is the offset parent of the page boxes, so their
    offsetTop and the scrollTop of .main use the same coordinates. */
-.main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;background:var(--canvas)}
+.main{position:relative;flex:1;min-width:0;overflow:auto;scrollbar-gutter:stable;background:var(--canvas)}
 .main:focus{outline:none}
-.pages{display:flex;flex-direction:column;align-items:center;gap:18px;width:max-content;min-width:100%;padding:22px 16px}
-.page{position:relative;flex:none;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.18)}
-.page canvas{display:block;width:100%;height:100%}
+.pages{display:flex;flex-direction:column;align-items:center;gap:18px;width:max-content;min-width:100%;padding:22px 16px;user-select:none}
+.page{position:relative;flex:none;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.18);cursor:text}
+.page canvas,.thumb .mini canvas{display:block;width:100%;height:100%}
+/* two pages to a row, meeting in the middle; one page at a time */
+.pages.two{display:grid;grid-template-columns:repeat(2,max-content);justify-content:center;align-items:start}
+.pages.two .page:nth-child(odd){justify-self:end}
+.pages.two .page:nth-child(even){justify-self:start}
+.pages.single .page:not(.shown){display:none}
+/* reading themes change the page pictures only */
+.pages[data-theme=sepia] .page{background:#f4ecd8}
+.pages[data-theme=sepia] canvas{filter:url(#sepia)}
+.pages[data-theme=dark] .page{background:#1f1f1f}
+.pages[data-theme=dark] canvas{filter:invert(.88) hue-rotate(180deg)}
+
+/* Layers over a page: links, find marks and the selection. The layers of
+   marks multiply with the page as a whole, so the words under them stay readable. */
+.page .layer{position:absolute;inset:0;pointer-events:none}
+.page .layer>*{position:absolute}
+.layer.links a{pointer-events:auto;cursor:pointer}
+.layer.finds,.layer.sel{mix-blend-mode:multiply}
+.pages[data-theme=dark] :is(.layer.finds,.layer.sel){mix-blend-mode:screen}
+.findhit{background:rgba(255,159,10,.5);border-radius:2px}
+.findhit.cur{background:#ff9f0a}
+.layer.sel>*{background:rgba(0,113,236,.22)}
+
+/* ---------- sidebar ---------- */
+.side{width:212px;flex:none;display:flex;flex-direction:column;border-right:1px solid var(--sep);background:var(--side);min-height:0}
+.side .seg{margin:10px auto 6px}
+.side .seg button{padding:0 9px}
+.side h4{margin:8px 14px 4px;font-size:11px;color:var(--label2);font-weight:600}
+.side .panel{flex:1;min-height:0;display:flex;flex-direction:column}
+.side .none{margin:4px 14px;color:var(--label2)}
+.side .foot{padding:8px 12px;border-top:1px solid var(--sep);color:var(--label2);font-size:11px}
+.side .foot button{padding:0;border:0;background:none;color:inherit}
+.side .foot button[aria-pressed=true]{color:var(--accent-text)}
+.slist{flex:1;min-height:0;overflow:auto;padding:2px 8px;margin:0;list-style:none}
+.slist li{display:flex;align-items:center;gap:6px;min-height:28px;padding:4px 8px;border-radius:6px}
+.slist li.on{background:var(--sel)}
+.slist li>button{border:0;padding:0;background:none;text-align:left}
+.slist .t{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.slist .n{color:var(--label2);font-size:11px;font-variant-numeric:tabular-nums}
+.slist .two{display:block;flex:1;min-width:0}
+.slist .two small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.outline li{padding-left:calc(8px + 14px * var(--depth))}
+.outline li.deep{color:var(--label2)}
+.outline .tw{display:grid;place-items:center;width:14px;height:14px;flex:none;color:var(--label2)}
+.outline .tw[aria-expanded=true] .ic{transform:rotate(90deg)}
+.outline .go{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
+.thumbs{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding:6px 0}
+.thumb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:0;border:0;background:none;font-size:11px;color:var(--label2)}
+.thumb .mini{display:block;width:84px;border-radius:3px;background:var(--paper);box-shadow:0 0 0 1px var(--sep);overflow:hidden}
+.thumb[aria-current=page] .mini{box-shadow:0 0 0 3px var(--accent)}
+.thumb[aria-current=page]{color:var(--accent-text);font-weight:600}
 
 /* ---------- empty viewer ---------- */
 .empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;padding:24px;text-align:center}
@@ -48,6 +110,11 @@ body:has(#view-menu:popover-open) #view-btn{background:var(--fill);color:var(--a
 .dropzone.over{border-color:var(--accent)}
 .dropzone .ic{width:40px;height:40px;stroke-width:1.2;color:var(--label3)}
 .dropzone b{color:var(--label);font-size:15px}
+.recent{width:360px;max-width:100%;text-align:left}
+.recent h4{margin:10px 4px 4px;font-size:11px;color:var(--label2)}
+.group{border-radius:10px;background:var(--bg2)}
+.group .lrow{padding:8px 12px;border-bottom:1px solid var(--sep)}
+.group .lrow:last-child{border-bottom:0}
 
 /* ---------- view menu ----------
    A popover in the top layer, placed under its button with anchor positioning. */
@@ -62,6 +129,7 @@ body:has(#view-menu:popover-open) #view-btn{background:var(--fill);color:var(--a
 .menu .r .l{flex:1;min-width:0}
 .menu .r .kbd{color:var(--label2)}
 .menu .r:hover .kbd,.menu .r:focus-visible .kbd{color:inherit}
+.menu hr{border:0;border-top:1px solid var(--sep);margin:6px 0}
 
 /* ---------- sheets ----------
    Modal <dialog>s. A plain sheet hangs from the toolbar; a centered one sits in
@@ -95,3 +163,5 @@ body:has(> .sheet[open]) .empty{visibility:hidden}
 .popup .warnbox .sub{color:var(--label2)}
 .lrow{display:flex;align-items:center;gap:10px;width:100%;min-height:30px;padding:0;border:0;background:none;text-align:left}
 .lrow .l{flex:1;min-width:0}
+.lrow .n{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lrow small,.slist .two small{display:block;color:var(--label2);font-size:11px;line-height:15px}
