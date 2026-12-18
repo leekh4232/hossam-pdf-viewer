@@ -102,6 +102,15 @@ test('a text box is as wide and as tall as mupdf lays out its Korean text', () =
   assert.ok(below > 20, `blue pixels of the second line ${below}`);
 });
 
+test('a text box stretched by a corner keeps the width it is given and grows down to the lines of its text', () => {
+  engine.open(bookletPdf(3));
+  engine.change({ op: 'text', page: 0, rect: [72, 650, 172, 666], color: BLUE, size: 12, contents: '마사토 3 : 상토 7 마사토 3 : 상토 7' });
+  const { ref } = only('FreeText');
+  // 78 points wide and too low for one line: mupdf breaks the text into four lines of 14.4 points
+  engine.change({ op: 'move', page: 0, ref, rect: [72, 650, 150, 655] });
+  assert.ok(near(only('FreeText').rect, [72, 650, 150, 707.6]), `stretched box ${only('FreeText').rect}`);
+});
+
 test('an annotation moves, changes color, line width and text, and goes', () => {
   engine.open(bookletPdf(3));
   engine.change({ op: 'shape', page: 0, kind: 'Square', from: [100, 400], to: [200, 450], color: BLUE });

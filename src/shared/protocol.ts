@@ -117,7 +117,7 @@ export type Change =
   | { op: 'erase'; page: number; path: Point[]; radius: number; part: boolean }
   /** Line width in points of a drawing or a shape. */
   | { op: 'width'; page: number; ref: number; width: number }
-  /** Moves or resizes an annotation so that it fills `rect`. */
+  /** Moves or resizes an annotation so that it fills `rect`; a text box grows down to the lines of its text. */
   | { op: 'move'; page: number; ref: number; rect: Rect }
   | { op: 'color'; page: number; ref: number; color: Color }
   /** New text for a note or a text box; a text box also takes the `rect` the text fits in. */

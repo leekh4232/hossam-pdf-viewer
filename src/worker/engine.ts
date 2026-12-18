@@ -877,7 +877,7 @@ function byRef<T extends mupdf.PDFAnnotation>(annots: T[], ref: number): T {
   return found;
 }
 
-/** Moves and stretches an annotation's shape from where it is to `to`. */
+/** Moves and stretches an annotation's shape from where it is to `to`; a text box then grows down to the lines of its text, as an edited one does. */
 function fit(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect): void {
   const [a0, b0, a1, b1] = annot.getBounds();
   const sx = a1 > a0 ? (x1 - x0) / (a1 - a0) : 1;
@@ -894,6 +894,7 @@ function fit(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect): void {
     const [r0, r1, r2, r3] = annot.getRect();
     annot.setRect([...map([r0, r1]), ...map([r2, r3])]);
   }
+  if (annot.getType() === 'FreeText') annot.setRect(fitText(annot, annot.getRect(), true));
 }
 
 /** A text box's color is the color of its text; the others' is their own. */
