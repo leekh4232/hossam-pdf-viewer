@@ -1285,6 +1285,21 @@ try {
     assert.deepEqual(JSON.parse(printed!), { printing: true, page: '@page{size:595pt 842pt;margin:0}', sizes: ['595pt 842pt', '842pt 595pt'] });
   });
 
+  await check('크롬 메뉴의 인쇄', async () => {
+    // the browser's own 인쇄… and ⌥⌘P print the page as it is: the paper gets a note in place of the viewer
+    await viewer.emulateMedia({ media: 'print' });
+    try {
+      assert.ok(await viewer.locator('.app').isHidden());
+      assert.match(await text(viewer, '#print-note'), /^이 화면은 인쇄하지 않습니다\. 문서를 인쇄하려면 (⌘|Ctrl\+)P나 도구 막대의 인쇄 단추를 써 주세요\.$/);
+      // while the viewer prints its pages, the note stays off the paper
+      await viewer.evaluate(() => document.body.classList.add('printing'));
+      assert.ok(await viewer.locator('#print-note').isHidden());
+    } finally {
+      await viewer.evaluate(() => document.body.classList.remove('printing'));
+      await viewer.emulateMedia({ media: 'screen' });
+    }
+  });
+
   await check('쪽에 굳혀 내려받기', async () => {
     await viewer.keyboard.press('Control+Shift+s');
     await sheet.waitFor();
@@ -1579,6 +1594,28 @@ try {
     await shot(viewer, 'pages-locked');
   });
 
+  await check('잠긴 인쇄', async () => {
+    assert.equal(await viewer.locator('#print-btn').getAttribute('aria-disabled'), 'true');
+    assert.ok(await viewer.locator('#print-lock').isVisible());
+    // ⌘P only says why, in place of the print sheet and the browser's print window
+    await viewer.keyboard.press('Control+p');
+    await toastSays('문서를 만든 사람이 인쇄를 막아 두었습니다.');
+    assert.equal(await sheet.count(), 0);
+    await viewer.click('#more-btn');
+    const item = viewer.locator('#more-menu [data-act=print]');
+    assert.equal(await item.getAttribute('aria-disabled'), 'true');
+    await shot(viewer, 'print-locked');
+    await item.click({ force: true }); // Playwright waits for a row marked aria-disabled to be enabled
+    await viewer.locator('#more-menu').waitFor({ state: 'hidden' });
+    assert.equal(await sheet.count(), 0);
+    await viewer.emulateMedia({ media: 'print' });
+    try {
+      assert.equal(await text(viewer, '#print-note'), '문서를 만든 사람이 인쇄를 막아 두었습니다. 소유자 암호로 권한을 풀면 인쇄할 수 있습니다.');
+    } finally {
+      await viewer.emulateMedia({ media: 'screen' });
+    }
+  });
+
   await check('소유자 암호로 권한 풀기', async () => {
     await viewer.click('#unlock-btn');
     await sheetInput.waitFor();
@@ -1593,6 +1630,9 @@ try {
     await viewer.locator('#banner').waitFor({ state: 'hidden' });
     assert.match(await text(viewer, '#toast span'), /^권한을 풀었습니다/);
     assert.equal(await markup.getAttribute('aria-disabled'), 'false');
+    // printing is open again: the button, the menu row and the note of the browser's own 인쇄…
+    for (const control of ['#print-btn', '#more-menu [data-act=print]']) assert.equal(await viewer.locator(control).getAttribute('aria-disabled'), 'false');
+    assert.match((await viewer.locator('#print-note').textContent())!, /^이 화면은 인쇄하지 않습니다\./);
     await shot(viewer, 'unlocked');
     await selectFirstLine(viewer);
     await waitForCopy(viewer, 'A single planter');

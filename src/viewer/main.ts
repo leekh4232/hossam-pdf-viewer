@@ -48,6 +48,8 @@ const moreMenu = byId('more-menu');
 const saveBtn = byId('save-btn');
 const printBtn = byId('print-btn');
 const printLock = document.getElementById('print-lock')!;
+const printItem = moreMenu.querySelector('[data-act=print]')!;
+const printNote = byId('print-note');
 
 /** Whether a document is shown; the toolbar tools and the sidebar are for it. */
 let docOpen = false;
@@ -338,11 +340,15 @@ function accessChanged(): void {
     button.querySelector('use')!.setAttribute('href', locked ? '#i-lock' : icon);
   }
   document.body.toggleAttribute('data-no-forms', !permissions.allows('form'));
-  // printing keeps its icon, with a small lock (S15)
+  // printing keeps its icon, with a small lock (S15), and its menu row goes grey
   const printable = permissions.allows('print');
-  printBtn.setAttribute('aria-disabled', String(!printable));
+  for (const control of [printBtn, printItem]) control.setAttribute('aria-disabled', String(!printable));
   printBtn.title = printable ? '인쇄' : '인쇄 (권한 없음)';
   printLock.toggleAttribute('hidden', printable);
+  // what the paper says when the browser's own 인쇄… prints the viewer page (app.css)
+  printNote.textContent = printable
+    ? `이 화면은 인쇄하지 않습니다. 문서를 인쇄하려면 ${shortcut('⌘P')}나 도구 막대의 인쇄 단추를 써 주세요.`
+    : `${permissions.reason('print')} 소유자 암호로 권한을 풀면 인쇄할 수 있습니다.`;
 }
 
 // ---------- opening ----------

@@ -266,6 +266,9 @@ body:has(#gbar:not([hidden])) .toast{bottom:62px}
 .menu .r[aria-checked=false] .ck .ic{visibility:hidden}
 .menu .r .kbd{color:var(--label2)}
 .menu .r:hover .kbd,.menu .r:focus-visible .kbd{color:inherit}
+/* a row the document denies (인쇄…) stays grey; choosing it says why */
+.menu .r[aria-disabled=true],.menu .r[aria-disabled=true] .kbd{color:var(--label3)}
+.menu .r[aria-disabled=true]:is(:hover,:focus-visible){background:var(--fill2)}
 
 /* ---------- sheets ----------
    Modal <dialog>s. A plain sheet hangs from the toolbar; a centered one sits in
@@ -357,11 +360,15 @@ body:has(> .sheet[open]) .empty{visibility:hidden}
 
 /* ---------- printing (S23) ----------
    The pages drawn for printing go in #print-out, which only printing shows,
-   one picture to a sheet of paper; the sheet's size comes with them. */
-#print-out{display:none}
+   one picture to a sheet of paper; the sheet's size comes with them.
+   The browser's own 인쇄… and ⌥⌘P print the page as it is and cannot be
+   stopped, so their paper gets #print-note in place of the viewer screen. */
+#print-out,#print-note{display:none}
 @media print{
-  body.printing>:not(#print-out){display:none!important}
-  body.printing #print-out{display:block}
+  body.printing>:not(#print-out),body:not(.printing)>:not(#print-note){display:none!important}
+  body.printing #print-out,body:not(.printing) #print-note{display:block}
+  body:not(.printing){background:#fff}
+  #print-note{margin:24mm 20mm;color:#000;font-size:14pt;line-height:1.6}
   #print-out>div{display:flex;align-items:center;justify-content:center;width:100%;height:100vh;break-after:page;break-inside:avoid}
   #print-out img{display:block;max-width:100%;max-height:100%;object-fit:contain}
 }

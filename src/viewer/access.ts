@@ -60,9 +60,14 @@ export class Permissions {
   /** True when the document allows `feature`; otherwise says why, with the way to lift it, and gives false. */
   permit(feature: Feature): boolean {
     if (this.allows(feature)) return true;
-    const name = NAMES[feature];
-    showToast(`문서를 만든 사람이 ${name}${objectMark(name)} 막아 두었습니다.`, { label: '소유자 암호로 풀기', run: () => this.askOwner() });
+    showToast(this.reason(feature), { label: '소유자 암호로 풀기', run: () => this.askOwner() });
     return false;
+  }
+
+  /** Why `feature` cannot be used, in the words the viewer says it. */
+  reason(feature: Feature): string {
+    const name = NAMES[feature];
+    return `문서를 만든 사람이 ${name}${objectMark(name)} 막아 두었습니다.`;
   }
 
   allows(feature: Feature): boolean {
