@@ -1939,6 +1939,20 @@ try {
       assert.equal(await options.locator('#web-icon').getAttribute('aria-checked'), 'true');
       assert.match(await text(options, '#file-access'), /^파일 URL 접근이 켜져 있어야 합니다 · 지금 (켜짐|꺼짐)$/);
       await shot(options, 'settings');
+      // 정보와 라이선스 opens every license as text in a new tab; a file name
+      // Chrome knows no type for is downloaded instead, and the tab closes
+      await options.getByRole('tab', { name: '정보와 라이선스' }).click();
+      await shot(options, 'settings-about');
+      const agpl = /^\s*GNU AFFERO GENERAL PUBLIC LICENSE\s+Version 3/;
+      for (const [href, start] of [['LICENSE.txt', agpl], ['vendor/mupdf/LICENSE.txt', agpl], ['fonts/OFL.txt', /^\s*Copyright \(c\) 2010, NHN Corporation/]] as const) {
+        const [license] = await Promise.all([context.waitForEvent('page'), options.locator(`#sec-about a[href="${href}"]`).click()]);
+        try {
+          await license.waitForLoadState();
+          assert.match(await license.locator('body').innerText(), start, href);
+        } finally {
+          await license.close();
+        }
+      }
       await options.getByRole('tab', { name: '북마크와 보관 자료' }).click();
       const docs = options.locator('#bookmark-docs .lrow');
       await waitForCount(docs, 2);
