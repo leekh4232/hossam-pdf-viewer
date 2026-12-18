@@ -6,7 +6,21 @@ export type PageSize = { width: number; height: number };
 export type Point = [x: number, y: number];
 export type Rect = [x0: number, y0: number, x1: number, y1: number];
 
-export type OpenResult = { ok: true; pages: PageSize[] } | { ok: false; reason: 'password' | 'broken' };
+/** What a document's maker can deny to someone who opened it without the owner password. */
+export type Permission = 'print' | 'print-hq' | 'copy' | 'annotate' | 'form' | 'assemble';
+/**
+ * How far the open document lets the viewer go. Nothing is denied when the
+ * document is not encrypted or the owner password was given.
+ */
+export type Access = { encrypted: boolean; owner: boolean; denied: Permission[] };
+
+/** An open document: its pages and what its permissions allow. */
+export type Opened = { ok: true; pages: PageSize[]; access: Access };
+/**
+ * A locked document answers 'password' and stays open for it, and answers
+ * 'password' again to a password that does not fit.
+ */
+export type OpenResult = Opened | { ok: false; reason: 'password' | 'broken' };
 
 /** A place in the document: a page and, when the PDF gives one, a height on it. */
 export type Target = { page: number; y: number | null };
@@ -24,6 +38,9 @@ export type Selection = { rects: Rect[]; text: string };
 /** Every request the worker answers: what it is sent with and what it answers with. */
 export type Calls = {
   open: { args: { data: ArrayBuffer }; result: OpenResult };
+  password: { args: { password: string }; result: OpenResult };
+  /** Lifts every permission with the owner password; any other password leaves `owner` false. */
+  unlock: { args: { password: string }; result: Access };
   render: { args: { page: number; scale: number }; result: ImageBitmap };
   outline: { args: Record<string, never>; result: OutlineNode[] };
   links: { args: { page: number }; result: PageLink[] };

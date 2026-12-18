@@ -87,8 +87,9 @@ function addEntries(doc: mupdf.PDFDocument, parent: mupdf.PDFObject, entries: Ou
  * outline has the first page's title with the other pages' titles under it.
  * The first page has a link to the last page over 「Go to the last page」, a web
  * link over 「www.example.org」, and a javascript: link the viewer must drop.
+ * `saveOptions` can lock it, as in 'encrypt=aes-256,user-password=…'.
  */
-export function bookletPdf(count = 3): Uint8Array<ArrayBuffer> {
+export function bookletPdf(count = 3, saveOptions = ''): Uint8Array<ArrayBuffer> {
   const title = (i: number) => (i === 0 ? 'Urban Garden Guide' : SECTIONS[i % SECTIONS.length]);
   return makePdf(
     Array.from({ length: count }, () => A4),
@@ -102,7 +103,7 @@ export function bookletPdf(count = 3): Uint8Array<ArrayBuffer> {
         i === 0 ? `0 0 0.8 rg BT /F1 11 Tf 72 60 Td ${pdfString('Go to the last page')} Tj 328 0 Td ${pdfString('www.example.org')} Tj ET` : '',
       ].join('\n');
     },
-    '',
+    saveOptions,
     (doc) => {
       addOutline(doc, [{ title: title(0), page: 0, children: Array.from({ length: count - 1 }, (_, k) => ({ title: title(k + 1), page: k + 1 })) }]);
       const first = doc.loadPage(0);
@@ -114,6 +115,15 @@ export function bookletPdf(count = 3): Uint8Array<ArrayBuffer> {
       }
     },
   );
+}
+
+/**
+ * The three-page booklet with passwords, as in mockup S15: `user` opens it
+ * ('' for no open password), "owner" lifts its limits, and its maker allows
+ * filling forms (256) and accessibility (512) only.
+ */
+export function lockedPdf(method = 'aes-256', user = 'user'): Uint8Array<ArrayBuffer> {
+  return bookletPdf(3, `encrypt=${method},${user ? `user-password=${user},` : ''}owner-password=owner,permissions=768`);
 }
 
 /** The links bookletPdf puts on its first page. */

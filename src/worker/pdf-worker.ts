@@ -13,6 +13,8 @@ type Handler<K extends CallName> = (args: Calls[K]['args']) => Calls[K]['result'
 
 const handlers: { [K in CallName]: Handler<K> } = {
   open: ({ data }) => engine.open(data),
+  password: ({ password }) => engine.password(password),
+  unlock: ({ password }) => engine.unlock(password),
   render: ({ page, scale }) => {
     const { width, height, pixels } = engine.render(page, scale);
     return createImageBitmap(new ImageData(pixels, width, height));

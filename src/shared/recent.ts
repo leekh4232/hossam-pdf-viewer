@@ -1,9 +1,11 @@
 // Recently opened documents for the empty viewer and the toolbar popup
 // (mockup S27, S30), kept in this browser's IndexedDB only. A PDF opened by
 // address is kept by its address; one picked or dropped, by its file handle,
-// which needs the user's leave again before the file can be read.
+// which needs the user's leave again before the file can be read. `locked`
+// marks a document that asks for a password to open; the password itself is
+// never kept.
 
-export type Recent = { id: string; name: string; openedAt: number; url?: string; handle?: FileSystemFileHandle };
+export type Recent = { id: string; name: string; openedAt: number; url?: string; handle?: FileSystemFileHandle; locked?: boolean };
 
 /** Documents kept; older ones are dropped. */
 const KEEP = 20;
@@ -38,7 +40,7 @@ export async function recentById(id: string): Promise<Recent | undefined> {
 }
 
 /** Puts a document first in the list; the same address or file moves up instead of coming twice. */
-export async function remember(doc: Pick<Recent, 'name' | 'url' | 'handle'>): Promise<void> {
+export async function remember(doc: Pick<Recent, 'name' | 'url' | 'handle' | 'locked'>): Promise<void> {
   const list = await recentList();
   const { url, handle } = doc;
   let same: Recent | undefined;

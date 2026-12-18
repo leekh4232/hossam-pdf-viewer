@@ -11,6 +11,9 @@ function pixel(picture: { width: number; pixels: Uint8ClampedArray }, x: number,
   return [...picture.pixels.subarray(at, at + 4)];
 }
 
+/** What a document without passwords allows: everything. */
+const OPEN = { encrypted: false, owner: false, denied: [] };
+
 test('open lists every page size in points', () => {
   assert.deepEqual(engine.open(squaresPdf()), {
     ok: true,
@@ -18,11 +21,12 @@ test('open lists every page size in points', () => {
       { width: 595, height: 842 },
       { width: 842, height: 595 },
     ],
+    access: OPEN,
   });
 });
 
 test('open reports the size of a rotated page as it is shown', () => {
-  assert.deepEqual(engine.open(squaresPdf([{ width: 595, height: 842, rotate: 90 }])), { ok: true, pages: [{ width: 842, height: 595 }] });
+  assert.deepEqual(engine.open(squaresPdf([{ width: 595, height: 842, rotate: 90 }])), { ok: true, pages: [{ width: 842, height: 595 }], access: OPEN });
 });
 
 test('render draws the page at the asked scale', () => {

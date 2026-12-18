@@ -23,7 +23,8 @@ export class TextSelection {
   private marks: HTMLElement | null = null;
   private text = '';
 
-  constructor(view: PageView, worker: PdfWorker, scroller: HTMLElement) {
+  /** `mayCopy` answers whether the document lets its text be copied, and says why not when it does not. */
+  constructor(view: PageView, worker: PdfWorker, scroller: HTMLElement, mayCopy: () => boolean) {
     this.view = view;
     this.worker = worker;
     // Mouse events, not pointer events: only mousedown counts the clicks of a double or triple click.
@@ -40,8 +41,8 @@ export class TextSelection {
     document.addEventListener('copy', (event) => {
       // text chosen in a text box is copied by the browser as usual
       if (!this.text || document.activeElement?.matches('input, textarea')) return;
-      event.clipboardData?.setData('text/plain', this.text);
       event.preventDefault();
+      if (mayCopy()) event.clipboardData?.setData('text/plain', this.text);
     });
   }
 

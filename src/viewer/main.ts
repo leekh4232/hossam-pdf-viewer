@@ -1,11 +1,13 @@
 // Viewer page. Opens a PDF from ?file= (a file:// address sent by the
 // background, or the tab the popup sent), from ?recent= (a recent document
 // picked in the popup), from the 「파일 열기」 button, a drop or the recent list,
-// and shows it with the sidebar, find, text selection and the view menu.
-import type { PageSize } from '../shared/protocol.ts';
+// asks for its password when it has one, and shows it with the sidebar, find,
+// text selection, the view menu and what its permissions allow.
+import type { Opened } from '../shared/protocol.ts';
 import { recentById, recentList, remember, type Recent } from '../shared/recent.ts';
 import { extensionSettingsUrl, fileNameFromUrl, originPattern, sourceKind } from '../shared/source.ts';
-import { closeSheet, perFrame, recentRow, showSheet } from './dom.ts';
+import { Permissions } from './access.ts';
+import { askPassword, closeSheet, perFrame, recentRow, showSheet } from './dom.ts';
 import { Find } from './find.ts';
 import { stepZoom } from './geometry.ts';
 import { Outline } from './outline.ts';
@@ -17,6 +19,8 @@ import { PdfWorker } from './worker-client.ts';
 const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const nameEl = byId('doc-name');
 const subEl = byId('doc-sub');
+/** An <svg>, which has no hidden property, so its attribute is set instead. */
+const lockEl = document.getElementById('doc-lock')!;
 const main = byId('main');
 const pagesEl = byId('pages');
 const empty = byId('empty');
@@ -45,7 +49,14 @@ const outline = new Outline(byId('outline-list'), byId('outline-none'), ({ targe
   if (target) view.goTo(target);
   else if (uri) window.open(uri, '_blank', 'noopener,noreferrer');
 });
-const selection = new TextSelection(view, worker, main);
+const permissions = new Permissions(worker, {
+  banner: byId('banner'),
+  text: byId('banner-text'),
+  pop: byId('perm-pop'),
+  list: byId('perm-list'),
+  unlock: byId('unlock-btn'),
+});
+const selection = new TextSelection(view, worker, main, () => permissions.permit('copy'));
 const find = new Find(
   view,
   worker,
@@ -68,19 +79,23 @@ const find = new Find(
 /** Bumped by every open, so an earlier open that finishes late cannot replace a later one. */
 let openCount = 0;
 
-function setTitle(name: string, sub: string): void {
+/** The name and the line under it; `locked` puts a lock by the name, for a document with passwords. */
+function setTitle(name: string, sub: string, locked = false): void {
   nameEl.textContent = name;
   subEl.textContent = sub;
+  lockEl.toggleAttribute('hidden', !locked);
   document.title = name;
 }
 
-/** Shows an opened document with its small pages and outline. */
-function showDocument(doc: number, pages: PageSize[]): void {
+/** Shows an opened document with its small pages, outline and permissions. */
+function showDocument(doc: number, { pages, access }: Opened): void {
   find.close();
   selection.clear();
   empty.hidden = true;
   docOpen = true;
-  layoutSide(); // before the pages, so they fit the room the sidebar leaves
+  lockEl.toggleAttribute('hidden', !access.encrypted);
+  permissions.show(doc, access); // the banner goes in before the pages fit the room left
+  layoutSide();
   thumbs.show(doc, pages);
   outline.clear();
   view.show(doc, pages);
@@ -92,17 +107,18 @@ function showDocument(doc: number, pages: PageSize[]): void {
 }
 
 /** Back to the empty viewer; `name` and `sub` stay in the title while a sheet explains why. */
-function showEmpty(name = 'Hossam PDF Viewer', sub = '열린 문서 없음'): void {
+function showEmpty(name = 'Hossam PDF Viewer', sub = '열린 문서 없음', locked = false): void {
   find.close();
   selection.clear();
   view.clear();
   thumbs.clear();
   outline.clear();
+  permissions.clear();
   menu.togglePopover(false);
   empty.hidden = false;
   docOpen = false;
   layoutSide();
-  setTitle(name, sub);
+  setTitle(name, sub, locked);
   void showRecents();
 }
 
@@ -157,16 +173,36 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
   if (ticket !== openCount) return;
   if (!opened) return engineFailed();
   const { doc, result } = opened;
-  if (result.ok) {
-    showDocument(doc, result.pages);
-    // the list only helps; a document opens even when it cannot be kept there
-    if (source.url || source.handle) void remember({ name, ...source }).catch(() => {});
-  } else if (result.reason === 'password') {
-    // Placeholder until stage 3 adds the password sheet (mockup S13, S14).
-    cannotOpen(name, `「${name}」에 암호가 걸려 있습니다`, '암호가 걸린 PDF는 아직 열 수 없습니다.', 'lock');
-  } else {
-    cannotOpen(name, `「${name}」를 열 수 없습니다`, '파일이 손상됐거나 PDF가 아닙니다. 파일을 만든 프로그램에서 PDF로 다시 저장해 보세요.');
-  }
+  if (result.ok) shown(name, doc, result, source, false);
+  else if (result.reason === 'password') askOpenPassword(name, doc, ticket, source);
+  else showBroken(name);
+}
+
+function shown(name: string, doc: number, result: Opened, source: Source, locked: boolean): void {
+  showDocument(doc, result);
+  // the list only helps; a document opens even when it cannot be kept there
+  if (source.url || source.handle) void remember({ name, ...source, locked }).catch(() => {});
+}
+
+/** A PDF with an open password (S13, S14). The worker keeps it open, locked, while the sheet asks. */
+function askOpenPassword(name: string, doc: number, ticket: number, source: Source): void {
+  showEmpty(name, '암호가 걸린 문서', true);
+  askPassword({
+    icon: 'lock',
+    title: `「${name}」에 암호가 걸려 있습니다`,
+    text: '문서를 열 암호를 넣어 주세요.',
+    label: '열기 암호',
+    submit: '열기',
+    check: async (password) => {
+      const result = await worker.request('password', doc, { password }).catch(() => null);
+      if (ticket !== openCount) return true; // another document is opening in its place
+      if (result?.ok) shown(name, doc, result, source, true);
+      else if (result?.reason === 'password') return false;
+      else showBroken(name);
+      return true;
+    },
+    cancel: () => showEmpty(),
+  });
 }
 
 const openFile = (file: File) => open(file.name, () => file.arrayBuffer());
@@ -213,10 +249,10 @@ async function fetchBytes(url: string): Promise<ArrayBuffer> {
 
 // ---------- sheets ----------
 
-function cannotOpen(name: string, title: string, text: string, icon = 'warn'): void {
+function cannotOpen(name: string, title: string, text: string): void {
   showEmpty(name, '열 수 없음');
   showSheet({
-    icon,
+    icon: 'warn',
     title,
     text,
     actions: [
@@ -226,13 +262,18 @@ function cannotOpen(name: string, title: string, text: string, icon = 'warn'): v
   });
 }
 
+/** A file that is not a PDF or is damaged (S28). */
+function showBroken(name: string): void {
+  cannotOpen(name, `「${name}」를 열 수 없습니다`, '파일이 손상됐거나 PDF가 아닙니다. 파일을 만든 프로그램에서 PDF로 다시 저장해 보세요.');
+}
+
 function engineFailed(): void {
   showEmpty();
   showSheet({
     icon: 'warn',
     title: 'PDF를 여는 부품을 불러오지 못했습니다',
     text: '확장을 다시 불러온 뒤 다시 열어 보세요.',
-    actions: [{ label: '닫기', run: () => {} }],
+    actions: [{ label: '닫기' }],
   });
 }
 
@@ -281,7 +322,7 @@ async function showRecents(): Promise<void> {
   const now = Date.now();
   byId('recent-list').replaceChildren(
     ...list.map((entry) => {
-      const row = recentRow(entry, now);
+      const row = recentRow(entry, now, true);
       row.addEventListener('click', () => void openRecent(entry));
       return row;
     }),

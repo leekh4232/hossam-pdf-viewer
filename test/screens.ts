@@ -12,7 +12,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium, type BrowserContext, type Page } from 'playwright-core';
 import { originPattern, viewerHref } from '../src/shared/source.ts';
-import { bookletPdf, notPdf } from './fixtures.ts';
+import { bookletPdf, lockedPdf, notPdf } from './fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.join(root, 'dist');
@@ -106,6 +106,30 @@ function waitForCopy(page: Page, start: string): Promise<unknown> {
     document.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data }));
     return data.getData('text/plain').startsWith(start);
   }, start);
+}
+
+/** Turns a place on the first page, in points, into a place in the window. */
+async function firstPageAt(page: Page): Promise<(x: number, y: number) => [number, number]> {
+  const box = (await page.locator('.page').first().boundingBox())!;
+  return (x, y) => [box.x + (x * box.width) / 595, box.y + (y * box.width) / 595];
+}
+
+/** Drags across the start of the first body line of the first page, which is at 146 points from the top. */
+async function selectFirstLine(page: Page): Promise<void> {
+  const at = await firstPageAt(page);
+  await page.mouse.move(...at(72, 146));
+  await page.mouse.down();
+  await page.mouse.move(...at(200, 146), { steps: 5 });
+  await page.mouse.up();
+}
+
+/** What a copy event would put on the clipboard now. */
+function copied(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const data = new DataTransfer();
+    document.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data }));
+    return data.getData('text/plain');
+  });
 }
 
 /** Share of dark pixels in the first page picture, to tell a drawn page from a blank one. */
@@ -327,16 +351,11 @@ try {
   await check('글자 선택과 복사', async () => {
     await viewer.locator('.thumb').first().click();
     await pageShown(viewer, '1 / 3쪽');
-    const box = (await viewer.locator('.page').first().boundingBox())!;
-    // a place on the first page in points, as a place in the window; the first body line is at 146
-    const at = (x: number, y: number): [number, number] => [box.x + (x * box.width) / 595, box.y + (y * box.width) / 595];
-    await viewer.mouse.move(...at(72, 146));
-    await viewer.mouse.down();
-    await viewer.mouse.move(...at(200, 146), { steps: 5 });
-    await viewer.mouse.up();
+    await selectFirstLine(viewer);
     await waitForCopy(viewer, 'A single planter');
     assert.ok((await viewer.locator('.layer.sel > *').count()) > 0);
     await shot(viewer, 'selection');
+    const at = await firstPageAt(viewer);
     await viewer.mouse.dblclick(...at(95, 146));
     await waitForCopy(viewer, 'single');
   });
@@ -374,6 +393,82 @@ try {
     await viewer.locator('#recent .lrow').first().click();
     await firstPicture(viewer);
     assert.equal(await text(viewer, '#doc-name'), 'Urban garden guide.pdf');
+  });
+
+  // A booklet with an open password whose maker allows filling forms only (S15).
+  const LOCKED = '강의 자료 3주차.pdf';
+  const sheetInput = viewer.locator('.sheet input[type=password]');
+  const errorShown = () => viewer.locator('.sheet .errtxt').waitFor();
+
+  await check('암호 입력', async () => {
+    await viewer.goto(viewerUrl);
+    await stubPicker(viewer, LOCKED, lockedPdf());
+    await viewer.click('#open-btn');
+    await sheetInput.waitFor();
+    assert.equal(await text(viewer, '#sheet-title'), `「${LOCKED}」에 암호가 걸려 있습니다`);
+    assert.equal(await text(viewer, '#doc-sub'), '암호가 걸린 문서');
+    assert.ok(await viewer.locator('#doc-lock').isVisible());
+    await sheetInput.pressSequentially('lesson');
+    await shot(viewer, 'password');
+  });
+
+  await check('틀린 암호', async () => {
+    await viewer.keyboard.press('Enter');
+    await errorShown();
+    assert.equal(await text(viewer, '.sheet .errtxt'), '암호가 맞지 않습니다. 대소문자를 확인해 주세요.');
+    await viewer.emulateMedia({ colorScheme: 'dark' });
+    await shot(viewer, 'password-wrong-dark');
+    await viewer.emulateMedia({ colorScheme: 'light' });
+  });
+
+  await check('권한이 제한된 문서', async () => {
+    await sheetInput.fill('user');
+    await viewer.keyboard.press('Enter');
+    await pageShown(viewer, '1 / 3쪽');
+    await firstPicture(viewer);
+    assert.equal(await text(viewer, '#banner-text'), '메모·펜 판서, 쪽 편집, 인쇄, 글 복사를 쓸 수 없습니다. 보기와 찾기는 쓸 수 있습니다.');
+    assert.ok(await viewer.locator('#doc-lock').isVisible());
+    await viewer.getByRole('button', { name: '권한 보기' }).click();
+    await viewer.locator('#perm-pop').waitFor();
+    assert.deepEqual(await viewer.locator('#perm-list .state').allInnerTexts(), ['허용', '막힘', '허용', '막힘', '막힘', '막힘', '허용']);
+    await shot(viewer, 'permissions');
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('#perm-pop').waitFor({ state: 'hidden' });
+  });
+
+  await check('글 복사 막힘', async () => {
+    await selectFirstLine(viewer);
+    await viewer.locator('.layer.sel > *').first().waitFor();
+    assert.equal(await copied(viewer), '');
+    await viewer.locator('#toast').waitFor();
+    assert.equal(await text(viewer, '#toast span'), '문서를 만든 사람이 글 복사를 막아 두었습니다.');
+    await shot(viewer, 'copy-blocked');
+  });
+
+  await check('소유자 암호로 권한 풀기', async () => {
+    await viewer.click('#unlock-btn');
+    await sheetInput.waitFor();
+    assert.equal(await text(viewer, '#sheet-title'), '소유자 암호로 권한 풀기');
+    await sheetInput.pressSequentially('nope');
+    await viewer.keyboard.press('Enter');
+    await errorShown();
+    await shot(viewer, 'owner-wrong');
+    await sheetInput.fill('owner');
+    await viewer.keyboard.press('Enter');
+    await viewer.locator('.sheet').waitFor({ state: 'detached' });
+    await viewer.locator('#banner').waitFor({ state: 'hidden' });
+    assert.match(await text(viewer, '#toast span'), /^권한을 풀었습니다/);
+    await shot(viewer, 'unlocked');
+    await selectFirstLine(viewer);
+    await waitForCopy(viewer, 'A single planter');
+  });
+
+  await check('최근 문서의 자물쇠', async () => {
+    await viewer.goto(viewerUrl);
+    await viewer.locator('#recent .lrow').first().waitFor();
+    assert.equal(await text(viewer, '#recent .lrow .n >> nth=0'), LOCKED);
+    assert.match(await text(viewer, '#recent .lrow small >> nth=0'), / · 암호 걸림$/);
+    await shot(viewer, 'empty-recent-locked');
   });
 
   await check('열 수 없는 파일', async () => {
@@ -424,7 +519,7 @@ try {
     const mockup = await newPage(context, 'mockup');
     await mockup.setViewportSize({ width: 1120, height: 800 });
     await mockup.goto(pathToFileURL(path.join(root, 'mockup', 'index.html')).href);
-    for (const board of ['S1', 'S2', 'S3', 'S21', 'S22', 'S27', 'S28', 'S30']) {
+    for (const board of ['S1', 'S2', 'S3', 'S13', 'S14', 'S15', 'S16', 'S17', 'S21', 'S22', 'S27', 'S28', 'S30']) {
       await mockup.locator(`#${board}`).screenshot({ path: path.join(out, `mockup-${board}.png`) });
     }
     await mockup.close();

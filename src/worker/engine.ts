@@ -3,9 +3,18 @@
 // messages, so Node tests can call it. Places it gives and takes are relative
 // to the top left corner of each page (mupdf's page box may start elsewhere).
 import * as mupdf from 'mupdf';
-import type { Destination, FindHit, FindOptions, OpenResult, OutlineNode, PageLink, Point, Rect, SelectMode, Selection } from '../shared/protocol.ts';
+import type { Access, Destination, FindHit, FindOptions, OpenResult, OutlineNode, PageLink, Permission, Point, Rect, SelectMode, Selection } from '../shared/protocol.ts';
 
-let doc: mupdf.Document | null = null;
+let doc: mupdf.PDFDocument | null = null;
+/**
+ * The password the document was opened with, '' for none, kept while it is
+ * open: a wrong owner password leaves mupdf's decryption key wrong until the
+ * document is unlocked with it again.
+ */
+let opening = '';
+/** Whether the owner password was given, which lifts every permission. */
+let owner = false;
+export const PERMISSIONS: Permission[] = ['print', 'print-hq', 'copy', 'annotate', 'form', 'assemble'];
 /** Each page's box in mupdf's page space. */
 let boxes: mupdf.Rect[] = [];
 /** The text of the pages used last, kept for selection and find; the oldest is first. */
@@ -17,22 +26,72 @@ let plain: string[] = [];
 const BEFORE = 12;
 const AFTER = 40;
 
-/** Opens a PDF in place of the current one. A locked PDF stays open, waiting for its password. */
+/**
+ * Opens a PDF in place of the current one. A locked PDF stays open, waiting
+ * for password(); a file mupdf reads as something other than a PDF is broken.
+ */
 export function open(data: ArrayBuffer | Uint8Array): OpenResult {
   close();
   try {
-    doc = mupdf.Document.openDocument(data, 'application/pdf');
-    if (doc.needsPassword()) return { ok: false, reason: 'password' };
-    boxes = Array.from({ length: doc.countPages() }, (_, i) => withPage(i, (page) => page.getBounds()));
-    if (boxes.length > 0) return { ok: true, pages: boxes.map(([x0, y0, x1, y1]) => ({ width: x1 - x0, height: y1 - y0 })) };
+    const file = mupdf.Document.openDocument(data, 'application/pdf');
+    doc = file.asPDF();
+    if (!doc) file.destroy();
+    else if (doc.needsPassword()) return { ok: false, reason: 'password' };
+    else return password(''); // a document without an open password lets '' in
   } catch {
-    // a file or a page tree that mupdf cannot read counts as broken
+    // a file that mupdf cannot read counts as broken
   }
+  return broken();
+}
+
+/** Tries a password on the document open() left locked; one that does not fit leaves it locked. */
+export function password(text: string): OpenResult {
+  const level = opened().authenticatePassword(text);
+  return level ? unlocked(text, level) : { ok: false, reason: 'password' };
+}
+
+/**
+ * Reads the pages of the document `password` opened. `level` is what
+ * authenticatePassword answered: 1 no password, 2 the user password, 4 or 6
+ * the owner password.
+ */
+function unlocked(password: string, level: number): OpenResult {
+  opening = password;
+  owner = (level & 4) !== 0;
+  try {
+    boxes = Array.from({ length: opened().countPages() }, (_, i) => withPage(i, (page) => page.getBounds()));
+    if (boxes.length) return { ok: true, pages: boxes.map(([x0, y0, x1, y1]) => ({ width: x1 - x0, height: y1 - y0 })), access: access() };
+  } catch {
+    // a page tree that mupdf cannot read counts as broken
+  }
+  return broken();
+}
+
+function broken(): OpenResult {
   close();
   return { ok: false, reason: 'broken' };
 }
 
-/** Frees the open document. Garbage collection alone would leave its WASM memory in use. */
+/** Lifts every permission when `password` is the owner password; any other changes nothing. */
+export function unlock(password: string): Access {
+  const pdf = opened();
+  if (pdf.authenticatePassword(password) & 4) owner = true;
+  else pdf.authenticatePassword(opening); // puts the decryption key back
+  return access();
+}
+
+/** What the open document allows; nothing is denied to the owner. */
+function access(): Access {
+  const pdf = opened();
+  const method = pdf.getMetaData('encryption');
+  return {
+    encrypted: method !== undefined && method !== 'None',
+    owner,
+    denied: owner ? [] : PERMISSIONS.filter((p) => !pdf.hasPermission(p)),
+  };
+}
+
+/** Frees the open document and forgets its password. Garbage collection alone would leave its WASM memory in use. */
 export function close(): void {
   for (const text of texts.values()) text.destroy();
   texts.clear();
@@ -40,9 +99,11 @@ export function close(): void {
   doc?.destroy();
   doc = null;
   boxes = [];
+  opening = '';
+  owner = false;
 }
 
-function opened(): mupdf.Document {
+function opened(): mupdf.PDFDocument {
   if (!doc) throw new Error('no open document');
   return doc;
 }
