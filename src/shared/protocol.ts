@@ -48,6 +48,15 @@ export type ShapeKind = 'Square' | 'Circle' | 'Line';
 /** Size of a note's icon, in points: mupdf draws it this size, whatever its rectangle. */
 export const NOTE_SIZE = 16;
 
+/** A font of this computer a text box is written in (글꼴): its PostScript name, and the name shown, as the computer gives it. */
+export type Font = { name: string; label: string };
+/**
+ * Whether a font of this computer may go into a PDF: `whole` when its maker
+ * lets it in only whole, not cut to the letters used; refused when its maker
+ * keeps it out of documents, or when it cannot be read.
+ */
+export type FontCheck = { ok: true; whole: boolean } | { ok: false; reason: 'restricted' | 'broken' };
+
 /** A picture put on a page (그림 넣기): its PDF image object, its size in points before it turns, and how far it turns clockwise, in degrees. */
 export type Picture = { source: number; width: number; height: number; angle: number };
 
@@ -82,6 +91,8 @@ export type Annot = {
   picture?: Picture;
   /** The lines of a drawing the viewer edits, each the places it passes through, near which a press in 보기 picks it; in what lies on a page only. */
   lines?: Point[][];
+  /** The font of this computer a text box is written in; none for the default font. */
+  font?: Font;
 };
 
 /** A box of a form field that can be filled in. */
@@ -110,7 +121,8 @@ export type Overlay = { annots: Annot[]; fields: Field[] };
 export type Change =
   | { op: 'mark'; page: number; kind: MarkKind; rects: Rect[]; color: Color }
   | { op: 'note'; page: number; at: Point; color: Color; contents: string }
-  | { op: 'text'; page: number; rect: Rect; color: Color; size: number; contents: string }
+  /** A text box, in `font` or without one in the default font. */
+  | { op: 'text'; page: number; rect: Rect; color: Color; size: number; contents: string; font?: Font }
   | { op: 'shape'; page: number; kind: ShapeKind; from: Point; to: Point; color: Color }
   /**
    * Pen or highlighter lines, each the places it passes through: a new
@@ -127,8 +139,11 @@ export type Change =
   /** Moves or resizes an annotation so that it fills `rect`; a text box grows down to the lines of its text. */
   | { op: 'move'; page: number; ref: number; rect: Rect }
   | { op: 'color'; page: number; ref: number; color: Color }
-  /** New text for a note or a text box; a text box also takes the `rect` the text fits in, and a new font `size` in points. */
-  | { op: 'contents'; page: number; ref: number; contents: string; rect?: Rect; size?: number }
+  /**
+   * New text for a note or a text box; a text box also takes the `rect` the
+   * text fits in, a new font `size` in points, and a new `font`, null for the default font.
+   */
+  | { op: 'contents'; page: number; ref: number; contents: string; rect?: Rect; size?: number; font?: Font | null }
   | { op: 'delete'; page: number; ref: number }
   /**
    * A picture (그림 넣기) from the bytes of an image file, or again from the
@@ -146,11 +161,18 @@ export type Change =
 /** Whether there is something to undo or redo, and whether the document differs from the file. */
 export type History = { undo: boolean; redo: boolean; dirty: boolean };
 /**
+ * What a text box in a font of this computer had to do without: `missing`
+ * letters the font lacks, which another font drew; or the font itself, which
+ * this computer lacks (`lost`, the name shown), so the text box went to the default font.
+ */
+export type FontNotice = { missing: number } | { lost: string };
+/**
  * What a change, an undo or a redo did: the pages to draw again, and the
  * history; a change also names the annotation it made, or the drawing it
- * added lines to. A change of the pages themselves gives every page's size instead.
+ * added lines to, and what a text box had to do without. A change of the
+ * pages themselves gives every page's size instead.
  */
-export type Edited = { pages: number[]; history: History; ref?: number; sizes?: PageSize[] };
+export type Edited = { pages: number[]; history: History; ref?: number; sizes?: PageSize[]; notice?: FontNotice };
 
 /** A change of the pages themselves. Places between pages count from 0, before the first page. */
 export type PageEdit =
@@ -209,6 +231,8 @@ export type Calls = {
   /** Refused when the document's permissions do not allow the change. */
   change: { args: { change: Change }; result: Edited };
   undo: { args: { redo: boolean }; result: Edited };
+  /** Gives the worker the file of font `name` of this computer (a collection holds it with others), which text boxes may then be written in. */
+  font: { args: { name: string; data: ArrayBuffer }; result: FontCheck };
   /** Each page's object number, in page order; a page keeps its own through every change of the pages. */
   pageRefs: { args: Record<string, never>; result: number[] };
   list: { args: Record<string, never>; result: Listed[][] };

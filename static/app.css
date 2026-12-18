@@ -114,6 +114,15 @@ body[data-capture] .page,body[data-capture] .page *{cursor:crosshair}
 #texts{display:flex;align-items:center;gap:6px}
 #size-btn{display:inline-flex;align-items:center;gap:2px;anchor-name:--size-btn;font-variant-numeric:tabular-nums}
 #size-menu{position-anchor:--size-btn;inset:auto;top:anchor(bottom);left:anchor(left);min-width:110px;max-height:min(70vh,460px);overflow:auto}
+/* the font of a text box (글꼴): the fonts of this computer, each named in itself */
+#font-btn{display:inline-flex;align-items:center;gap:2px;max-width:200px;anchor-name:--font-btn}
+#font-value{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#font-menu{position-anchor:--font-btn;inset:auto;top:anchor(bottom);left:anchor(left);width:290px}
+#font-menu .inp{margin:3px 3px 5px}
+#font-note{margin:2px 8px 6px;color:var(--label2);font-size:12px;line-height:1.45}
+#font-list{max-height:min(50vh,320px);overflow:auto}
+#font-list .l,#font-faces .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+#font-faces{max-height:150px;margin-top:5px;padding-top:5px;border-top:1px solid var(--sep);overflow:auto}
 /* the pens (S8): their sliders in the strip and in the card under a pen's button; the width card of a picked line (S9) */
 .slider{display:inline-flex;align-items:center;gap:6px;color:var(--label2);font-size:12px;flex:none}
 input[type=range]{width:72px;height:4px;margin:0;border-radius:2px;appearance:none;background:linear-gradient(90deg,var(--accent) var(--v,40%),var(--fill) var(--v,40%))}

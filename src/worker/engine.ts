@@ -18,6 +18,9 @@ import {
   type FileLock,
   type FindHit,
   type FindOptions,
+  type Font,
+  type FontCheck,
+  type FontNotice,
   type Grant,
   GRANTS,
   type History,
@@ -79,6 +82,21 @@ const CJK = new Set(['KR', 'JP', 'SC', 'TC']);
 let koreanWidths: number[] = [];
 
 /**
+ * How a text box in a font of this computer (글꼴) names the font in its DS:
+ * its PostScript name after this, as one of mupdf's own names, Helvetica say,
+ * would never reach the font hook.
+ */
+const FONT_PREFIX = 'hpv-';
+/** The key of such a text box that keeps the font's name as shown, which only this viewer reads. */
+const FONT_LABEL = 'HPVFont';
+/** The fonts of this computer the viewer gave, by PostScript name; one goes into a PDF cut to the letters its text boxes use, unless `whole`. */
+const fonts = new Map<string, { font: mupdf.Font; whole: boolean }>();
+/** Whether the font hook gives mupdf the fonts of this computer: only while it draws text boxes in a scratch document (drawApart). */
+let lending = false;
+/** What the text box of the change being made had to do without, which change() tells. */
+let notice: FontNotice | undefined;
+
+/**
  * Gives mupdf the Korean font, as mupdf.js carries no CJK font: without one a
  * text box or a form field holding Hangul gets no new appearance, and a PDF
  * that leaves its Korean font out of the file shows no Korean. It goes for
@@ -86,11 +104,85 @@ let koreanWidths: number[] = [];
  * punctuation such as 「」 comes without a language, and one letter without a
  * font fails the whole appearance. The PDF only names the font (Batang for
  * Korean), so saved files do not grow.
+ *
+ * Letters a text box's font of this computer lacks, which mupdf asks for
+ * without a name, get a copy of the font of their own: once mupdf stands the
+ * first in for a font a PDF only names, it keeps it out of every file
+ * (pdf-device.c), and these go in, cut to the letters used (drawApart).
  */
 export function useKoreanFont(data: ArrayBuffer | Uint8Array): void {
   const font = new mupdf.Font('NanumGothic', data);
-  mupdf.installLoadFontFunction((_name, script) => (CJK.has(script) ? font : null));
+  const filler = new mupdf.Font('NanumGothic', data);
+  mupdf.installLoadFontFunction((name, script) => {
+    if (name.startsWith(FONT_PREFIX)) return lending ? (fonts.get(name.slice(FONT_PREFIX.length))?.font ?? null) : null;
+    if (!CJK.has(script)) return null;
+    return name === 'undefined' ? filler : font; // mupdf.js names no font so (wasm-mupdf.c)
+  });
   koreanWidths = Array.from({ length: 95 }, (_, i) => Math.round(font.advanceGlyph(font.encodeCharacter(0x20 + i)) * 1000));
+}
+
+/** fsType bits (OpenType OS/2) of a font whose maker keeps it out of documents, or lets in only its bitmaps: mupdf then cannot draw a text box in it (font.c). */
+const KEPT_OUT = 0x0002 | 0x0200;
+/** The fsType bit of a font whose maker lets it into a document only whole. */
+const WHOLE_ONLY = 0x0100;
+
+/**
+ * Takes font `name` (PostScript) of this computer from its file `data`, or
+ * from a collection holding it with others, for text boxes to be written in.
+ * A font its maker keeps out of documents is refused.
+ */
+export function useFont(name: string, data: ArrayBuffer | Uint8Array): FontCheck {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  try {
+    const face = faceOf(bytes, name);
+    if (!face) return { ok: false, reason: 'broken' };
+    if (face.fsType & KEPT_OUT) return { ok: false, reason: 'restricted' };
+    const whole = (face.fsType & WHOLE_ONLY) !== 0;
+    fonts.set(name, { font: new mupdf.Font(name, bytes, face.index), whole });
+    return { ok: true, whole };
+  } catch {
+    return { ok: false, reason: 'broken' }; // a file cut short, or one mupdf cannot read
+  }
+}
+
+/** Lets go of the fonts of this computer given so far, as a worker started anew has none. */
+export function forgetFonts(): void {
+  for (const { font } of fonts.values()) font.destroy();
+  fonts.clear();
+}
+
+/**
+ * Where font `name` lies in font file `bytes`, a collection (.ttc) or a font
+ * alone, and its fsType, the embedding its maker allows; null when a
+ * collection holds no font of that name.
+ */
+function faceOf(bytes: Uint8Array, name: string): { index: number; fsType: number } | null {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
+  const starts = tag(0) === 'ttcf' ? Array.from({ length: view.getUint32(8) }, (_, i) => view.getUint32(12 + 4 * i)) : [0];
+  for (const [index, start] of starts.entries()) {
+    const tables = new Map<string, number>();
+    for (let i = 0; i < view.getUint16(start + 4); i++) tables.set(tag(start + 12 + 16 * i), view.getUint32(start + 20 + 16 * i));
+    if (starts.length > 1 && postscriptName(bytes, tables.get('name')) !== name) continue;
+    const os2 = tables.get('OS/2');
+    return { index, fsType: os2 === undefined ? 0 : view.getUint16(os2 + 8) };
+  }
+  return null;
+}
+
+/** The PostScript name (name ID 6) in the name table at `at` of a font file. */
+function postscriptName(bytes: Uint8Array, at: number | undefined): string | null {
+  if (at === undefined) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const strings = at + view.getUint16(at + 4);
+  for (let i = 0; i < view.getUint16(at + 2); i++) {
+    const record = at + 6 + 12 * i;
+    if (view.getUint16(record + 6) !== 6) continue;
+    const text = bytes.subarray(strings + view.getUint16(record + 10), strings + view.getUint16(record + 10) + view.getUint16(record + 8));
+    // a Macintosh name has a byte a letter, the others two (UTF-16)
+    return view.getUint16(record) === 1 ? String.fromCharCode(...text) : String.fromCharCode(...Array.from({ length: text.length / 2 }, (_, j) => (text[2 * j] << 8) | text[2 * j + 1]));
+  }
+  return null;
 }
 
 /**
@@ -913,6 +1005,8 @@ function annotOf(index: number, page: mupdf.PDFPage, annot: mupdf.PDFAnnotation,
     const { image, at } = picture;
     item.picture = { source: image.asIndirect(), width: at.width, height: at.height, angle: at.angle };
   }
+  const font = kind === 'FreeText' ? fontOf(annot) : null;
+  if (font) item.font = font;
   if (lines && item.editable && annot.hasInkList()) {
     const [ox, oy] = boxes[index];
     item.lines = annot.getInkList().map((stroke) => stroke.map(([x, y]): Point => [x - ox, y - oy]));
@@ -1090,6 +1184,7 @@ function rgb(color: mupdf.AnnotColor): Color | null {
  */
 export function change(change: Change): Edited {
   if (!allows(access().denied, change.op === 'field' || change.op === 'toggle' ? 'form' : 'annotate')) throw new Error(`${change.op} is not allowed`);
+  notice = undefined;
   // the step is named with its page, which an undo or a redo draws again: "mark 3";
   // a change that changes nothing leaves no step, and one after an undo drops the steps it undid
   const ref = journaled(`${change.op} ${change.page}`, () =>
@@ -1099,7 +1194,9 @@ export function change(change: Change): Edited {
       return result;
     }),
   );
-  return edited([change.page], ref);
+  const result = edited([change.page], ref);
+  if (notice) result.notice = notice;
+  return result;
 }
 
 /** Takes the last change back, or with `redo` makes the last change taken back again. */
@@ -1142,8 +1239,8 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
     }
     case 'text': {
       const annot = page.createAnnotation('FreeText');
-      annot.setDefaultAppearance('Helv', change.size, change.color);
       annot.setContents(change.contents);
+      restyle(annot, { font: 'Helv', size: change.size, color: change.color }, usable(change.font ?? null));
       annot.setRect(fitText(annot, absoluteRect(index, change.rect), false));
       return made(annot);
     }
@@ -1235,17 +1332,32 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
         remove(page, annot);
         return;
       }
-      if (change.op === 'move') {
-        const picture = pictureOf(page, annot);
-        if (picture) refit(page, annot, picture, absoluteRect(index, change.rect));
-        else fit(annot, absoluteRect(index, change.rect));
-      } else if (change.op === 'color') recolor(annot, change.color);
-      else if (change.op === 'width') annot.setBorderWidth(change.width);
-      else {
-        if (change.size) {
-          const { font, color } = annot.getDefaultAppearance();
-          annot.setDefaultAppearance(font, change.size, color);
+      const to = change.op === 'move' ? absoluteRect(index, change.rect) : null;
+      if (annot.getType() === 'FreeText') {
+        if (to && sameSize(annot.getRect(), to)) {
+          // moved only, it keeps what it looks like, whether or not this computer has its font
+          annot.setRect(to);
+          annot.setModificationDate(new Date());
+          return;
         }
+        // its color is the color of its text; drawn again in a font this computer lacks, it goes to the default font
+        const look = annot.getDefaultAppearance();
+        const edit = change.op === 'contents' ? change : null;
+        restyle(
+          annot,
+          { ...look, size: edit?.size || look.size, color: change.op === 'color' ? change.color : look.color },
+          usable(edit?.font === undefined ? fontOf(annot) : edit.font),
+        );
+      } else if (change.op === 'color') {
+        annot.setColor(change.color);
+      }
+      if (to) {
+        const picture = pictureOf(page, annot);
+        if (picture) refit(page, annot, picture, to);
+        else fit(annot, to);
+      } else if (change.op === 'width') {
+        annot.setBorderWidth(change.width);
+      } else if (change.op === 'contents') {
         annot.setContents(change.contents);
         if (change.rect) annot.setRect(fitText(annot, absoluteRect(index, change.rect), true));
       }
@@ -1268,7 +1380,8 @@ function redraw(annot: mupdf.PDFAnnotation): void {
  * number of RG and rg.
  */
 function draw(annot: mupdf.PDFAnnotation): void {
-  annot.update();
+  if (annot.getType() === 'FreeText') drawText(annot);
+  else annot.update();
   const obj = annot.getObject();
   try {
     const ap = obj.get('AP', 'N');
@@ -1391,16 +1504,6 @@ function turnLines(annot: mupdf.PDFAnnotation, angle: number): void {
   annot.setInkList(annot.getInkList().map((stroke) => stroke.map(([x, y]): mupdf.Point => [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos])));
 }
 
-/** A text box's color is the color of its text; the others' is their own. */
-function recolor(annot: mupdf.PDFAnnotation, color: Color): void {
-  if (annot.getType() === 'FreeText') {
-    const { font, size } = annot.getDefaultAppearance();
-    annot.setDefaultAppearance(font, size, color);
-  } else {
-    annot.setColor(color);
-  }
-}
-
 /**
  * Writes how wide the Korean font draws U+0020 to U+007E into the Korean
  * font entries of the appearances on `page`. mupdf names the font (Batang)
@@ -1420,6 +1523,230 @@ function addKoreanWidths(page: mupdf.PDFPage): void {
     } finally {
       obj.destroy();
     }
+  }
+}
+
+// ---------- text boxes and the fonts of this computer (글꼴) ----------
+
+/** What a text box looks like: the font, size and color of its DA. */
+type Look = { font: string; size: number; color: mupdf.AnnotColor };
+
+/** The font of this computer the DS of text box `annot` names, with the name it is shown by; null for none. */
+function fontOf(annot: mupdf.PDFAnnotation): Font | null {
+  const obj = annot.getObject();
+  try {
+    const name = fontNameOf(obj);
+    const label = obj.get(FONT_LABEL);
+    return name ? { name, label: label.isString() ? label.asString() : name } : null;
+  } finally {
+    obj.destroy();
+  }
+}
+
+/** How a DS names a font of this computer: its PostScript name, after FONT_PREFIX. */
+const DS_FONT = new RegExp(`font-family:\\s*${FONT_PREFIX}([^;]+)`);
+
+/** The font of this computer (its PostScript name) the DS of text box `obj` names; null for none. */
+function fontNameOf(obj: mupdf.PDFObject): string | null {
+  const ds = obj.get('DS');
+  return ds.isString() ? (DS_FONT.exec(ds.asString())?.[1].trim() ?? null) : null;
+}
+
+/**
+ * Gives text box `annot` the look of its DA and, for mupdf to lay it out in
+ * `font` of this computer, a DS of the same size and color naming the font;
+ * without a font, the DS of one goes, and the box takes the default font.
+ */
+function restyle(annot: mupdf.PDFAnnotation, look: Look, font: Font | null): void {
+  annot.setDefaultAppearance(look.font, look.size, look.color);
+  const obj = annot.getObject();
+  try {
+    if (font) {
+      const color = rgb(look.color) ?? [0, 0, 0];
+      const hex = color.map((v) => Math.round(v * 255).toString(16).padStart(2, '0')).join('');
+      obj.put('DS', opened().newString(`font-family:${FONT_PREFIX}${font.name};font-size:${look.size}pt;color:#${hex}`));
+      obj.put(FONT_LABEL, opened().newString(font.label));
+    } else if (fontNameOf(obj)) {
+      obj.delete('DS');
+      obj.delete(FONT_LABEL);
+    }
+  } finally {
+    obj.destroy();
+  }
+}
+
+/** `font` when this computer has it; else null, for the default font, and the change tells it went. */
+function usable(font: Font | null): Font | null {
+  if (!font || fonts.has(font.name)) return font;
+  notice = { lost: font.label };
+  return null;
+}
+
+/** Whether two rectangles are the same size, within rounding. */
+function sameSize([a0, b0, a1, b1]: mupdf.Rect, [x0, y0, x1, y1]: mupdf.Rect): boolean {
+  return Math.abs(a1 - a0 - (x1 - x0)) < 0.01 && Math.abs(b1 - b0 - (y1 - y0)) < 0.01;
+}
+
+/**
+ * Draws text box `annot` apart, in a scratch document, with the others in its
+ * font of this computer: they share the font, cut to the letters of them all,
+ * so the file grows by the letters a new text box adds. It tells how many
+ * letters of `annot` the font lacks, which another font drew.
+ */
+function drawText(annot: mupdf.PDFAnnotation): void {
+  const obj = annot.getObject();
+  const name = fontNameOf(obj);
+  const boxes = name ? writtenIn(name) : [obj];
+  try {
+    drawApart(boxes, name);
+    if (!name) return;
+    const { font } = fonts.get(name)!;
+    const missing = [...annot.getContents()].filter((c) => c.trim() && !font.encodeCharacter(c.codePointAt(0)!)).length;
+    if (missing) notice = { missing };
+  } finally {
+    obj.destroy();
+    if (name) for (const box of boxes) box.destroy();
+  }
+}
+
+/** The text boxes of the document whose DS names font `name` of this computer. */
+function writtenIn(name: string): mupdf.PDFObject[] {
+  const pdf = opened();
+  const found: mupdf.PDFObject[] = [];
+  for (let i = 0; i < pdf.countPages(); i++) {
+    pdf.findPage(i).get('Annots').forEach((annot) => {
+      if (annot.get('Subtype').asName() === 'FreeText' && fontNameOf(annot) === name) found.push(annot);
+    });
+  }
+  return found;
+}
+
+/** Keys of an annotation not taken into a scratch document: the page and the annotations it points to, which would take their pages along, and its old appearance. */
+const LEFT_OUT = new Set(['P', 'Popup', 'IRT', 'Parent', 'AP']);
+
+/**
+ * A document to draw text boxes of the PDF apart in, in the language of the
+ * PDF, by which mupdf picks the fonts of Hanja and CJK signs in a text box
+ * without a language of its own (pdf-annot.c, pdf_annot_language).
+ */
+function newScratch(): mupdf.PDFDocument {
+  const scratch = new mupdf.PDFDocument();
+  const lang = opened().getTrailer().get('Root', 'Lang');
+  if (lang.isString()) scratch.getTrailer().get('Root').put('Lang', scratch.newString(lang.asString()));
+  return scratch;
+}
+
+/**
+ * The page of a scratch document a text box is drawn on: any size does, as
+ * mupdf draws a text box by its own Rect and Rotate, not by its page's
+ * (pdf-appearance.c), and a text box need not name its page.
+ */
+const SCRATCH_PAGE: mupdf.Rect = [0, 0, 612, 792];
+
+/**
+ * A copy of annotation `obj` on a new last page of `scratch`, with a box of
+ * `media`, without an appearance, for mupdf to draw it there; the page is let
+ * go of with it, as it holds the scratch document, its fonts too, until then.
+ */
+function copyInto(scratch: mupdf.PDFDocument, obj: mupdf.PDFObject, media: mupdf.Rect): { page: mupdf.PDFPage; annot: mupdf.PDFAnnotation } {
+  const dict = scratch.addPage(media, 0, {}, '');
+  const copy = scratch.newDictionary();
+  obj.forEach((value, key) => {
+    if (!LEFT_OUT.has(String(key))) copy.put(key, scratch.graftObject(value));
+  });
+  copy.put('P', dict);
+  dict.put('Annots', [scratch.addObject(copy)]);
+  scratch.insertPage(-1, dict);
+  const page = scratch.loadPage(scratch.countPages() - 1);
+  const annot = page.getAnnotations()[0];
+  // mupdf draws an annotation it loaded without an appearance for the screen alone, outside the
+  // document (pdf-annot.c, pdf_load_annots), and into the document one changed through it
+  annot.setFlags(annot.getFlags());
+  return { page, annot };
+}
+
+/** Lets go of the copies `copyInto` made, and of their scratch document. */
+function letGo(scratch: mupdf.PDFDocument, copies: { page: mupdf.PDFPage; annot: mupdf.PDFAnnotation }[]): void {
+  for (const { page, annot } of copies) {
+    annot.destroy();
+    page.destroy();
+  }
+  scratch.destroy();
+}
+
+/** Runs `run` with the fonts of this computer lent to mupdf. */
+function lent<T>(run: () => T): T {
+  lending = true;
+  try {
+    return run();
+  } finally {
+    lending = false;
+  }
+}
+
+/**
+ * Has mupdf draw the text boxes `objs` in a scratch document, cuts the fonts
+ * it put in to the letters drawn, and puts what it drew on the boxes, their
+ * fonts once for them all. A font of this computer its maker lets in only
+ * whole, `name`'s, stays whole, and the fonts beside it too. Drawing in the
+ * document itself would put the whole font into it: mupdf cuts fonts only
+ * for a whole document, the fonts of the PDF too.
+ */
+function drawApart(objs: mupdf.PDFObject[], name: string | null): void {
+  const pdf = opened();
+  const scratch = newScratch();
+  const copies: { page: mupdf.PDFPage; annot: mupdf.PDFAnnotation }[] = [];
+  try {
+    for (const obj of objs) {
+      const copy = copyInto(scratch, obj, SCRATCH_PAGE);
+      copies.push(copy);
+      lent(() => copy.annot.update());
+    }
+    if (!name || !fonts.get(name)!.whole) scratch.subsetFonts();
+    const graft = pdf.newGraftMap();
+    copies.forEach(({ annot }, i) => {
+      const from = annot.getObject();
+      objs[i].put('AP', { N: graft.graftObject(from.get('AP', 'N')) });
+      // mupdf moves a box with a callout line to take the line in
+      for (const key of ['Rect', 'RD']) if (!from.get(key).isNull()) objs[i].put(key, graft.graftObject(from.get(key)));
+    });
+  } finally {
+    letGo(scratch, copies);
+  }
+}
+
+/**
+ * How mupdf lays out the text of text box `annot`, in a box `width` points
+ * wide: the widest line, with the room left of it, and how many lines, the
+ * empty ones too. Its DS names a font of this computer, which the HTML layout
+ * of mupdf breaks lines in, unlike the default font's (lineWidths).
+ */
+function laidOut(annot: mupdf.PDFAnnotation, width: number): { widest: number; lines: number } {
+  const size = annot.getDefaultAppearance().size || 12;
+  const tall = 100_000; // room for every line
+  const scratch = newScratch();
+  const obj = annot.getObject();
+  const copy = copyInto(scratch, obj, [0, 0, width, tall]);
+  try {
+    copy.annot.getObject().put('Rect', [0, 0, width, tall]);
+    lent(() => copy.annot.update());
+    const list = copy.annot.toDisplayList();
+    const text = list.toStructuredText('');
+    list.destroy();
+    let widest = 0;
+    const baselines: number[] = [];
+    text.walk({
+      onChar(_c, [, y], _font, _size, quad) {
+        widest = Math.max(widest, quad[2], quad[6]);
+        baselines.push(y);
+      },
+    });
+    text.destroy();
+    const lines = baselines.length ? Math.round((Math.max(...baselines) - Math.min(...baselines)) / (LEADING * size)) + 1 : 0;
+    return { widest, lines };
+  } finally {
+    obj.destroy();
+    letGo(scratch, [copy]);
   }
 }
 
@@ -1447,11 +1774,24 @@ function fitText(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect, wrap:
   const text = annot.getContents();
   const size = annot.getDefaultAppearance().size || 12; // mupdf's size for a text box without one
   const pad = 2 * annot.getBorderWidth(); // mupdf keeps the text this far in from the edges
+  if (fontOf(annot)) {
+    // in a font of this computer: as mupdf lays the text out, its room on the left counted in;
+    // it keeps twice that room on the right (pdf-appearance.c, write_rich_content)
+    let laid = laidOut(annot, wrap ? x1 - x0 : UNWRAPPED);
+    if (laid.widest > x1 - x0 - 2 * pad) {
+      x1 = x0 + laid.widest + 2 * pad + SLACK;
+      laid = laidOut(annot, x1 - x0);
+    }
+    return [x0, y0, x1, Math.max(y1, y0 + laid.lines * LEADING * size + 2 * pad)];
+  }
   const widest = Math.max(0, ...lineWidths(text, size, wrap ? x1 - x0 - 2 * pad : Infinity));
   if (widest > x1 - x0 - 2 * pad) x1 = x0 + widest + 2 * pad + SLACK;
   const lines = lineWidths(text, size, x1 - x0 - 2 * pad).length;
   return [x0, y0, x1, Math.max(y1, y0 + lines * LEADING * size + 2 * pad)];
 }
+
+/** A box width no line of a text box wraps in, in points. */
+const UNWRAPPED = 100_000;
 
 /** How wide each line is that mupdf breaks `text` into in `maxw` points (pdf-appearance.c, break_string). */
 function lineWidths(text: string, size: number, maxw: number): number[] {

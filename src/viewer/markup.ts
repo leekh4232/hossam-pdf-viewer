@@ -10,12 +10,13 @@
 // drawn until the picture shows it. Every change goes through Edits, which
 // has the pages it changed read again here.
 import { smooth } from '../shared/ink.ts';
-import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type MarkKind, type Picture, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
+import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type Font, type MarkKind, type Picture, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
 import { DEFAULTS, MARKER_SWATCHES, MARKER_TOOLS, SWATCHES, type Tools } from '../shared/settings.ts';
 import { eraserCursor, textCursor, TOOL_CURSORS } from './cursors.ts';
 import { closeSheet, follow, icon, isTyping, showSheet, showToast } from './dom.ts';
 import type { Edits } from './edits.ts';
+import { cssFamily, FontPicker, LocalFonts, type FontParts } from './fonts.ts';
 import { showFields } from './forms.ts';
 import { PX_PER_PT } from './geometry.ts';
 import { place, placeAt, points, type PageView } from './pages.ts';
@@ -91,6 +92,8 @@ const LINE_WIDTHS = [1, 2, 4, 8, 12];
 const TEXT_SIZE = 12;
 /** Line height of a text box, in ems, as .tbox has it and mupdf (LEADING in engine.ts). */
 const LEADING = 1.2;
+/** The CSS font family the editor of a text box shows its text in: its font of this computer, then for the letters that font lacks the default font's, as .tbox has it. */
+const fontFamily = (font: Font | null) => (font ? `${cssFamily(font)}, Helvetica, Arial, var(--font)` : '');
 /** Room added around the text of a new text box, in points, so mupdf breaks its lines where the browser did. */
 const ROOM = 2;
 /** Smallest shape a drag draws, in points; smaller ones are taken for a slip. */
@@ -112,7 +115,7 @@ const TURN_STEP = 15;
 const NEAR = 6;
 const SVG = 'http://www.w3.org/2000/svg';
 
-type Parts = { strip: HTMLElement; shapes: HTMLElement; sizes: HTMLElement; penPop: HTMLElement; widthPop: HTMLElement };
+type Parts = { strip: HTMLElement; shapes: HTMLElement; sizes: HTMLElement; penPop: HTMLElement; widthPop: HTMLElement; font: FontParts };
 
 export class Markup {
   private readonly view: PageView;
@@ -136,6 +139,19 @@ export class Markup {
   private textSize = TEXT_SIZE;
   /** Sets the size of the text box being typed in; null when none is open. */
   private resizeText: ((size: number) => void) | null = null;
+  /** The font of this computer a new text box is written in, as last picked; null for the default font. */
+  private textFont: Font | null = null;
+  /** Sets the font of the text box being typed in; null when none is open. */
+  private refont: ((font: Font | null) => void) | null = null;
+  /** The fonts of this computer read, and the menu of the text box tool that picks one (글꼴). */
+  private readonly fonts: LocalFonts;
+  private readonly fontPicker: FontPicker;
+  /**
+   * Where the typing was in the open note or text box when the font menu, or
+   * Chrome asking whether the viewer may see the fonts, took the focus from
+   * it: the element, and the caret in a text box, given back as the menu closes.
+   */
+  private typing: { at: HTMLElement; caret: Range | null } | null = null;
   /** The width and opacity of each pen tool, as last set. */
   private readonly pens = structuredClone(PENS);
   /** Whether the eraser takes only what it passes over, not whole lines. */
@@ -211,6 +227,19 @@ export class Markup {
       parts.sizes.hidePopover();
       this.onTools();
     });
+    this.fonts = new LocalFonts((name, data) => worker.request('font', this.doc, { name, data }, [data]).catch(() => null));
+    this.fontPicker = new FontPicker(this.fonts, parts.font);
+    this.fontPicker.onPick = (font) => {
+      this.setTextFont(font);
+      this.onTools();
+    };
+    this.fontPicker.onClose = () => this.backToTyping();
+    // so does the font menu, but for its search
+    for (const el of [parts.font.button, parts.font.menu]) {
+      el.addEventListener('mousedown', (event) => {
+        if (event.target !== parts.font.search) event.preventDefault();
+      });
+    }
     // the sliders of the strip and of a pen's card (S8) set the same width and opacity, as do the values beside them
     for (const el of [pens, parts.penPop]) {
       el.addEventListener('input', (event) => {
@@ -413,11 +442,11 @@ export class Markup {
   /** The tools as set now, which 환경 설정 keeps for the next document (S31). */
   get tools(): Tools {
     const pens = Object.fromEntries(Object.entries(this.pens).map(([tool, { width, opacity }]) => [tool, { width, opacity }]));
-    return { colors: { ...this.colors }, shape: this.shape, pens, part: this.part, free: this.free, textSize: this.textSize };
+    return { colors: { ...this.colors }, shape: this.shape, pens, part: this.part, free: this.free, textSize: this.textSize, textFont: this.textFont };
   }
 
   /** Takes the tools kept from before; a value that does not fit the tool stays as it is. */
-  useTools({ colors, shape, pens, part, free, textSize }: Tools): void {
+  useTools({ colors, shape, pens, part, free, textSize, textFont }: Tools): void {
     for (const tool of Object.keys(this.colors) as Tool[]) if (this.colorsOf(tool)[colors[tool]]) this.colors[tool] = colors[tool];
     for (const tool of Object.keys(this.pens) as PenTool[]) {
       const pen = this.pens[tool];
@@ -431,6 +460,8 @@ export class Markup {
     this.setPart(part === true);
     this.setFree(free === true);
     if (this.parts.sizes.querySelector(`[data-size="${textSize}"]`)) this.setTextSize(textSize!);
+    // one this computer has no more goes to the default font when a text box is written in it
+    if (textFont !== undefined) this.setTextFont(textFont);
     this.setTool(this.tool);
     this.showEraser();
   }
@@ -493,6 +524,13 @@ export class Markup {
     for (const item of this.parts.sizes.querySelectorAll<HTMLElement>('[data-size]')) item.setAttribute('aria-checked', String(Number(item.dataset.size) === size));
   }
 
+  /** Takes the font picked for new text boxes, and for the one being typed in. */
+  private setTextFont(font: Font | null): void {
+    this.textFont = font;
+    this.refont?.(font);
+    this.fontPicker.show(font);
+  }
+
   /** Has the bar of the text tool as tall as a line of a new text box at the zoom. */
   private showTextCursor(): void {
     document.body.style.setProperty('--text-cursor', textCursor(this.textSize * LEADING * PX_PER_PT * this.view.zoom));
@@ -517,9 +555,23 @@ export class Markup {
   /** Makes `change` and gives what it did. One the worker refuses leaves the document as it was, and the page is read again to show it so. */
   private async change(change: Change): Promise<Edited | null> {
     const doc = this.doc;
+    // the worker writes a text box in a font of this computer it was given
+    const font = this.fontFor(change);
+    if (font) await this.fonts.load(font.name);
+    if (doc !== this.doc) return null;
     const result = await this.edits.change(change);
     if (!result && doc === this.doc) void this.read(change.page);
+    const notice = result?.notice;
+    if (notice && 'missing' in notice) showToast(`고른 글꼴에 없는 글자 ${notice.missing}자는 다른 글꼴로 그렸습니다`);
+    else if (notice) showToast(`이 컴퓨터에서 ${notice.lost} 글꼴을 쓸 수 없어 기본 글꼴로 바꿨습니다`, { label: '실행 취소', run: () => void this.edits.undo(false) });
     return result;
+  }
+
+  /** The font of this computer the worker writes a text box in for `change`: the one picked, or the text box's own; null for none. */
+  private fontFor(change: Change): Font | null {
+    if (change.op === 'text' || (change.op === 'contents' && change.font !== undefined)) return change.font ?? null;
+    if (change.op !== 'contents' && change.op !== 'color' && change.op !== 'move') return null;
+    return this.annots.get(change.page)?.find((annot) => annot.ref === change.ref)?.font ?? null;
   }
 
   // ---------- what lies on a page ----------
@@ -933,36 +985,49 @@ export class Markup {
     // one without a size of its own shows mupdf's
     const was = annot ? annot.size || TEXT_SIZE : this.textSize;
     let size = was;
+    const wasFont = annot ? (annot.font ?? null) : this.textFont;
+    let font = wasFont;
     const color = annot?.color ?? this.colorOf('text');
     const box = Object.assign(document.createElement('div'), { className: annot ? 'tbox fixed ui' : 'tbox ui', textContent: annot?.contents ?? '' });
     box.contentEditable = 'plaintext-only';
     box.setAttribute('aria-label', '글 상자');
     placeAt(box, [x0, y0], pageSize);
     box.style.fontSize = points(size);
+    box.style.fontFamily = fontFamily(font);
     box.style.color = css(color);
     if (annot) box.style.width = `${((x1 - x0) / pageSize.width) * 100}%`;
     this.view.layer(page, 'boxes').append(box);
-    // the strip shows the size of the box being typed in, and sets it
+    // the strip shows the size and the font of the box being typed in, and sets them
     this.showTextSize(size);
+    this.fontPicker.show(font);
     this.resizeText = (to) => {
       size = to;
       box.style.fontSize = points(size);
     };
+    this.refont = (to) => {
+      font = to;
+      box.style.fontFamily = fontFamily(font);
+    };
+    // the editor shows the text in its font once read
+    if (font) void this.fonts.load(font.name);
     this.edit(box, [], () => {
       this.resizeText = null;
+      this.refont = null;
       this.showTextSize(this.textSize);
+      this.fontPicker.show(this.textFont);
       const contents = box.innerText.replace(/\n$/, '');
       const [l, t, r, b] = this.textRect(page, box);
       if (annot) {
         const resized = size !== was;
+        const refonted = font?.name !== wasFont?.name;
         if (!contents.trim()) void this.change({ op: 'delete', page, ref: annot.ref });
-        // it changes with its text or its size, or grows when the text runs past its bottom; one the worker made taller for mupdf's lines stays
-        else if (contents !== annot.contents || resized || b > annot.rect[3]) {
-          void this.change({ op: 'contents', page, ref: annot.ref, contents, rect: [x0, y0, x1, b + ROOM], size: resized ? size : undefined });
+        // it changes with its text, its size or its font, or grows when the text runs past its bottom; one the worker made taller for mupdf's lines stays
+        else if (contents !== annot.contents || resized || refonted || b > annot.rect[3]) {
+          void this.change({ op: 'contents', page, ref: annot.ref, contents, rect: [x0, y0, x1, b + ROOM], size: resized ? size : undefined, font: refonted ? font : undefined });
         }
       } else if (contents.trim()) {
         // a little wider than the browser's text, as mupdf's letters may run a little wider
-        void this.change({ op: 'text', page, rect: [l, t, l + (r - l) * 1.06 + ROOM, b + ROOM], color, size, contents });
+        void this.change({ op: 'text', page, rect: [l, t, l + (r - l) * 1.06 + ROOM, b + ROOM], color, size, contents, font: font ?? undefined });
       }
     });
     box.focus();
@@ -992,9 +1057,25 @@ export class Markup {
       for (const other of others) other.remove();
     };
     el.addEventListener('focusout', (event) => {
-      if (!el.contains(event.relatedTarget as Node | null) && this.editor === close) this.closeEditor();
+      if (this.editor !== close) return;
+      // the font menu, or Chrome asking whether the viewer may see the fonts, takes the focus for a while (backToTyping)
+      if (this.parts.font.menu.matches(':popover-open')) this.typing = { at: event.target as HTMLElement, caret: caretIn(event.target as HTMLElement) };
+      else if (!el.contains(event.relatedTarget as Node | null)) this.closeEditor();
     });
+    // typing on after Chrome gave the focus back, it is where it is now
+    for (const type of ['keydown', 'pointerdown']) el.addEventListener(type, () => (this.typing = null));
     this.editor = close;
+  }
+
+  /** As the font menu closes, gives the focus back to the open note or text box where the typing was, unless it went on elsewhere, which closes the box. */
+  private backToTyping(): void {
+    const typing = this.typing;
+    this.typing = null;
+    if (!typing?.at.isConnected || !this.editor) return;
+    const now = document.activeElement;
+    if (now && now !== document.body && now !== typing.at) return this.closeEditor();
+    typing.at.focus();
+    if (typing.caret) getSelection()?.setBaseAndExtent(typing.caret.startContainer, typing.caret.startOffset, typing.caret.endContainer, typing.caret.endOffset);
   }
 
   /** Closes the open note or text box, keeping what it holds. */
@@ -1182,8 +1263,8 @@ export class Markup {
   private key(event: KeyboardEvent): void {
     if (!this.doc) return;
     if (event.key === 'Escape') {
-      // under a sheet the press is the sheet's, which taking it here would keep open
-      if ((!this.editor && !this.picked) || document.querySelector('.sheet[open]')) return;
+      // under a sheet or a menu the press is theirs, which taking it here would keep open
+      if ((!this.editor && !this.picked) || document.querySelector('.sheet[open], :popover-open')) return;
       event.preventDefault(); // so the same press does not also leave the mode (단축키)
       if (this.editor) this.closeEditor();
       else this.unpick();
@@ -1201,6 +1282,12 @@ export class Markup {
       }
     }
   }
+}
+
+/** The caret or the selection in `el`, a text box typed in, to give back; null for none, as in a note's text area, which keeps its own. */
+function caretIn(el: HTMLElement): Range | null {
+  const selection = getSelection();
+  return selection?.rangeCount && el.contains(selection.anchorNode) ? selection.getRangeAt(0).cloneRange() : null;
 }
 
 /** The moves one pointer event stands for: the browser sends one a frame for all the moves in it. */

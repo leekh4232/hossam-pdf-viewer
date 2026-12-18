@@ -35,6 +35,7 @@ const handlers: { [K in CallName]: Handler<K> } = {
   overlay: ({ page }) => engine.overlay(page),
   change: ({ change }) => engine.change(change),
   undo: ({ redo }) => engine.undo(redo),
+  font: ({ name, data }) => engine.useFont(name, data),
   pageRefs: () => engine.pageRefs(),
   list: () => engine.list(),
   save: ({ security, flatten }) => engine.save(security, flatten),

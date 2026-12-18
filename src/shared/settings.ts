@@ -3,6 +3,7 @@
 // never changed has its default. 웹 PDF 자동으로 열기 is no setting here: it is
 // on while the extension may read every site (webAutoOn in source.ts).
 import { read, write } from './db.ts';
+import type { Font } from './protocol.ts';
 
 /** The markup tools as last set: each tool's swatch, the shape, each pen tool's width and opacity, how the eraser erases, and whether the marker draws freely. */
 export type Tools = {
@@ -13,6 +14,8 @@ export type Tools = {
   free: boolean;
   /** The font size of a new text box, in points; tools kept before 묶음 C have none. */
   textSize?: number;
+  /** The font of this computer a new text box is written in, by name only, null for the default font; tools kept before 묶음 E have none. */
+  textFont?: Font | null;
 };
 
 /** The colors of the mockup, in the order the pen's list starts with (주인 요청 2026-12-18: 검정, 파랑, 빨강, 초록, 노랑); the chips of the 주석 list are all but black. */

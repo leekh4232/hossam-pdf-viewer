@@ -134,7 +134,14 @@ const edits = new Edits(
     keeper.changed(dirty);
   },
 );
-const markup = new Markup(view, worker, edits, selection, main, { strip, shapes: byId('shape-menu'), sizes: byId('size-menu'), penPop: byId('pen-pop'), widthPop: byId('width-pop') });
+const markup = new Markup(view, worker, edits, selection, main, {
+  strip,
+  shapes: byId('shape-menu'),
+  sizes: byId('size-menu'),
+  penPop: byId('pen-pop'),
+  widthPop: byId('width-pop'),
+  font: { button: byId('font-btn'), label: byId('font-value'), menu: byId('font-menu'), search: byId('font-search'), list: byId('font-list'), faces: byId('font-faces'), note: byId('font-note') },
+});
 const organizer = new Organizer(
   worker,
   edits,

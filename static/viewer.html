@@ -124,6 +124,7 @@
     <span id="texts" hidden>
       <span class="tsep"></span>
       <button type="button" class="ibtn" id="size-btn" aria-haspopup="menu" popovertarget="size-menu" aria-label="글자 크기" title="글자 크기"><span id="size-value"></span><svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg></button>
+      <button type="button" class="ibtn" id="font-btn" aria-haspopup="menu" popovertarget="font-menu" aria-label="글꼴" title="글꼴"><span id="font-value">기본 글꼴</span><svg class="ic sm" aria-hidden="true"><use href="#i-down"/></svg></button>
     </span>
     <span class="grow"></span>
     <button type="button" class="ibtn" id="undo-btn" aria-label="실행 취소" title="실행 취소" disabled><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
@@ -204,6 +205,12 @@
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-shape="Line"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">화살표</span></button>
 </div>
 
+<div class="pop menu" id="font-menu" role="menu" aria-label="글꼴" popover>
+  <label class="inp"><svg class="ic sm" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="font-search" aria-label="글꼴 찾기" placeholder="글꼴 찾기" autocomplete="off" spellcheck="false"></label>
+  <p id="font-note" hidden></p>
+  <div id="font-list"></div>
+  <div id="font-faces" aria-label="모양" hidden></div>
+</div>
 <div class="pop menu" id="size-menu" role="menu" aria-label="글자 크기" popover>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="8"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">8pt</span></button>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-size="9"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">9pt</span></button>

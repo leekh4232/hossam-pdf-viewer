@@ -36,7 +36,10 @@ async function check(name: string, run: () => Promise<string | void>): Promise<v
   try {
     results.push({ name, status: 'PASS', detail: (await run()) || undefined });
   } catch (error) {
-    const detail = (error instanceof Error ? error.message : String(error)).replace(/\s+/g, ' ').slice(0, 300);
+    const message = error instanceof Error ? error.message : String(error);
+    // the line it stopped at, as a wait's message does not tell which of the same waits it was
+    const line = error instanceof Error ? error.stack?.match(/screens\.ts:(\d+)/)?.[1] : undefined;
+    const detail = `${line ? `${line}행: ` : ''}${message}`.replace(/\s+/g, ' ').slice(0, 300);
     results.push({ name, status: error instanceof Skip ? 'SKIP' : 'FAIL', detail });
   }
 }
@@ -889,6 +892,70 @@ try {
     await box.waitFor({ state: 'detached' });
     await waitForPixels(viewer, BLUE, [72, 695, 300, 730], 30);
     await waitForCount(hits(), 3);
+  });
+
+  await check('글 상자 글꼴', async () => {
+    // Chrome asks once whether the viewer may see the fonts of this computer; here a DevTools command says yes,
+    // for as long as its session lasts: Chrome takes the yes back as the session goes
+    const cdp = await context.newCDPSession(viewer);
+    await cdp.send('Browser.grantPermissions', { origin: `chrome-extension://${id}`, permissions: ['localFonts'] });
+    const menu = viewer.locator('#font-menu');
+    const box = viewer.locator('.tbox');
+    const focused = () => viewer.evaluate(() => document.activeElement?.classList.contains('tbox') ?? false);
+    assert.equal(await text(viewer, '#font-value'), '기본 글꼴');
+    const at = await firstPageAt(viewer);
+    // clear of the text above and of the links below
+    await viewer.mouse.click(...at(300, 730));
+    await box.waitFor();
+    // typing goes on where it was, after a font is searched for and picked
+    await viewer.keyboard.type('XG 자');
+    await viewer.keyboard.press('ArrowLeft');
+    await viewer.click('#font-btn');
+    await menu.waitFor();
+    await viewer.locator('#font-list .r').nth(1).waitFor();
+    assert.ok(await focused(), 'the font button leaves the focus in the text box');
+    await viewer.locator('#font-search').fill('Apple SD');
+    await shot(viewer, 'font-menu');
+    await viewer.locator('#font-list .r', { hasText: 'Apple SD' }).first().click();
+    const bold = viewer.locator('#font-faces [data-font="AppleSDGothicNeo-Bold"]');
+    await bold.click();
+    await menu.waitFor({ state: 'hidden' });
+    assert.match(await text(viewer, '#font-value'), /Apple SD/);
+    assert.match(await box.evaluate((el) => getComputedStyle(el).fontFamily), /hpv-AppleSDGothicNeo-Bold/);
+    assert.ok(await focused(), 'the text box has the focus again');
+    await viewer.keyboard.type('상');
+    assert.equal(await text(viewer, '.tbox'), 'XG 상자');
+    // Escape in the menu empties its search first, as Chrome's search fields do, then closes the menu, not the text box
+    await viewer.click('#font-btn');
+    await menu.waitFor();
+    await viewer.locator('#font-search').click();
+    await viewer.keyboard.press('Escape');
+    assert.equal(await viewer.locator('#font-search').inputValue(), '');
+    await viewer.locator('#font-list [data-font=""]').waitFor();
+    await viewer.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    assert.ok(await focused(), 'the text box has the focus after Escape');
+    await viewer.keyboard.press('Escape');
+    await box.waitFor({ state: 'detached' });
+    await waitForCount(hits(), 4);
+    await waitForPixels(viewer, BLUE, [300, 725, 500, 760], 30);
+    // the text box keeps its font, which its editor shows again
+    await viewer.mouse.click(...at(308, 737));
+    await viewer.mouse.click(...at(308, 737));
+    await box.waitFor();
+    assert.match(await box.evaluate((el) => getComputedStyle(el).fontFamily), /hpv-AppleSDGothicNeo-Bold/);
+    await viewer.keyboard.press('Escape');
+    await box.waitFor({ state: 'detached' });
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('.selbox').waitFor({ state: 'detached' });
+    // back to the default font for the next text boxes, and the box taken back
+    await viewer.click('#font-btn');
+    await viewer.locator('#font-list [data-font=""]').click();
+    await menu.waitFor({ state: 'hidden' });
+    assert.equal(await text(viewer, '#font-value'), '기본 글꼴');
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(hits(), 3);
+    await cdp.detach();
   });
 
   await check('도형', async () => {
