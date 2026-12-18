@@ -210,6 +210,20 @@ export function grained(bytes: Uint8Array): boolean[] {
   }
 }
 
+/** The kinds of the annotations of the first page of `bytes` whose appearance has no resource dictionary. */
+export function withoutResources(bytes: Uint8Array): string[] {
+  const doc = new mupdf.PDFDocument(bytes);
+  try {
+    return doc
+      .loadPage(0)
+      .getAnnotations()
+      .filter((annot) => !annot.getObject().get('AP', 'N').get('Resources').isDictionary())
+      .map((annot) => annot.getType());
+  } finally {
+    doc.destroy();
+  }
+}
+
 /** The booklet's first page with annotations another program made, each a new one of its kind set up by its function. */
 function bookletWith(...annots: [mupdf.PDFAnnotationType, (annot: mupdf.PDFAnnotation) => void][]): Uint8Array<ArrayBuffer> {
   const doc = new mupdf.PDFDocument(bookletPdf(1));

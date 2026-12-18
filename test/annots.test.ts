@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import type { Annot, Change, Color, Point, Rect } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
-import { annotatedPdf, bookletPdf, formPdf, grained, inkedPdf, lockedPdf, pencilPdf, redOverBluePng, squaresPdf } from './fixtures.ts';
+import { annotatedPdf, bookletPdf, formPdf, grained, inkedPdf, lockedPdf, pencilPdf, redOverBluePng, squaresPdf, withoutResources } from './fixtures.ts';
 
 // as the worker does
 engine.useKoreanFont(readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url)));
@@ -379,6 +379,28 @@ test('a drawing of 연필 from an earlier version gets its grain again with ever
     assert.deepEqual(grained(engine.snapshot()), [true], change.op);
   }
   assert.equal(only('Ink').strokes, 2);
+});
+
+// PDFKit (맥 미리보기) draws the colors of an appearance without resources in gray
+test('every annotation the engine draws, new or changed, has resources in its appearance', () => {
+  engine.open(bookletPdf(3));
+  const { rects } = engine.select(0, [72, 146], [72, 146], 'lines');
+  for (const kind of ['Highlight', 'Underline', 'StrikeOut'] as const) engine.change({ op: 'mark', page: 0, kind, rects, color: RED });
+  engine.change({ op: 'note', page: 0, at: [500, 100], color: YELLOW, contents: '메모' });
+  engine.change({ op: 'text', page: 0, rect: [72, 600, 300, 640], color: BLUE, size: 12, contents: 'XG 상자' });
+  for (const kind of ['Square', 'Circle', 'Line'] as const) engine.change({ op: 'shape', page: 0, kind, from: [100, 450], to: [200, 500], color: GREEN });
+  const pen = draw([bent(300)]).ref!;
+  draw([bent(350)], { opacity: 0.4, width: 12 });
+  engine.change({ op: 'image', page: 0, rect: [350, 400, 450, 450], angle: 0, data: redOverBluePng() });
+  assert.deepEqual(withoutResources(engine.save(null, false)), []);
+
+  // mupdf draws a changed one anew
+  engine.change({ op: 'color', page: 0, ref: only('Square').ref, color: RED });
+  engine.change({ op: 'move', page: 0, ref: only('Circle').ref, rect: [100, 520, 200, 570] });
+  engine.change({ op: 'contents', page: 0, ref: only('Text').ref, contents: '다시 쓴 메모' });
+  engine.change({ op: 'width', page: 0, ref: pen, width: 5 });
+  engine.change({ op: 'turn', page: 0, ref: pen, angle: 30 });
+  assert.deepEqual(withoutResources(engine.save(null, false)), []);
 });
 
 test('form fields are listed, filled in Korean, checked, picked and taken back', () => {

@@ -1257,34 +1257,46 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
 /** Dates and draws again an annotation that changed. */
 function redraw(annot: mupdf.PDFAnnotation): void {
   annot.setModificationDate(new Date());
-  annot.update();
-  shade(annot);
+  draw(annot);
 }
 
 /**
- * Gives a drawing of 연필 its grain once mupdf drew it: its lines are stroked
- * with the grain in their color, in place of the color alone. Every change of
- * the drawing has mupdf draw it again, plain, and the grain goes on again, so
- * one saved before 연필 was taken out of the tools keeps its look.
+ * Has mupdf draw `annot`, then gives what it drew a resource dictionary and,
+ * a drawing of 연필, its grain. mupdf leaves the dictionary out of an
+ * appearance that needs no resources, and PDFKit (맥 미리보기, Quick Look)
+ * draws the colors of such an appearance in gray: it takes only the last
+ * number of RG and rg.
  */
-function shade(annot: mupdf.PDFAnnotation): void {
+function draw(annot: mupdf.PDFAnnotation): void {
+  annot.update();
   const obj = annot.getObject();
   try {
     const ap = obj.get('AP', 'N');
-    if (!obj.get(PENCIL).asBoolean() || !ap.isStream()) return;
-    const content = ap.readStream().asString();
-    // mupdf strokes the lines in the color it sets with RG (pdf-appearance.c)
-    const grained = content.replace(/^(\S+ \S+ \S+) RG$/m, '/GrainCS CS $1 /Grain SCN');
-    if (grained === content) return;
-    const pdf = opened();
-    let resources = ap.get('Resources');
-    if (!resources.isDictionary()) resources = ap.put('Resources', pdf.newDictionary());
-    resources.put('ColorSpace', { GrainCS: ['Pattern', 'DeviceRGB'] });
-    resources.put('Pattern', { Grain: grainOf(pdf) });
-    ap.writeStream(grained);
+    if (!ap.isStream()) return;
+    if (!ap.get('Resources').isDictionary()) ap.put('Resources', {});
+    if (obj.get(PENCIL).asBoolean()) shade(ap);
   } finally {
     obj.destroy();
   }
+}
+
+/**
+ * Gives a drawing of 연필 its grain once mupdf drew its appearance `ap`: its
+ * lines are stroked with the grain in their color, in place of the color
+ * alone. Every change of the drawing has mupdf draw it again, plain, and the
+ * grain goes on again, so one saved before 연필 was taken out of the tools
+ * keeps its look.
+ */
+function shade(ap: mupdf.PDFObject): void {
+  const content = ap.readStream().asString();
+  // mupdf strokes the lines in the color it sets with RG (pdf-appearance.c)
+  const grained = content.replace(/^(\S+ \S+ \S+) RG$/m, '/GrainCS CS $1 /Grain SCN');
+  if (grained === content) return;
+  const pdf = opened();
+  const resources = ap.get('Resources');
+  resources.put('ColorSpace', { GrainCS: ['Pattern', 'DeviceRGB'] });
+  resources.put('Pattern', { Grain: grainOf(pdf) });
+  ap.writeStream(grained);
 }
 
 /**
@@ -1328,8 +1340,7 @@ function made(annot: mupdf.PDFAnnotation): number {
     const now = new Date();
     annot.setCreationDate(now);
     annot.setModificationDate(now);
-    annot.update();
-    shade(annot);
+    draw(annot);
     return refOf(annot);
   } finally {
     annot.destroy();
