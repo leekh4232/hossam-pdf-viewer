@@ -2,7 +2,7 @@
 // double click a word and a triple click a line; ⌘C copies it. The pages have
 // no text in the DOM, so every move asks the worker what text lies between
 // the two points, at most one request at a time.
-import type { Point, SelectMode, Selection } from '../shared/protocol.ts';
+import type { Point, Rect, SelectMode, Selection } from '../shared/protocol.ts';
 import type { PageView } from './pages.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -21,12 +21,18 @@ export class TextSelection {
   private askAgain = false;
   /** The layer the selection is drawn in. */
   private marks: HTMLElement | null = null;
+  private rects: Rect[] = [];
   private text = '';
+  private readonly onChange: () => void;
 
-  /** `mayCopy` answers whether the document lets its text be copied, and says why not when it does not. */
-  constructor(view: PageView, worker: PdfWorker, scroller: HTMLElement, mayCopy: () => boolean) {
+  /**
+   * `mayCopy` answers whether the document lets its text be copied, and says
+   * why not when it does not; `onChange` hears of every change of the selection.
+   */
+  constructor(view: PageView, worker: PdfWorker, scroller: HTMLElement, mayCopy: () => boolean, onChange: () => void) {
     this.view = view;
     this.worker = worker;
+    this.onChange = onChange;
     // Mouse events, not pointer events: only mousedown counts the clicks of a double or triple click.
     scroller.addEventListener('mousedown', (event) => this.start(event));
     addEventListener('mousemove', (event) => {
@@ -34,7 +40,11 @@ export class TextSelection {
       this.to = view.pointOn(this.page, event.clientX, event.clientY);
       void this.ask();
     });
-    addEventListener('mouseup', () => (this.dragging = false));
+    addEventListener('mouseup', () => {
+      if (!this.dragging) return;
+      this.dragging = false;
+      onChange();
+    });
     scroller.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') this.clear();
     });
@@ -46,19 +56,26 @@ export class TextSelection {
     });
   }
 
+  /** Where the selected text is, once the mouse is up; null for none. */
+  get current(): { page: number; rects: Rect[] } | null {
+    return this.dragging || !this.rects.length ? null : { page: this.page, rects: this.rects };
+  }
+
   clear(): void {
     this.serial++;
     this.page = -1;
     this.dragging = false;
     this.marks?.replaceChildren();
     this.marks = null;
+    this.rects = [];
     this.text = '';
+    this.onChange();
   }
 
   private start(event: MouseEvent): void {
     if (event.button !== 0) return;
     const target = event.target as Element;
-    if (target.closest('a')) return; // a link is followed, not selected
+    if (target.closest('a, .ui')) return; // a link is followed, and the viewer's own boxes on a page take their clicks
     this.clear();
     const page = this.view.pageOf(target);
     if (page < 0) return;
@@ -94,6 +111,8 @@ export class TextSelection {
     this.marks ??= this.view.layer(this.page, 'sel');
     this.marks.replaceChildren();
     for (const rect of rects) this.view.mark(this.page, 'sel', rect);
+    this.rects = rects;
     this.text = text;
+    this.onChange();
   }
 }

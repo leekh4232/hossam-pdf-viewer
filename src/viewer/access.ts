@@ -3,12 +3,12 @@
 // permissions, and a sheet for the owner password, which lifts them all until
 // the document is closed; the file's own passwords stay as they are. A locked
 // tool only says why (S17).
-import type { Access, Permission } from '../shared/protocol.ts';
+import { allows, type Access, type Permission } from '../shared/protocol.ts';
 import { askPassword, icon, showToast } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 /** What the viewer checks before doing something a maker can deny. */
-type Feature = Exclude<Permission, 'print-hq'>;
+export type Feature = Exclude<Permission, 'print-hq'>;
 
 const NAMES: Record<Permission, string> = {
   annotate: '메모·펜 판서',
@@ -30,13 +30,16 @@ type Parts = { banner: HTMLElement; text: HTMLElement; pop: HTMLElement; list: H
 export class Permissions {
   private readonly worker: PdfWorker;
   private readonly parts: Parts;
+  private readonly onChange: () => void;
   private access = OPEN;
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
 
-  constructor(worker: PdfWorker, parts: Parts) {
+  /** `onChange` hears of every change of what is allowed: another document, or the owner password. */
+  constructor(worker: PdfWorker, parts: Parts, onChange: () => void) {
     this.worker = worker;
     this.parts = parts;
+    this.onChange = onChange;
     parts.unlock.addEventListener('click', () => this.askOwner());
     // the list is made as it opens, from what the document allows then
     parts.pop.addEventListener('beforetoggle', (event) => {
@@ -61,10 +64,8 @@ export class Permissions {
     return false;
   }
 
-  private allows(feature: Feature): boolean {
-    const denied = (p: Permission) => this.access.denied.includes(p);
-    // annotating takes in filling forms; the form bit allows it on its own
-    return feature === 'form' ? !denied('annotate') || !denied('form') : !denied(feature);
+  allows(feature: Feature): boolean {
+    return allows(this.access.denied, feature);
   }
 
   private state(feature: Feature): State {
@@ -82,6 +83,7 @@ export class Permissions {
     banner.hidden = !blocked.length;
     text.textContent = `${blocked.join(', ')}${objectMark(blocked.at(-1) ?? '')} 쓸 수 없습니다. 보기와 찾기는 쓸 수 있습니다.`;
     pop.togglePopover(false);
+    this.onChange();
   }
 
   /** The rows of the permission list, in the mockup's order. */

@@ -39,10 +39,17 @@
 - 필압 없음, 고른 굵기 Ink 주석. 펜·형광펜·서명의 모든 획을 같은 굵기로 그림
 - 획 라이브러리(perfect-freehand 등)는 넣지 않음. 라이브러리는 mupdf.js 하나
 
+### 한글 글꼴
+
+- 주인 결정(2026-12-18): 「무료 한글 글꼴을 넣음」
+- 나눔고딕 Regular 한 벌을 확장에 넣어 mupdf에 넘기고, 저장하는 PDF에는 글꼴을 넣지 않음
+- 까닭과 방식은 「실행 환경」의 「한글 글꼴」, 라이선스는 「라이선스」의 「나눔고딕」
+
 ### 문서 문장 형식
 
 - 이 프로젝트의 분석 기록, 설계 문서, 작업 지침은 개조식(끝에 마침표 없음)
 - README와 앱 소개 웹 페이지의 문장 형식은 쓰기 전에 주인이 정함(아래 「정해지지 않은 것」)
+- README의 글꼴 단락만 개조식(주인 결정 2026-12-18). 8단계에 전체 소개를 쓸 때 다시 정함
 
 ## 더할 기능
 
@@ -114,6 +121,8 @@
 | 실행 취소 | `enableJournal()`, `beginOperation()`·`endOperation()`, `undo()`, `redo()`, `canUndo()` |
 | 저장 | `saveToBuffer(options)`, `hasUnsavedChanges()`, `canBeSavedIncrementally()` |
 
+- `toStructuredText()`는 쪽 본문만 읽고 주석과 양식 칸의 글자는 읽지 않음(소스 `util.c`의 `fz_new_stext_page_from_page`가 `fz_run_page_contents`만 부름, 4단계 단위 시험). 그래서 찾기와 글자 선택은 본문 글자만 다룸. 그리기(`Page.run`)는 주석과 양식 칸까지 그림
+
 ### 화면 쪽에서 직접 만드는 것
 
 - 글자 층: PDF.js처럼 DOM 글자 층을 만들어 주는 부품이 없음. 선택은 `StructuredText`의 좌표 API로 하고, 선택 영역은 캔버스 위 덧그림 층에 그림
@@ -158,6 +167,22 @@
 - 실제로 확장에 넣는 파일: `mupdf-wasm.wasm` 10,416,688바이트, `mupdf.js` 103,250바이트, `mupdf-wasm.js` 28,861바이트(합 약 10.5MB)
 - 패키지 안의 `.br` 파일(wasm 3,613,369바이트)은 웹 서버용이라 확장에는 넣지 않음. 크롬 웹 스토어 zip은 압축되므로 내려받기 크기는 더 작음(추정)
 - 크롬 웹 스토어 패키지 상한은 2GB(「The maximum supported file size for an extension package is 2GB」)라 크기 제한에는 걸리지 않음
+- 한글 글꼴(아래)로 `NanumGothic-Regular.ttf` 2,054,744바이트와 `OFL.txt` 4,534바이트가 더 들어감. 둘을 zip(`-9`)으로 묶으면 693,410바이트
+
+### 한글 글꼴
+
+- mupdf.js 1.28.6 WASM에는 한글 문자표(`UniKS-UTF16-H`, `Adobe-Korea1-UCS2` 등)는 있으나 한글 글꼴은 없음
+- 글꼴이 없으면 한글이 든 글 상자와 양식 칸의 외형을 만들지 못함. mupdf는 「cannot create appearance stream」 경고만 남기고 값은 바꿈(소스 `pdf-appearance.c`)
+- PDF 안에 넣지 않은 Adobe-Korea1 글꼴을 쓰는 문서도 같은 까닭으로 한글을 그리지 못함(소스 `pdf-font.c`의 `pdf_load_substitute_cjk_font`)
+- 넣은 글꼴: 나눔고딕 Regular(`static/fonts/NanumGothic-Regular.ttf`)
+- 넘기는 방법: 워커가 시작할 때 글꼴 파일을 읽어 `installLoadFontFunction`에 넘김. mupdf는 CJK 글꼴이 필요할 때 문자 체계(`"KR"`, `"JP"`, `"SC"`, `"TC"`)로 묻고, 받은 글꼴을 붙잡아 계속 씀(소스 `platform/wasm/lib/mupdf.c`, `font.c`의 `fz_new_cjk_font`)
+- 네 문자 체계 모두에 나눔고딕을 넘김. 한자, CJK 부호(「」 등), 전각 문자는 글의 언어(`/Lang`)가 한국어가 아니거나 없으면 mupdf가 일본어나 중국어 글꼴로 찾고, 이 글자 하나에 글꼴이 없으면 외형 전체를 만들지 못함(소스 `pdf-appearance.c`의 `add_required_fonts`)
+  - 그래서 글꼴을 넣지 않은 일본어·중국어 PDF도 나눔고딕으로 그림. 나눔고딕에 없는 글자는 빠짐(추정)
+- PDF에 쓰는 것: 한글이 든 외형은 이름이 `Batang`인 Adobe-Korea1 글꼴(Type0, `UniKS-UTF16-H`)을 가리키고 글꼴 파일은 넣지 않음(소스 `pdf-font-add.c`의 `pdf_add_cjk_font`). 저장한 파일은 글꼴만큼 커지지 않고, 다른 프로그램은 자기 한글 글꼴로 바꿔 그림(추정)
+- 글자 폭: mupdf는 한글 뒤에 오는 빈칸·숫자·영문·문장 부호도 한글 덩어리에 넣어 한 글자 폭(1em)으로 재고, 그 폭으로 줄을 나눔(소스 `pdf-appearance.c`의 `next_text_walk`, `break_string`)
+  - 위 글꼴 항목에는 글자 너비표(`/W`)가 없어 그릴 때도 이 글자들이 모두 1em임. mupdf는 대신 그리는 한글 글꼴을 늘이지 않고 너비표대로 띄움(소스 `pdf-font.c`)
+  - 그래서 「마사토 3 : 상토 7」의 빈칸·숫자·쌍점 사이가 넓게 벌어짐(4단계 화면 확인 2회째에 찍은 화면). 다른 PDF 프로그램도 같게 그림(추정)
+  - 글 상자 크기는 브라우저가 잰 글 폭으로 정하므로, mupdf가 줄을 더 나누면 아랫줄이 상자 밖으로 잘림(같은 화면). 고칠 방법은 주인 결정 대기
 
 ## 여는 길
 
@@ -229,11 +254,15 @@
 - 형광펜은 `Ink`에 `setOpacity`로 투명도를 줌. 겹침 모드(곱하기)는 외형 스트림을 직접 써야 함(`setAppearance`, 확인 필요)
 - 필압: 쓰지 않음. 획은 고른 굵기 `Ink` 주석으로 저장하고 외형은 `update()`가 만든 것을 씀
 - 우리가 만든 주석은 `getObject()`로 주석 사전을 얻어 자체 키(예: 원본 점 배열)를 `put`으로 넣어 구분함. 다른 프로그램은 모르는 키를 무시함(PDF 규칙, 추정)
+- 새 주석에 mupdf가 넣는 것은 종류별 기본값(사각형, 색, 테두리 굵기, 글 상자 글꼴 `Helv` 12)뿐이고 만든 날과 고친 날은 넣지 않음(소스 `pdf-annot.c`의 `pdf_create_annot`). 그래서 만들 때 `setCreationDate`·`setModificationDate`를 부름
+- 붙임 메모는 `NoZoom` 깃발이 있어 `Rect` 크기와 상관없이 외형 상자 크기(16pt)로 그려짐(소스 `pdf-annot.c`의 `pdf_annot_display_rect`, 4단계 첫 단위 시험). 그래서 `Rect`도 16pt로 만듦
 
 ### 이미 있는 주석 고치기
 
 - 열 때 쪽마다 `getAnnotations()`로 모든 주석을 읽음. 다른 프로그램이 만든 주석도 같은 `PDFAnnotation` 객체로 나옴
 - 종류별로 `hasInkList()`, `hasQuadPoints()`, `hasRect()` 같은 함수로 고칠 수 있는 속성을 가려 편집 손잡이를 보여 줌
+  - 4단계: 글자 위 표시(`hasQuadPoints`)는 옮기지 않고, 붙임 메모(`hasIcon`)는 옮기기만 하고, 그 밖은 네 귀퉁이 손잡이로 크기도 바꿈
+  - 고치는 종류: `Text`, `FreeText`, `Highlight`, `Underline`, `StrikeOut`, `Squiggly`, `Square`, `Circle`, `Line`, `Ink`, `Polygon`, `PolyLine`
 - 이 확장이 모르는 종류(파일 첨부, 소리 등)는 보이기만 하고 고치지 않음
 - `getFlags()`의 `IS_READ_ONLY`, `IS_LOCKED`, `IS_LOCKED_CONTENTS`가 켜진 주석은 고치지 않음
 - 고친 뒤 `update()`를 부르면 원래 프로그램이 만든 외형이 mupdf가 만든 외형으로 바뀜(공식 문서 「Update the appearance stream」)
@@ -241,6 +270,9 @@
 ### 저장 전 변경의 임시 보관
 
 - 실행 취소는 mupdf의 저널(`enableJournal`, `beginOperation(name)`/`endOperation()`, `undo`/`redo`)로 함. `getJournal()`이 단계 이름 목록을 줌
+  - 변경 하나가 단계 하나이고 이름은 「바꾼 종류 쪽 번호」(예: `mark 3`)임. 실행 취소·다시 실행 뒤 그 이름에서 쪽 번호를 읽어 그 쪽만 다시 그림
+  - 저널 동작(소스 `pdf-object.c`): 작업 안에서 연 작업은 바깥 작업 하나로 합쳐짐, 아무것도 바꾸지 않은 작업은 단계를 남기지 않음, 실행 취소 뒤에 새 작업을 하면 다시 실행할 단계가 사라짐, 저널을 켠 문서를 작업 밖에서 고치면 오류(「Can't add a journal fragment absent an operation」)
+  - 저널 위치가 0이면 저장할 변경이 없는 것으로 봄. 저장한 뒤의 기준은 7단계에서 정함
 - 브라우저가 닫혀도 남기려면 일정 간격과 창을 떠날 때 `saveToBuffer("incremental")` 결과를 IndexedDB에 넣음. 다시 열 때 원본 파일 지문이 같으면 「저장하지 않은 변경이 있음」을 알리고 되살림
 - 임시 보관본은 원본과 같은 암호로 암호화된 상태임(`encrypt` 기본값 `keep`). 암호 문자열 자체는 보관하지 않음
 - 저널을 파일에 함께 저장하는 `saveJournal` 계열 API는 이 패키지 형식 선언에 없음
@@ -334,6 +366,16 @@
 - 13조(Remote Network Interaction): 수정한 프로그램을 네트워크로 쓰게 하면 그 사용자에게 소스를 받을 기회를 줘야 함
 - 출처: https://www.gnu.org/licenses/agpl-3.0.txt
 
+### 나눔고딕
+
+- `OFL.txt` 첫머리: 「Copyright (c) 2010, NHN Corporation (http://www.nhncorp.com), with Reserved Font Name Nanum, Naver Nanum, NanumGothic, Naver NanumGothic, NanumMyeongjo, Naver NanumMyeongjo, NanumBrush, Naver NanumBrush, NanumPen, Naver NanumPen.」 「This Font Software is licensed under the SIL Open Font License, Version 1.1.」
+- 조건 1: 「Neither the Font Software nor any of its individual components, in Original or Modified Versions, may be sold by itself.」
+- 조건 2: 「Original or Modified Versions of the Font Software may be bundled, redistributed and/or sold with any software, provided that each copy contains the above copyright notice and this license.」
+- 조건 3: 「No Modified Version of the Font Software may use the Reserved Font Name(s) unless explicit written permission is granted by the corresponding Copyright Holder.」
+- 조건 5: 「The requirement for fonts to remain under this license does not apply to any document created using the Font Software.」
+- 확장에는 받은 파일을 고치지 않고 넣었고, `OFL.txt` 전문을 같은 폴더(`static/fonts/`)에 둠
+- 출처: Google Fonts 공식 저장소 `ofl/nanumgothic`. 커밋 주소와 sha256은 README.md
+
 ### 이 프로젝트에 걸리는 사실
 
 - 크롬 웹 스토어나 릴리스로 확장을 나눠 주는 것은 6조의 「convey」에 해당하는 배포 행위임(사실 기술이며 법률 판단 아님)
@@ -375,13 +417,14 @@
 
 #### README·소개 페이지 문장 형식
 
-- 사실: 파일로 남기는 글은 쓰기 전에 문장 형식을 주인에게 확인받음
+- 사실: 파일로 남기는 글은 쓰기 전에 문장 형식을 주인에게 확인받음. 지금 README에는 개조식으로 쓴 글꼴 단락만 있음(위 「문서 문장 형식」)
 - 보기: 개조식, 평서문(~다), 높임말(~합니다)
 
 ### 확인하지 못한 것
 
 - `annotate`·`form` 값을 mupdf가 권한 비트에서 계산하는 방식
 - 직접 그린 Ink 외형이 `update()` 뒤에도 남는지, 다른 PDF 뷰어에서 같은 모양으로 보이는지
+- 한글을 넣은 외형(글꼴 파일 없이 이름만 남긴 `Batang`)을 다른 PDF 프로그램이 어떤 글꼴로 그리는지
 - esbuild 묶음에서 `import.meta.url` 기준 WASM 경로가 유지되는지
 - PDF 자바스크립트 기본 상태
 - 응답 머리글 조건으로 웹 PDF를 뷰어로 돌리는 방법이 실제로 되는지

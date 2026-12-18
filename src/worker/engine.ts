@@ -1,9 +1,31 @@
 // The mupdf side of the viewer: one open document, its page pictures, outline,
-// links, text search and text selection. It knows nothing about worker
-// messages, so Node tests can call it. Places it gives and takes are relative
-// to the top left corner of each page (mupdf's page box may start elsewhere).
+// links, text search, text selection, annotations, form fields and the undo
+// history of changes. It knows nothing about worker messages, so Node tests
+// can call it. Places it gives and takes are relative to the top left corner
+// of each page (mupdf's page box may start elsewhere).
 import * as mupdf from 'mupdf';
-import type { Access, Destination, FindHit, FindOptions, OpenResult, OutlineNode, PageLink, Permission, Point, Rect, SelectMode, Selection } from '../shared/protocol.ts';
+import {
+  allows,
+  type Access,
+  type Annot,
+  type Change,
+  type Color,
+  type Destination,
+  type Edited,
+  type Field,
+  type FindHit,
+  type FindOptions,
+  NOTE_SIZE,
+  type OpenResult,
+  type OutlineNode,
+  type Overlay,
+  type PageLink,
+  type Permission,
+  type Point,
+  type Rect,
+  type SelectMode,
+  type Selection,
+} from '../shared/protocol.ts';
 
 let doc: mupdf.PDFDocument | null = null;
 /**
@@ -21,10 +43,27 @@ let boxes: mupdf.Rect[] = [];
 const texts = new Map<number, mupdf.StructuredText>();
 const KEEP_TEXTS = 4;
 /** Each page's plain text once find has read it, kept while the document is open. */
-let plain: string[] = [];
+let plain: (string | undefined)[] = [];
 /** Characters of the line shown before and after a match in the find results. */
 const BEFORE = 12;
 const AFTER = 40;
+
+/** How mupdf names the scripts it asks a CJK font for. */
+const CJK = new Set(['KR', 'JP', 'SC', 'TC']);
+
+/**
+ * Gives mupdf the Korean font, as mupdf.js carries no CJK font: without one a
+ * text box or a form field holding Hangul gets no new appearance, and a PDF
+ * that leaves its Korean font out of the file shows no Korean. It goes for
+ * every CJK script, since mupdf asks for Japanese or Chinese when Hanja or CJK
+ * punctuation such as 「」 comes without a language, and one letter without a
+ * font fails the whole appearance. The PDF only names the font (Batang for
+ * Korean), so saved files do not grow.
+ */
+export function useKoreanFont(data: ArrayBuffer | Uint8Array): void {
+  const font = new mupdf.Font('NanumGothic', data);
+  mupdf.installLoadFontFunction((_name, script) => (CJK.has(script) ? font : null));
+}
 
 /**
  * Opens a PDF in place of the current one. A locked PDF stays open, waiting
@@ -59,6 +98,9 @@ function unlocked(password: string, level: number): OpenResult {
   opening = password;
   owner = (level & 4) !== 0;
   try {
+    // every change from now on is a step of the undo history; a change made
+    // outside an operation then throws, so each one runs in change()
+    opened().enableJournal();
     boxes = Array.from({ length: opened().countPages() }, (_, i) => withPage(i, (page) => page.getBounds()));
     if (boxes.length) return { ok: true, pages: boxes.map(([x0, y0, x1, y1]) => ({ width: x1 - x0, height: y1 - y0 })), access: access() };
   } catch {
@@ -108,12 +150,13 @@ function opened(): mupdf.PDFDocument {
   return doc;
 }
 
-/** Runs `use` on page `index` and frees the page after. */
-function withPage<T>(index: number, use: (page: mupdf.Page) => T): T {
+/** Runs `use` on page `index` and frees the page, and the annotations read from it, after. */
+function withPage<T>(index: number, use: (page: mupdf.PDFPage) => T): T {
   const page = opened().loadPage(index);
   try {
     return use(page);
   } finally {
+    for (const annot of [...(page._annots ?? []), ...(page._widgets ?? [])]) annot.destroy();
     page.destroy();
   }
 }
@@ -193,6 +236,13 @@ function text(index: number): mupdf.StructuredText {
     texts.delete(old);
   }
   return found;
+}
+
+/** Drops what is kept of the text of page `index`, which a text box or a field may have changed. */
+function forget(index: number): void {
+  texts.get(index)?.destroy();
+  texts.delete(index);
+  plain[index] = undefined;
 }
 
 type Glyph = { c: string; quad: mupdf.Quad };
@@ -279,4 +329,281 @@ function bounds(quads: mupdf.Quad[]): mupdf.Rect {
 function relative(index: number, [x0, y0, x1, y1]: mupdf.Rect): Rect {
   const [ox, oy] = boxes[index];
   return [x0 - ox, y0 - oy, x1 - ox, y1 - oy];
+}
+
+/** A place on page `index` in mupdf's page space. */
+function absolute(index: number, [x, y]: Point): mupdf.Point {
+  const [ox, oy] = boxes[index];
+  return [x + ox, y + oy];
+}
+
+function absoluteRect(index: number, [x0, y0, x1, y1]: Rect): mupdf.Rect {
+  return [...absolute(index, [x0, y0]), ...absolute(index, [x1, y1])];
+}
+
+// ---------- annotations and form fields ----------
+
+/** Annotation kinds the viewer edits; the others, as stamps and attached files, it only shows. */
+const EDITABLE = new Set(['Text', 'FreeText', 'Highlight', 'Underline', 'StrikeOut', 'Squiggly', 'Square', 'Circle', 'Line', 'Ink', 'Polygon', 'PolyLine']);
+const { IS_HIDDEN, IS_NO_VIEW, IS_READ_ONLY, IS_LOCKED, IS_LOCKED_CONTENTS } = mupdf.PDFAnnotation;
+const UNSEEN = IS_HIDDEN | IS_NO_VIEW;
+/** An annotation with one of these flags is not changed (DESIGN 「이미 있는 주석 고치기」). */
+const LOCKED = IS_READ_ONLY | IS_LOCKED | IS_LOCKED_CONTENTS;
+/** Fields the viewer fills in; push buttons and signature fields it leaves alone. */
+const FIELDS: ReadonlySet<string> = new Set<Field['kind']>(['text', 'checkbox', 'radiobutton', 'combobox', 'listbox']);
+const isField = (kind: string): kind is Field['kind'] => FIELDS.has(kind);
+/** Line width of a new shape, in points. */
+const SHAPE_WIDTH = 2;
+
+/** The annotations and fillable form fields of page `index`. */
+export function overlay(index: number): Overlay {
+  return withPage(index, (page) => ({
+    annots: page.getAnnotations().flatMap((annot) => annotOf(index, annot)),
+    fields: page.getWidgets().flatMap((widget) => fieldOf(index, widget)),
+  }));
+}
+
+function annotOf(index: number, annot: mupdf.PDFAnnotation): Annot[] {
+  const kind = annot.getType();
+  // a note's popup is the viewer's own, and links have their layer
+  if (kind === 'Popup' || kind === 'Link' || annot.getFlags() & UNSEEN) return [];
+  const ref = refOf(annot);
+  const rect = relative(index, annot.getBounds());
+  // a text box keeps its color with its font
+  const text = kind === 'FreeText' ? annot.getDefaultAppearance() : null;
+  const onText = annot.hasQuadPoints();
+  return [
+    {
+      ref,
+      kind,
+      rect,
+      areas: onText ? annot.getQuadPoints().map((quad) => relative(index, bounds([quad]))) : [rect],
+      color: rgb(text?.color ?? annot.getColor()),
+      contents: annot.getContents(),
+      size: text?.size ?? 0,
+      modified: annot.getModificationDate().getTime(),
+      // an annotation written straight into the page's list has no number to name it by
+      editable: ref > 0 && editable(annot),
+      drag: onText ? 'none' : annot.hasIcon() ? 'move' : 'stretch',
+    },
+  ];
+}
+
+/** Whether the viewer changes `annot`: a kind it edits that its maker did not lock. */
+function editable(annot: mupdf.PDFAnnotation): boolean {
+  return EDITABLE.has(annot.getType()) && !(annot.getFlags() & LOCKED);
+}
+
+/** The PDF object number of an annotation or a widget; 0 for one written straight into the page's list. */
+function refOf(annot: mupdf.PDFAnnotation): number {
+  const obj = annot.getObject();
+  try {
+    return obj.asIndirect();
+  } finally {
+    obj.destroy(); // a hold of its own on the object, which garbage collection alone lets go of late
+  }
+}
+
+function fieldOf(index: number, widget: mupdf.PDFWidget): Field[] {
+  const kind = widget.getFieldType();
+  const obj = widget.getObject();
+  try {
+    const ref = obj.asIndirect();
+    if (!isField(kind) || !ref || widget.isReadOnly() || widget.getFlags() & UNSEEN) return [];
+    const state = obj.get('AS');
+    return [
+      {
+        ref,
+        kind,
+        rect: relative(index, widget.getBounds()),
+        label: widget.getLabel(),
+        value: widget.getValue(),
+        on: state.isName() && state.asName() !== 'Off',
+        options: widget.isChoice() ? widget.getOptions() : [],
+        multiline: widget.isMultiline(),
+        password: widget.isPassword(),
+        maxLength: kind === 'text' ? widget.getMaxLen() : 0,
+        size: kind === 'text' ? widget.getDefaultAppearance().size : 0,
+      },
+    ];
+  } finally {
+    obj.destroy();
+  }
+}
+
+/** A PDF color as red, green and blue; null for none. */
+function rgb(color: mupdf.AnnotColor): Color | null {
+  if (color.length === 1) return [color[0], color[0], color[0]];
+  if (color.length === 3) return color;
+  if (color.length === 4) {
+    const [c, m, y, k] = color;
+    return [(1 - c) * (1 - k), (1 - m) * (1 - k), (1 - y) * (1 - k)];
+  }
+  return null;
+}
+
+/**
+ * Makes `change` as one step of the undo history. A change the document's
+ * permissions do not allow, or one to an annotation the viewer does not edit,
+ * is refused and leaves the document as it was.
+ */
+export function change(change: Change): Edited {
+  if (!allows(access().denied, change.op === 'field' || change.op === 'toggle' ? 'form' : 'annotate')) throw new Error(`${change.op} is not allowed`);
+  const pdf = opened();
+  // the step is named with its page, which an undo or a redo draws again: "mark 3";
+  // a change that changes nothing leaves no step, and one after an undo drops the steps it undid
+  pdf.beginOperation(`${change.op} ${change.page}`);
+  try {
+    withPage(change.page, (page) => apply(page, change));
+  } catch (error) {
+    pdf.abandonOperation();
+    throw error;
+  }
+  pdf.endOperation();
+  return edited([change.page]);
+}
+
+/** Takes the last change back, or with `redo` makes the last change taken back again. */
+export function undo(redo: boolean): Edited {
+  const pdf = opened();
+  const { position, steps } = pdf.getJournal();
+  const step = steps[redo ? position : position - 1];
+  if (redo) pdf.redo();
+  else pdf.undo();
+  return edited(step ? [Number(step.split(' ')[1])] : []);
+}
+
+function edited(pages: number[]): Edited {
+  pages.forEach(forget);
+  const pdf = opened();
+  return { pages, history: { undo: pdf.canUndo(), redo: pdf.canRedo(), dirty: pdf.getJournal().position > 0 } };
+}
+
+/** Makes one change on `page`. */
+function apply(page: mupdf.PDFPage, change: Change): void {
+  const index = change.page;
+  switch (change.op) {
+    case 'mark': {
+      const annot = page.createAnnotation(change.kind);
+      annot.setColor(change.color);
+      annot.setQuadPoints(change.rects.map((rect) => quad(absoluteRect(index, rect))));
+      return made(annot);
+    }
+    case 'note': {
+      const [x, y] = absolute(index, change.at);
+      const annot = page.createAnnotation('Text');
+      annot.setRect([x, y, x + NOTE_SIZE, y + NOTE_SIZE]);
+      // where other PDF programs open the note
+      annot.setPopup([x + NOTE_SIZE, y, x + NOTE_SIZE + 200, y + 100]);
+      annot.setColor(change.color);
+      annot.setContents(change.contents);
+      return made(annot);
+    }
+    case 'text': {
+      const annot = page.createAnnotation('FreeText');
+      annot.setRect(absoluteRect(index, change.rect));
+      annot.setDefaultAppearance('Helv', change.size, change.color);
+      annot.setContents(change.contents);
+      return made(annot);
+    }
+    case 'shape': {
+      const annot = page.createAnnotation(change.kind);
+      if (change.kind === 'Line') {
+        annot.setLine(absolute(index, change.from), absolute(index, change.to));
+        annot.setLineEndingStyles('None', 'OpenArrow');
+      } else {
+        annot.setRect(absoluteRect(index, around(change.from, change.to)));
+      }
+      annot.setColor(change.color);
+      annot.setBorderWidth(SHAPE_WIDTH);
+      return made(annot);
+    }
+    case 'field':
+    case 'toggle': {
+      const widget = byRef(page.getWidgets(), change.ref);
+      if (widget.isReadOnly()) throw new Error(`field ${change.ref} is read-only`);
+      if (change.op === 'toggle') widget.toggle();
+      else if (widget.isChoice()) widget.setChoiceValue(change.value);
+      else widget.setTextValue(change.value);
+      page.update(); // the other radio buttons of the field turn off
+      return;
+    }
+    case 'move':
+    case 'color':
+    case 'contents':
+    case 'delete': {
+      const annot = byRef(page.getAnnotations(), change.ref);
+      if (!editable(annot)) throw new Error(`annotation ${change.ref} is not edited`);
+      if (change.op === 'delete') {
+        page.deleteAnnotation(annot);
+        annot.destroy(); // the page no longer lists it, so withPage would not let go of it
+        return;
+      }
+      if (change.op === 'move') fit(annot, absoluteRect(index, change.rect));
+      else if (change.op === 'color') recolor(annot, change.color);
+      else {
+        annot.setContents(change.contents);
+        if (change.rect) annot.setRect(absoluteRect(index, change.rect));
+      }
+      annot.setModificationDate(new Date());
+      annot.update();
+    }
+  }
+}
+
+/** Dates and draws a new annotation. mupdf leaves the dates out. */
+function made(annot: mupdf.PDFAnnotation): void {
+  try {
+    const now = new Date();
+    annot.setCreationDate(now);
+    annot.setModificationDate(now);
+    annot.update();
+  } finally {
+    annot.destroy();
+  }
+}
+
+function byRef<T extends mupdf.PDFAnnotation>(annots: T[], ref: number): T {
+  const found = annots.find((annot) => refOf(annot) === ref);
+  if (!found) throw new Error(`no annotation ${ref} on the page`);
+  return found;
+}
+
+/** Moves and stretches an annotation's shape from where it is to `to`. */
+function fit(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect): void {
+  const [a0, b0, a1, b1] = annot.getBounds();
+  const sx = a1 > a0 ? (x1 - x0) / (a1 - a0) : 1;
+  const sy = b1 > b0 ? (y1 - y0) / (b1 - b0) : 1;
+  const map = ([x, y]: mupdf.Point): mupdf.Point => [x0 + (x - a0) * sx, y0 + (y - b0) * sy];
+  if (annot.hasInkList()) {
+    annot.setInkList(annot.getInkList().map((stroke) => stroke.map(map)));
+  } else if (annot.hasLine()) {
+    const [a, b] = annot.getLine();
+    annot.setLine(map(a), map(b));
+  } else if (annot.hasVertices()) {
+    annot.setVertices(annot.getVertices().map(map));
+  } else if (annot.hasRect()) {
+    const [r0, r1, r2, r3] = annot.getRect();
+    annot.setRect([...map([r0, r1]), ...map([r2, r3])]);
+  }
+}
+
+/** A text box's color is the color of its text; the others' is their own. */
+function recolor(annot: mupdf.PDFAnnotation, color: Color): void {
+  if (annot.getType() === 'FreeText') {
+    const { font, size } = annot.getDefaultAppearance();
+    annot.setDefaultAppearance(font, size, color);
+  } else {
+    annot.setColor(color);
+  }
+}
+
+/** The quad of an upright rectangle: upper left, upper right, lower left, lower right. */
+function quad([x0, y0, x1, y1]: mupdf.Rect): mupdf.Quad {
+  return [x0, y0, x1, y0, x0, y1, x1, y1];
+}
+
+/** The rectangle with corners `a` and `b`. */
+function around([ax, ay]: Point, [bx, by]: Point): Rect {
+  return [Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by)];
 }

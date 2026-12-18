@@ -22,6 +22,8 @@ export class Thumbs {
   private readonly drawn = new Set<number>();
   private drawing = false;
   private current = -1;
+  /** How many times each page changed, so a picture asked for before a change is drawn again. */
+  private edits: number[] = [];
 
   constructor(list: HTMLElement, worker: PdfWorker, go: (page: number) => void) {
     this.list = list;
@@ -58,8 +60,18 @@ export class Thumbs {
     this.items = [];
     this.near.clear();
     this.drawn.clear();
+    this.edits = [];
     this.doc = 0;
     this.current = -1;
+  }
+
+  /** Draws pages again after they changed. */
+  refresh(pages: number[]): void {
+    for (const page of pages) {
+      this.edits[page] = (this.edits[page] ?? 0) + 1;
+      this.drawn.delete(page);
+    }
+    this.drawNext();
   }
 
   /** Marks the page being read. */
@@ -96,6 +108,7 @@ export class Thumbs {
     const page = [...this.near].find((i) => !this.drawn.has(i));
     if (page === undefined) return;
     const doc = this.doc;
+    const edits = this.edits[page];
     this.drawing = true;
     this.drawn.add(page);
     this.worker
@@ -106,7 +119,8 @@ export class Thumbs {
           const canvas = document.createElement('canvas');
           drawBitmap(canvas, bitmap);
           this.items[page].firstElementChild!.replaceChildren(canvas);
-          this.drawn.add(page); // again, in case it went away and came back meanwhile
+          // again, in case it went away and came back meanwhile; a page changed meanwhile is drawn once more
+          if (edits === this.edits[page]) this.drawn.add(page);
         },
         () => {}, // a page that cannot be drawn keeps a blank picture
       )

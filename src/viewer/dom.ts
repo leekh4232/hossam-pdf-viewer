@@ -1,7 +1,7 @@
 // Small DOM parts of the viewer: the sheets the mockup uses for prompts and
 // errors (S13, S16, S28), the note at the bottom of the window (S12), icons,
-// page pictures, rows of the recent list (the popup has them too) and a
-// once-per-frame wrapper.
+// page pictures, rows of the recent list (the popup has them too), a
+// once-per-frame wrapper and a test for keys that go into text.
 import { whenLabel, type Recent } from '../shared/recent.ts';
 
 export type SheetAction = {
@@ -164,6 +164,11 @@ export function showToast(text: string, action?: { label: string; run: () => voi
 function hideToast(): void {
   clearTimeout(toastTimer);
   document.getElementById('toast')!.hidden = true;
+}
+
+/** Whether keys pressed on `target` go into text: a form field, a note or a text box. */
+export function isTyping(target: EventTarget | null): boolean {
+  return target instanceof Element && target.matches('input, textarea, select, [contenteditable]');
 }
 
 /** Wraps `run` so that any number of calls within one frame run it once, at the next frame. */

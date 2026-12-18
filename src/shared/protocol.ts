@@ -14,6 +14,11 @@ export type Permission = 'print' | 'print-hq' | 'copy' | 'annotate' | 'form' | '
  */
 export type Access = { encrypted: boolean; owner: boolean; denied: Permission[] };
 
+/** Whether `feature` is left allowed. Annotating takes in filling forms, which the form permission allows on its own. */
+export function allows(denied: readonly Permission[], feature: Permission): boolean {
+  return feature === 'form' ? !denied.includes('annotate') || !denied.includes('form') : !denied.includes(feature);
+}
+
 /** An open document: its pages and what its permissions allow. */
 export type Opened = { ok: true; pages: PageSize[]; access: Access };
 /**
@@ -35,6 +40,83 @@ export type FindHit = { rect: Rect; before: string; match: string; after: string
 export type SelectMode = 'chars' | 'words' | 'lines';
 export type Selection = { rects: Rect[]; text: string };
 
+/** Red, green and blue from 0 to 1, as a PDF keeps colors. */
+export type Color = [r: number, g: number, b: number];
+export type MarkKind = 'Highlight' | 'Underline' | 'StrikeOut';
+/** A rectangle, an ellipse, or a line with an arrow at its end. */
+export type ShapeKind = 'Square' | 'Circle' | 'Line';
+/** Size of a note's icon, in points: mupdf draws it this size, whatever its rectangle. */
+export const NOTE_SIZE = 16;
+
+/** An annotation on a page: a note, a mark on text, a text box, a shape or a drawing. */
+export type Annot = {
+  /** Its PDF object number, which names it in a change. */
+  ref: number;
+  /** Its PDF subtype, as 'Highlight' or 'Text'. */
+  kind: string;
+  rect: Rect;
+  /** Where a click picks it: a box for each marked line of a text mark, else `rect`. */
+  areas: Rect[];
+  color: Color | null;
+  contents: string;
+  /** Font size in points of a text box; 0 for the others. */
+  size: number;
+  /** When it was last changed, in ms since 1970; 0 when the PDF does not say. */
+  modified: number;
+  /** False for kinds the viewer only shows, and for annotations their maker locked. */
+  editable: boolean;
+  /**
+   * What a drag does to it once picked: nothing to a mark on text, which
+   * stays on its text; it moves a note, whose icon keeps its size; it moves
+   * the others, or stretches them by a corner.
+   */
+  drag: 'none' | 'move' | 'stretch';
+};
+
+/** A box of a form field that can be filled in. */
+export type Field = {
+  ref: number;
+  kind: 'text' | 'checkbox' | 'radiobutton' | 'combobox' | 'listbox';
+  rect: Rect;
+  /** What the field says, for screen readers. */
+  label: string;
+  value: string;
+  /** Whether a check box or radio button is on. */
+  on: boolean;
+  options: string[];
+  multiline: boolean;
+  password: boolean;
+  /** Most characters a text field takes; 0 for no limit. */
+  maxLength: number;
+  /** Font size in points; 0 lets the box decide. */
+  size: number;
+};
+
+/** What lies on a page over its content. */
+export type Overlay = { annots: Annot[]; fields: Field[] };
+
+/** One change to the document, which one undo takes back. */
+export type Change =
+  | { op: 'mark'; page: number; kind: MarkKind; rects: Rect[]; color: Color }
+  | { op: 'note'; page: number; at: Point; color: Color; contents: string }
+  | { op: 'text'; page: number; rect: Rect; color: Color; size: number; contents: string }
+  | { op: 'shape'; page: number; kind: ShapeKind; from: Point; to: Point; color: Color }
+  /** Moves or resizes an annotation so that it fills `rect`. */
+  | { op: 'move'; page: number; ref: number; rect: Rect }
+  | { op: 'color'; page: number; ref: number; color: Color }
+  /** New text for a note or a text box; a text box also takes the `rect` the text fits in. */
+  | { op: 'contents'; page: number; ref: number; contents: string; rect?: Rect }
+  | { op: 'delete'; page: number; ref: number }
+  /** A text field's text or a list's choice. */
+  | { op: 'field'; page: number; ref: number; value: string }
+  /** Turns a check box or radio button on or off. */
+  | { op: 'toggle'; page: number; ref: number };
+
+/** Whether there is something to undo or redo, and whether the document differs from the file. */
+export type History = { undo: boolean; redo: boolean; dirty: boolean };
+/** What a change, an undo or a redo did: the pages to draw again, and the history. */
+export type Edited = { pages: number[]; history: History };
+
 /** Every request the worker answers: what it is sent with and what it answers with. */
 export type Calls = {
   open: { args: { data: ArrayBuffer }; result: OpenResult };
@@ -46,6 +128,10 @@ export type Calls = {
   links: { args: { page: number }; result: PageLink[] };
   find: { args: { page: number; needle: string; options: FindOptions }; result: FindHit[] };
   select: { args: { page: number; from: Point; to: Point; mode: SelectMode }; result: Selection };
+  overlay: { args: { page: number }; result: Overlay };
+  /** Refused when the document's permissions do not allow the change. */
+  change: { args: { change: Change }; result: Edited };
+  undo: { args: { redo: boolean }; result: Edited };
 };
 export type CallName = keyof Calls;
 

@@ -10,9 +10,9 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { chromium, type BrowserContext, type Page } from 'playwright-core';
+import { chromium, type BrowserContext, type Locator, type Page } from 'playwright-core';
 import { originPattern, viewerHref } from '../src/shared/source.ts';
-import { bookletPdf, lockedPdf, notPdf } from './fixtures.ts';
+import { bookletPdf, formPdf, lockedPdf, notPdf } from './fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.join(root, 'dist');
@@ -130,6 +130,39 @@ function copied(page: Page): Promise<string> {
     document.dispatchEvent(new ClipboardEvent('copy', { clipboardData: data }));
     return data.getData('text/plain');
   });
+}
+
+type RGB = [r: number, g: number, b: number];
+
+/** Waits until the first page picture has at least `min` pixels near `rgb` within `rect`, in points of the A4 page. */
+function waitForPixels(page: Page, rgb: RGB, rect: [number, number, number, number], min: number): Promise<unknown> {
+  return page.waitForFunction(
+    ({ rgb, rect, min }) => {
+      const canvas = document.querySelector<HTMLCanvasElement>('.page canvas');
+      if (!canvas) return false;
+      const k = canvas.width / 595;
+      const [x0, y0, x1, y1] = rect.map((v) => Math.round(v * k));
+      const data = canvas.getContext('2d')!.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+      let near = 0;
+      for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - rgb[0]) + Math.abs(data[i + 1] - rgb[1]) + Math.abs(data[i + 2] - rgb[2]) < 90) near++;
+      return near >= min;
+    },
+    { rgb, rect, min },
+  );
+}
+
+/** Waits until `locator` finds `n` elements. */
+async function waitForCount(locator: Locator, n: number): Promise<void> {
+  for (let i = 0; i < 100 && (await locator.count()) !== n; i++) await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(await locator.count(), n);
+}
+
+/** Scrolls so that the height `y`, in points, of the first page is at the top of the view. */
+function scrollFirstPageTo(page: Page, y: number): Promise<void> {
+  return page.locator('#main').evaluate((main, y) => {
+    const box = main.querySelector<HTMLElement>('.page')!;
+    main.scrollTop = box.offsetTop + (y * box.offsetWidth) / 595;
+  }, y);
 }
 
 /** Share of dark pixels in the first page picture, to tell a drawn page from a blank one. */
@@ -395,6 +428,141 @@ try {
     assert.equal(await text(viewer, '#doc-name'), 'Urban garden guide.pdf');
   });
 
+  // ---------- notes and marks (S6, S7, S9, S26) ----------
+  const YELLOW: RGB = [255, 214, 10];
+  const BLUE: RGB = [10, 132, 255];
+  const RED: RGB = [255, 107, 107];
+  const hits = () => viewer.locator('.page').first().locator('.layer.annots .hit');
+  const bar = viewer.locator('.layer.boxes .minibar');
+  const markup = viewer.locator('#modes [data-mode=markup]');
+
+  await check('메모·펜 모드', async () => {
+    await markup.click();
+    await viewer.locator('#strip').waitFor();
+    assert.equal(await markup.getAttribute('aria-pressed'), 'true');
+    assert.equal(await viewer.locator('#strip [data-tool=hl]').getAttribute('aria-pressed'), 'true');
+    assert.ok(await viewer.locator('#undo-btn').isDisabled());
+    assert.ok(await viewer.locator('#doc-dirty').isHidden());
+    await shot(viewer, 'markup');
+  });
+
+  await check('강조·밑줄·취소선', async () => {
+    await selectFirstLine(viewer);
+    await bar.waitFor();
+    assert.deepEqual(await bar.locator('button').evaluateAll((buttons) => buttons.map((b) => b.getAttribute('aria-label'))), ['강조', '밑줄', '취소선', '메모 달기', '복사']);
+    await shot(viewer, 'markup-select');
+    await bar.getByRole('button', { name: '강조' }).click();
+    await waitForPixels(viewer, YELLOW, [72, 136, 200, 152], 200);
+    await viewer.locator('#doc-dirty').waitFor();
+    assert.ok(await viewer.locator('#undo-btn').isEnabled());
+    await waitForCount(hits(), 1);
+  });
+
+  await check('붙임 메모', async () => {
+    await viewer.click('#strip [data-tool=note]');
+    const at = await firstPageAt(viewer);
+    await viewer.mouse.click(...at(530, 200));
+    const card = viewer.locator('.note-pop');
+    await card.locator('textarea').waitFor();
+    assert.ok(await card.locator('textarea').evaluate((el) => el === document.activeElement));
+    await viewer.keyboard.type('베란다 햇빛 시간 재 보기');
+    await shot(viewer, 'note-new');
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('.hit.note').waitFor();
+    await viewer.locator('.hit.note').click();
+    await card.waitFor();
+    assert.equal(await card.locator('textarea').inputValue(), '베란다 햇빛 시간 재 보기');
+    assert.match(await text(viewer, '.note-pop b'), /^메모 · 오늘 \d\d:\d\d$/);
+    await shot(viewer, 'note');
+    await viewer.keyboard.press('Escape');
+    await viewer.keyboard.press('Escape');
+    await card.waitFor({ state: 'detached' });
+  });
+
+  await check('글 상자', async () => {
+    await scrollFirstPageTo(viewer, 640);
+    await viewer.click('#strip [data-tool=text]');
+    const at = await firstPageAt(viewer);
+    await viewer.mouse.click(...at(72, 700));
+    const box = viewer.locator('.tbox');
+    await box.waitFor();
+    await viewer.keyboard.type('마사토 3 : 상토 7');
+    await viewer.keyboard.press('Escape');
+    await box.waitFor({ state: 'detached' });
+    await waitForPixels(viewer, BLUE, [72, 695, 300, 730], 30);
+    await waitForCount(hits(), 3);
+  });
+
+  await check('도형', async () => {
+    await viewer.click('#strip [data-tool=shape]');
+    await viewer.locator('#shape-menu').waitFor();
+    await shot(viewer, 'shape-menu');
+    await viewer.click('[data-shape=Circle]');
+    await viewer.locator('#shape-menu').waitFor({ state: 'hidden' });
+    const at = await firstPageAt(viewer);
+    await viewer.mouse.move(...at(330, 700));
+    await viewer.mouse.down();
+    await viewer.mouse.move(...at(450, 750), { steps: 6 });
+    await viewer.mouse.up();
+    await waitForPixels(viewer, BLUE, [328, 698, 452, 752], 50);
+    await waitForCount(hits(), 4);
+    await shot(viewer, 'shapes');
+  });
+
+  await check('주석 고르기와 고치기', async () => {
+    const at = await firstPageAt(viewer);
+    await viewer.mouse.click(...at(390, 725));
+    await viewer.locator('.selbox').waitFor();
+    assert.equal(await text(viewer, '.minibar .what'), '원');
+    await shot(viewer, 'picked');
+    await bar.getByRole('button', { name: '빨강' }).click();
+    await waitForPixels(viewer, RED, [328, 698, 452, 752], 50);
+    await viewer.mouse.move(...at(390, 725));
+    await viewer.mouse.down();
+    await viewer.mouse.move(...at(450, 725), { steps: 5 });
+    await viewer.mouse.up();
+    await waitForPixels(viewer, RED, [452, 698, 512, 752], 50);
+    await viewer.keyboard.press('Delete');
+    await waitForCount(hits(), 3);
+  });
+
+  await check('실행 취소와 다시 실행', async () => {
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(hits(), 4);
+    await viewer.click('#redo-btn');
+    await waitForCount(hits(), 3);
+    // highlight, note, text box, circle, color, move, delete
+    for (let i = 0; i < 7; i++) await viewer.keyboard.press('Control+z');
+    await waitForCount(hits(), 0);
+    await viewer.locator('#doc-dirty').waitFor({ state: 'hidden' });
+    assert.ok(await viewer.locator('#undo-btn').isDisabled());
+    assert.ok(await viewer.locator('#redo-btn').isEnabled());
+    await shot(viewer, 'undone');
+  });
+
+  await check('양식 채우기', async () => {
+    await viewer.goto(viewerUrl);
+    await stubPicker(viewer, '텃밭 분양 신청서.pdf', formPdf());
+    await viewer.click('#open-btn');
+    await waitForCount(viewer.locator('.layer.fields .field'), 6); // the read-only field and the signature are left out
+    const name = viewer.getByRole('textbox', { name: 'Applicant name' });
+    assert.equal(await name.inputValue(), 'Kim');
+    await name.fill('김예시');
+    await viewer.keyboard.press('Tab');
+    await viewer.locator('#doc-dirty').waitFor();
+    await viewer.keyboard.type('010-0000-0000');
+    await viewer.getByRole('combobox').selectOption('B-12');
+    await viewer.getByRole('checkbox').click();
+    await viewer.getByRole('radio').nth(1).click();
+    await viewer.waitForFunction(() => {
+      const radios = [...document.querySelectorAll('[role=radio]')].map((radio) => radio.getAttribute('aria-checked'));
+      return document.querySelector('[role=checkbox]')?.getAttribute('aria-checked') === 'true' && radios.join() === 'false,true';
+    });
+    assert.equal(await name.inputValue(), '김예시');
+    assert.equal(await viewer.getByRole('textbox', { name: 'phone' }).inputValue(), '010-0000-0000');
+    await shot(viewer, 'form');
+  });
+
   // A booklet with an open password whose maker allows filling forms only (S15).
   const LOCKED = '강의 자료 3주차.pdf';
   const sheetInput = viewer.locator('.sheet input[type=password]');
@@ -436,6 +604,17 @@ try {
     await viewer.locator('#perm-pop').waitFor({ state: 'hidden' });
   });
 
+  await check('잠긴 메모·펜', async () => {
+    assert.equal(await markup.getAttribute('aria-disabled'), 'true');
+    assert.equal(await markup.locator('use').getAttribute('href'), '#i-lock');
+    // Playwright waits for an aria-disabled button to be enabled; a person's press still reaches it
+    await markup.click({ force: true });
+    await viewer.locator('#toast').waitFor();
+    assert.equal(await text(viewer, '#toast span'), '문서를 만든 사람이 메모·펜 판서를 막아 두었습니다.');
+    assert.ok(await viewer.locator('#strip').isHidden());
+    await shot(viewer, 'markup-locked');
+  });
+
   await check('글 복사 막힘', async () => {
     await selectFirstLine(viewer);
     await viewer.locator('.layer.sel > *').first().waitFor();
@@ -458,6 +637,7 @@ try {
     await viewer.locator('.sheet').waitFor({ state: 'detached' });
     await viewer.locator('#banner').waitFor({ state: 'hidden' });
     assert.match(await text(viewer, '#toast span'), /^권한을 풀었습니다/);
+    assert.equal(await markup.getAttribute('aria-disabled'), 'false');
     await shot(viewer, 'unlocked');
     await selectFirstLine(viewer);
     await waitForCopy(viewer, 'A single planter');
@@ -519,7 +699,7 @@ try {
     const mockup = await newPage(context, 'mockup');
     await mockup.setViewportSize({ width: 1120, height: 800 });
     await mockup.goto(pathToFileURL(path.join(root, 'mockup', 'index.html')).href);
-    for (const board of ['S1', 'S2', 'S3', 'S13', 'S14', 'S15', 'S16', 'S17', 'S21', 'S22', 'S27', 'S28', 'S30']) {
+    for (const board of ['S1', 'S2', 'S3', 'S6', 'S7', 'S9', 'S13', 'S14', 'S15', 'S16', 'S17', 'S21', 'S22', 'S26', 'S27', 'S28', 'S30']) {
       await mockup.locator(`#${board}`).screenshot({ path: path.join(out, `mockup-${board}.png`) });
     }
     await mockup.close();

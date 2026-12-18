@@ -2,14 +2,17 @@
 // background, or the tab the popup sent), from ?recent= (a recent document
 // picked in the popup), from the 「파일 열기」 button, a drop or the recent list,
 // asks for its password when it has one, and shows it with the sidebar, find,
-// text selection, the view menu and what its permissions allow.
+// text selection, the view menu, the modes, the undo history of its changes and
+// what its permissions allow.
 import type { Opened } from '../shared/protocol.ts';
 import { recentById, recentList, remember, type Recent } from '../shared/recent.ts';
 import { extensionSettingsUrl, fileNameFromUrl, originPattern, sourceKind } from '../shared/source.ts';
-import { Permissions } from './access.ts';
+import { Permissions, type Feature } from './access.ts';
 import { askPassword, closeSheet, perFrame, recentRow, showSheet } from './dom.ts';
+import { Edits } from './edits.ts';
 import { Find } from './find.ts';
 import { stepZoom } from './geometry.ts';
+import { Markup } from './markup.ts';
 import { Outline } from './outline.ts';
 import { PageView, type Layout } from './pages.ts';
 import { TextSelection } from './select.ts';
@@ -39,24 +42,46 @@ let sideOpen = true;
 let sideBefore = true;
 
 const worker = new PdfWorker();
-const view = new PageView(main, pagesEl, worker, (page, count) => {
-  subEl.textContent = `${page + 1} / ${count}쪽`;
-  thumbs.mark(page);
-  outline.mark(page);
-});
+const view = new PageView(
+  main,
+  pagesEl,
+  worker,
+  (page, count) => {
+    subEl.textContent = `${page + 1} / ${count}쪽`;
+    thumbs.mark(page);
+    outline.mark(page);
+  },
+  (page) => markup.load(page),
+);
 const thumbs = new Thumbs(byId('thumbs'), worker, (page) => view.goTo({ page, y: null }));
 const outline = new Outline(byId('outline-list'), byId('outline-none'), ({ target, uri }) => {
   if (target) view.goTo(target);
   else if (uri) window.open(uri, '_blank', 'noopener,noreferrer');
 });
-const permissions = new Permissions(worker, {
-  banner: byId('banner'),
-  text: byId('banner-text'),
-  pop: byId('perm-pop'),
-  list: byId('perm-list'),
-  unlock: byId('unlock-btn'),
+const permissions = new Permissions(
+  worker,
+  {
+    banner: byId('banner'),
+    text: byId('banner-text'),
+    pop: byId('perm-pop'),
+    list: byId('perm-list'),
+    unlock: byId('unlock-btn'),
+  },
+  () => accessChanged(),
+);
+const selection = new TextSelection(
+  view,
+  worker,
+  main,
+  () => permissions.permit('copy'),
+  () => markup.textChanged(),
+);
+const edits = new Edits(worker, { undo: byId<HTMLButtonElement>('undo-btn'), redo: byId<HTMLButtonElement>('redo-btn'), dirty: byId('doc-dirty') }, (pages) => {
+  view.refresh(pages);
+  thumbs.refresh(pages);
+  markup.reload(pages);
 });
-const selection = new TextSelection(view, worker, main, () => permissions.permit('copy'));
+const markup = new Markup(view, worker, edits, selection, main, { strip: byId('strip'), shapes: byId('shape-menu') });
 const find = new Find(
   view,
   worker,
@@ -91,6 +116,9 @@ function setTitle(name: string, sub: string, locked = false): void {
 function showDocument(doc: number, { pages, access }: Opened): void {
   find.close();
   selection.clear();
+  markup.show(doc); // before the pages, which ask it for their annotations as they are drawn
+  edits.show(doc);
+  setMode('view');
   empty.hidden = true;
   docOpen = true;
   lockEl.toggleAttribute('hidden', !access.encrypted);
@@ -110,6 +138,9 @@ function showDocument(doc: number, { pages, access }: Opened): void {
 function showEmpty(name = 'Hossam PDF Viewer', sub = '열린 문서 없음', locked = false): void {
   find.close();
   selection.clear();
+  markup.clear();
+  edits.clear();
+  setMode('view');
   view.clear();
   thumbs.clear();
   outline.clear();
@@ -149,6 +180,45 @@ byId('side-tabs').addEventListener('click', (event) => {
   tab = button.getAttribute('aria-controls')!;
   layoutSide();
 });
+
+// ---------- modes ----------
+
+type Mode = 'view' | 'markup';
+/** What a mode needs the document to allow. A mode it denies shows a lock, and pressed only says why (S17). */
+const NEEDS: Partial<Record<Mode, Feature>> = { markup: 'annotate' };
+const modes = byId('modes');
+/** Each mode button with its own title and icon, which a lock takes the place of. */
+const modeButtons = [...modes.querySelectorAll<HTMLElement>('[data-mode]')].map((button) => ({
+  button,
+  mode: button.dataset.mode as Mode,
+  title: button.title,
+  icon: button.querySelector('use')!.getAttribute('href')!,
+}));
+
+function setMode(mode: Mode): void {
+  document.body.toggleAttribute('data-markup', mode === 'markup');
+  for (const { button, mode: own } of modeButtons) button.setAttribute('aria-pressed', String(own === mode));
+  markup.setOn(mode === 'markup');
+}
+
+modes.addEventListener('click', (event) => {
+  const mode = (event.target as Element).closest('button')?.dataset.mode as Mode | undefined;
+  if (!mode) return;
+  const needs = NEEDS[mode];
+  if (!needs || permissions.permit(needs)) setMode(mode);
+});
+
+/** What the document allows changed: the modes it denies get a lock, and its form fields show only when it lets them be filled. */
+function accessChanged(): void {
+  for (const { button, mode, title, icon } of modeButtons) {
+    const needs = NEEDS[mode];
+    const locked = needs !== undefined && !permissions.allows(needs);
+    button.setAttribute('aria-disabled', String(locked));
+    button.title = locked ? `${title} (권한 없음)` : title;
+    button.querySelector('use')!.setAttribute('href', locked ? '#i-lock' : icon);
+  }
+  document.body.toggleAttribute('data-no-forms', !permissions.allows('form'));
+}
 
 // ---------- opening ----------
 

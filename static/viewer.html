@@ -30,6 +30,14 @@
   <symbol id="i-pages" viewBox="0 0 24 24"><rect x="3.5" y="6" width="8" height="11" rx="1"/><rect x="12.5" y="6" width="8" height="11" rx="1"/></symbol>
   <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/></symbol>
   <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.6L7 20z"/></symbol>
+  <symbol id="i-hl" viewBox="0 0 24 24"><path d="M14 4l6 6-8 8H6v-6z"/><path d="M4 21h16"/></symbol>
+  <symbol id="i-ul" viewBox="0 0 24 24"><path d="M7 4v6a5 5 0 0 0 10 0V4M5 20h14"/></symbol>
+  <symbol id="i-st" viewBox="0 0 24 24"><path d="M16 7c-1-1.6-2.6-2.3-4.4-2.3-2.4 0-4.1 1.3-4.1 3.2M8 17c1 1.6 2.7 2.4 4.6 2.4 2.5 0 4.2-1.4 4.2-3.4M4 12h16"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M8 9h8M12 9v7"/></symbol>
+  <symbol id="i-shape" viewBox="0 0 24 24"><rect x="3.5" y="9" width="10" height="10" rx="1.5"/><circle cx="15.5" cy="8.5" r="5"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L5 11l4 4"/><path d="M5 11h9a5 5 0 0 1 0 10h-3"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11h-9a5 5 0 0 0 0 10h3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></symbol>
   <!-- the sepia reading theme: white paper becomes #f4ecd8 and black ink #4a3b28, as in the mockup -->
   <filter id="sepia" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".6667 0 0 0 .2902 0 .6941 0 0 .2314 0 0 .6902 0 .1569 0 0 0 1 0"/></filter>
 </svg>
@@ -37,8 +45,13 @@
 <div class="app">
   <header class="tb">
     <button type="button" class="ibtn" id="side-btn" aria-label="사이드바 보기" title="사이드바 보기" aria-pressed="true" hidden><svg class="ic" aria-hidden="true"><use href="#i-side"/></svg></button>
-    <div class="title"><b><span id="doc-name">Hossam PDF Viewer</span><svg class="ic sm" id="doc-lock" aria-label="암호가 걸린 문서" role="img" hidden><use href="#i-lock"/></svg></b><small id="doc-sub">열린 문서 없음</small></div>
+    <div class="title"><b><span id="doc-name">Hossam PDF Viewer</span><span class="dot-dirty" id="doc-dirty" role="img" aria-label="저장하지 않은 변경" title="저장하지 않은 변경" hidden></span><svg class="ic sm" id="doc-lock" aria-label="암호가 걸린 문서" role="img" hidden><use href="#i-lock"/></svg></b><small id="doc-sub">열린 문서 없음</small></div>
     <div class="tools" id="tools" hidden>
+      <div class="seg" id="modes" role="group" aria-label="도구 모음">
+        <button type="button" data-mode="view" aria-pressed="true" title="보기"><svg class="ic sm" aria-hidden="true"><use href="#i-view"/></svg><span class="lbl">보기</span></button>
+        <button type="button" data-mode="markup" aria-pressed="false" title="메모·펜"><svg class="ic sm" aria-hidden="true"><use href="#i-note"/></svg><span class="lbl">메모·펜</span></button>
+      </div>
+      <span class="tsep"></span>
       <button type="button" class="ibtn" id="find-btn" aria-label="찾기" title="찾기"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
       <label class="inp" id="find-box" hidden><svg class="ic sm" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="find-input" aria-label="문서에서 찾기" placeholder="찾기" autocomplete="off" spellcheck="false"></label>
       <button type="button" class="ibtn" id="view-btn" aria-label="보기 설정" title="보기 설정" aria-haspopup="menu" popovertarget="view-menu"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg></button>
@@ -49,6 +62,19 @@
     <p><b>권한이 제한된 문서입니다</b><small id="banner-text"></small></p>
     <button type="button" class="btn plain" popovertarget="perm-pop">권한 보기</button>
     <button type="button" class="btn" id="unlock-btn"><svg class="ic sm" aria-hidden="true"><use href="#i-key"/></svg>소유자 암호로 풀기</button>
+  </div>
+  <div class="strip" id="strip" role="toolbar" aria-label="메모·펜 도구" hidden>
+    <button type="button" class="ibtn" data-tool="hl" aria-label="강조" title="강조"><svg class="ic" aria-hidden="true"><use href="#i-hl"/></svg></button>
+    <button type="button" class="ibtn" data-tool="ul" aria-label="밑줄" title="밑줄"><svg class="ic" aria-hidden="true"><use href="#i-ul"/></svg></button>
+    <button type="button" class="ibtn" data-tool="st" aria-label="취소선" title="취소선"><svg class="ic" aria-hidden="true"><use href="#i-st"/></svg></button>
+    <span class="tsep"></span>
+    <button type="button" class="ibtn" data-tool="note" aria-label="붙임 메모" title="붙임 메모"><svg class="ic" aria-hidden="true"><use href="#i-note"/></svg></button>
+    <button type="button" class="ibtn" data-tool="text" aria-label="글 상자" title="글 상자"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></button>
+    <button type="button" class="ibtn" data-tool="shape" id="shape-btn" aria-label="도형" title="도형" aria-haspopup="menu" popovertarget="shape-menu"><svg class="ic" aria-hidden="true"><use href="#i-shape"/></svg></button>
+    <span class="tsep"></span>
+    <span class="grow"></span>
+    <button type="button" class="ibtn" id="undo-btn" aria-label="실행 취소" title="실행 취소" disabled><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
+    <button type="button" class="ibtn" id="redo-btn" aria-label="다시 실행" title="다시 실행" disabled><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg></button>
   </div>
   <div class="body">
     <aside class="side" id="side" hidden>
@@ -95,6 +121,12 @@
   <div class="perm" id="perm-list"></div>
   <hr>
   <p>문서를 만든 사람이 정한 권한입니다. 소유자 암호를 넣으면 모든 기능을 쓸 수 있습니다.</p>
+</div>
+
+<div class="pop menu" id="shape-menu" role="menu" aria-label="도형" popover>
+  <button type="button" class="r" role="menuitemradio" aria-checked="true" data-shape="Square"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">사각형</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-shape="Circle"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">원</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-shape="Line"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">화살표</span></button>
 </div>
 
 <div class="pop menu" id="view-menu" role="menu" aria-label="보기 설정" popover>

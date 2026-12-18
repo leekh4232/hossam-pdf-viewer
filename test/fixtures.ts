@@ -25,14 +25,18 @@ function makePdf(
       doc.insertPage(-1, doc.addPage([0, 0, page.width, page.height], page.rotate ?? 0, { Font: fonts }, draw(i, page)));
     });
     finish?.(doc);
-    const buffer = doc.saveToBuffer(saveOptions);
-    try {
-      return buffer.asUint8Array().slice();
-    } finally {
-      buffer.destroy();
-    }
+    return saved(doc, saveOptions);
   } finally {
     doc.destroy();
+  }
+}
+
+function saved(doc: mupdf.PDFDocument, options = ''): Uint8Array<ArrayBuffer> {
+  const buffer = doc.saveToBuffer(options);
+  try {
+    return buffer.asUint8Array().slice();
+  } finally {
+    buffer.destroy();
   }
 }
 
@@ -124,6 +128,68 @@ export function bookletPdf(count = 3, saveOptions = ''): Uint8Array<ArrayBuffer>
  */
 export function lockedPdf(method = 'aes-256', user = 'user'): Uint8Array<ArrayBuffer> {
   return bookletPdf(3, `encrypt=${method},${user ? `user-password=${user},` : ''}owner-password=owner,permissions=768`);
+}
+
+/**
+ * The booklet's first page with annotations another program made, in page
+ * space from the top left: a highlight with a comment over the first body
+ * line, a square its maker locked, and a stamp.
+ */
+export function annotatedPdf(): Uint8Array<ArrayBuffer> {
+  const doc = new mupdf.PDFDocument(bookletPdf(1));
+  try {
+    const page = doc.loadPage(0);
+    const add = (kind: mupdf.PDFAnnotationType, edit: (annot: mupdf.PDFAnnotation) => void) => {
+      const annot = page.createAnnotation(kind);
+      edit(annot);
+      annot.update();
+    };
+    add('Highlight', (annot) => {
+      annot.setQuadPoints([[72, 138, 300, 138, 72, 152, 300, 152]]);
+      annot.setContents('Check the light first');
+    });
+    add('Square', (annot) => {
+      annot.setRect([72, 400, 200, 450]);
+      annot.setFlags(mupdf.PDFAnnotation.IS_PRINT | mupdf.PDFAnnotation.IS_LOCKED);
+    });
+    add('Stamp', (annot) => annot.setRect([350, 400, 540, 450]));
+    page.destroy();
+    return saved(doc);
+  } finally {
+    doc.destroy();
+  }
+}
+
+/**
+ * A one-page application form, as in mockup S26: text fields for a name
+ * (filled in) and a phone number of at most 13 characters, a read-only text
+ * field, a list to pick a plot from, a check box, two radio buttons of one
+ * field, and a signature field. Field boxes are in PDF space, from the bottom left.
+ */
+export function formPdf(): Uint8Array<ArrayBuffer> {
+  const { BTN_FIELD_IS_RADIO, BTN_FIELD_IS_NO_TOGGLE_TO_OFF, CH_FIELD_IS_COMBO, FIELD_IS_READ_ONLY } = mupdf.PDFWidget;
+  return makePdf([A4], (_, { height }) => `BT /F2 18 Tf 72 ${height - 72} Td ${pdfString('Garden plot application')} Tj ET`, '', (doc) => {
+    const page = doc.findPage(0);
+    const widget = (rect: number[], entries: Record<string, unknown>) => doc.addObject({ Type: 'Annot', Subtype: 'Widget', F: 4, P: page, Rect: rect, ...entries });
+    const form = (box: string) => doc.addStream(box, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 12, 12] });
+    // each radio button needs a name of its own for its on state
+    const size = doc.addObject({ FT: 'Btn', Ff: BTN_FIELD_IS_RADIO | BTN_FIELD_IS_NO_TOGGLE_TO_OFF, T: '(size)', V: 'Off' });
+    const radios = ['Small', 'Large'].map((on, i) =>
+      widget([72 + i * 60, 560, 84 + i * 60, 572], { Parent: size, AS: 'Off', AP: { N: { [on]: form('0 g 3 3 6 6 re f'), Off: form('') } } }),
+    );
+    size.put('Kids', radios);
+    const fields = [
+      widget([72, 700, 300, 722], { FT: 'Tx', T: '(name)', TU: '(Applicant name)', V: '(Kim)', DA: '(/Helv 12 Tf 0 g)' }),
+      widget([72, 660, 300, 682], { FT: 'Tx', T: '(phone)', MaxLen: 13, DA: '(/Helv 0 Tf 0 g)' }),
+      widget([72, 620, 300, 642], { FT: 'Tx', T: '(office)', Ff: FIELD_IS_READ_ONLY, V: '(Garden office)', DA: '(/Helv 12 Tf 0 g)' }),
+      widget([72, 590, 200, 608], { FT: 'Ch', Ff: CH_FIELD_IS_COMBO, T: '(plot)', Opt: ['(A-1)', '(B-12)', '(C-3)'], V: '(A-1)', DA: '(/Helv 11 Tf 0 g)' }),
+      widget([72, 530, 84, 542], { FT: 'Btn', T: '(agree)', V: 'Off', AS: 'Off' }),
+      widget([72, 470, 300, 510], { FT: 'Sig', T: '(signature)' }),
+    ];
+    page.put('Annots', [...fields, ...radios]);
+    const helv = doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' });
+    doc.getTrailer().get('Root').put('AcroForm', { Fields: [...fields, size], DA: '(/Helv 0 Tf 0 g)', DR: { Font: { Helv: helv } } });
+  });
 }
 
 /** The links bookletPdf puts on its first page. */

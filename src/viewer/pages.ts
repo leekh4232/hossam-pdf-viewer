@@ -1,10 +1,12 @@
 // The page list. Every page gets a box sized from its PDF size and the zoom;
 // only the pages near the viewport get a picture from the worker, and pictures
 // far away are dropped to keep memory down. Pages run one under another, two
-// to a row, or one at a time. Links, find marks and the text selection sit on
-// layers over a page, placed in percent so they follow the zoom by themselves.
+// to a row, or one at a time. Links, find marks, the text selection,
+// annotations and form fields sit on layers over a page, placed in percent so
+// they follow the zoom by themselves; text on them is sized from --k, the CSS
+// pixels of one point at the current zoom.
 import type { PageLink, PageSize, Point, Rect, Target } from '../shared/protocol.ts';
-import { drawBitmap, freeCanvas, perFrame } from './dom.ts';
+import { drawBitmap, freeCanvas, isTyping, perFrame } from './dom.ts';
 import { clampZoom, fitPage, fitWidth, pageAt, PX_PER_PT, renderScale, visibleRange } from './geometry.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -27,12 +29,28 @@ const LEAD = 40;
 /** Wheel events closer together than this belong to one wheel gesture. */
 const GESTURE_MS = 300;
 
-type Slot = { box: HTMLDivElement; canvas: HTMLCanvasElement | null; scale: number; linked: boolean };
+/**
+ * `layered` once the page's layers were asked for, at its first picture;
+ * `edits` counts the changes of the page, so a picture asked for before one
+ * is drawn again.
+ */
+type Slot = { box: HTMLDivElement; canvas: HTMLCanvasElement | null; scale: number; layered: boolean; edits: number };
+
+/** Puts the top left corner of `el` at `point` of a page, in percent of the page. */
+export function placeAt(el: HTMLElement, [x, y]: Point, { width, height }: PageSize): void {
+  el.style.left = `${(x / width) * 100}%`;
+  el.style.top = `${(y / height) * 100}%`;
+}
 
 /** Puts `el` over `rect` of a page, in percent of the page. */
-function place(el: HTMLElement, [x0, y0, x1, y1]: Rect, { width, height }: PageSize): void {
-  el.style.cssText = `left:${(x0 / width) * 100}%;top:${(y0 / height) * 100}%;width:${((x1 - x0) / width) * 100}%;height:${((y1 - y0) / height) * 100}%`;
+export function place(el: HTMLElement, [x0, y0, x1, y1]: Rect, size: PageSize): void {
+  placeAt(el, [x0, y0], size);
+  el.style.width = `${((x1 - x0) / size.width) * 100}%`;
+  el.style.height = `${((y1 - y0) / size.height) * 100}%`;
 }
+
+/** A CSS length of `n` points at the current zoom, as for the size of text on a page. */
+export const points = (n: number) => `calc(var(--k) * ${n}px)`;
 
 export class PageView {
   zoom = 1;
@@ -44,6 +62,7 @@ export class PageView {
   private readonly list: HTMLElement;
   private readonly worker: PdfWorker;
   private readonly onPage: (page: number, count: number) => void;
+  private readonly onDrawn: (page: number) => void;
   private sizes: PageSize[] = [];
   private slots: Slot[] = [];
   private tops: number[] = [];
@@ -56,11 +75,13 @@ export class PageView {
   private lastWheel = -GESTURE_MS;
   private readonly queueUpdate = perFrame(() => this.update());
 
-  constructor(scroller: HTMLElement, list: HTMLElement, worker: PdfWorker, onPage: (page: number, count: number) => void) {
+  /** `onPage` hears of the page being read; `onDrawn` of a page drawn for the first time, which can get its layers then. */
+  constructor(scroller: HTMLElement, list: HTMLElement, worker: PdfWorker, onPage: (page: number, count: number) => void, onDrawn: (page: number) => void) {
     this.scroller = scroller;
     this.list = list;
     this.worker = worker;
     this.onPage = onPage;
+    this.onDrawn = onDrawn;
     scroller.addEventListener('scroll', this.queueUpdate, { passive: true });
     scroller.addEventListener('wheel', (event) => this.wheel(event), { passive: false });
     scroller.addEventListener('keydown', (event) => this.key(event));
@@ -85,7 +106,7 @@ export class PageView {
     this.clear();
     this.doc = doc;
     this.sizes = sizes;
-    this.slots = sizes.map(() => ({ box: Object.assign(document.createElement('div'), { className: 'page' }), canvas: null, scale: 0, linked: false }));
+    this.slots = sizes.map(() => ({ box: Object.assign(document.createElement('div'), { className: 'page' }), canvas: null, scale: 0, layered: false, edits: 0 }));
     this.list.append(...this.slots.map((slot) => slot.box));
     this.list.hidden = false;
     this.single = 0;
@@ -195,6 +216,21 @@ export class PageView {
     return layer;
   }
 
+  sizeOf(i: number): PageSize {
+    return this.sizes[i];
+  }
+
+  /** Draws pages again after they changed; the old pictures stay until the new ones come. */
+  refresh(pages: number[]): void {
+    for (const i of pages) {
+      const slot = this.slots[i];
+      if (!slot) continue;
+      slot.scale = 0;
+      slot.edits++;
+    }
+    this.renderNext();
+  }
+
   /** Puts a mark over `rect` of page `i`, in the page's layer called `name`. */
   mark(i: number, name: string, rect: Rect): HTMLSpanElement {
     const mark = document.createElement('span');
@@ -235,6 +271,7 @@ export class PageView {
     const across = (s.scrollLeft + s.clientWidth / 2) / s.scrollWidth;
     this.zoom = zoom;
     const k = zoom * PX_PER_PT;
+    this.list.style.setProperty('--k', String(k));
     this.slots.forEach(({ box }, i) => {
       box.style.width = `${Math.round(this.sizes[i].width * k)}px`;
       box.style.height = `${Math.round(this.sizes[i].height * k)}px`;
@@ -264,7 +301,8 @@ export class PageView {
 
   /** ←/→ turn the page; PageDown/PageUp scroll and turn it at its end. */
   private key(event: KeyboardEvent): void {
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    // the arrows of a form field or a text box on a page move in its text
+    if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
     const dir = event.key === 'ArrowRight' || event.key === 'PageDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'PageUp' ? -1 : 0;
     if (dir && this.turn(dir, event.key.startsWith('Page'))) event.preventDefault();
   }
@@ -330,13 +368,15 @@ export class PageView {
     const page = order.find((i) => this.slots[i].scale !== this.targetScale(i));
     if (page === undefined) return;
     const doc = this.doc;
+    const { edits } = this.slots[page];
     const scale = this.targetScale(page);
     this.rendering = true;
     this.worker
       .request('render', doc, { page, scale })
       .then(
         (bitmap) => {
-          if (doc === this.doc && PageView.distance(page, this.visible()) <= KEEP) this.draw(page, scale, bitmap);
+          // a picture of the page before a change shows until the next one comes
+          if (doc === this.doc && PageView.distance(page, this.visible()) <= KEEP) this.draw(page, edits === this.slots[page].edits ? scale : 0, bitmap);
           else bitmap.close();
         },
         () => {
@@ -355,7 +395,10 @@ export class PageView {
     slot.canvas ??= slot.box.appendChild(document.createElement('canvas'));
     drawBitmap(slot.canvas, bitmap);
     slot.scale = scale;
-    if (!slot.linked) this.addLinks(i);
+    if (slot.layered) return;
+    slot.layered = true;
+    this.addLinks(i);
+    this.onDrawn(i);
   }
 
   private release(i: number): void {
@@ -369,7 +412,6 @@ export class PageView {
 
   /** Puts the page's links over it when it is first drawn. */
   private addLinks(i: number): void {
-    this.slots[i].linked = true;
     const doc = this.doc;
     this.worker.request('links', doc, { page: i }).then(
       (links) => {

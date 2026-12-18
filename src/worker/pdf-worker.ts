@@ -1,6 +1,7 @@
 // Module worker that runs mupdf off the page thread and answers the requests
-// in shared/protocol.ts. mupdf loads its WASM with a top-level await, so this
-// module starts listening only after that; it then says "ready".
+// in shared/protocol.ts. mupdf loads its WASM with a top-level await and the
+// Korean font is fetched the same way, so this module starts listening only
+// after both; it then says "ready".
 import * as mupdf from 'mupdf';
 import type { CallName, Calls, WorkerReply, WorkerRequest } from '../shared/protocol.ts';
 import * as engine from './engine.ts';
@@ -8,6 +9,10 @@ import * as engine from './engine.ts';
 // mupdf reports a damaged or foreign file on the console as an error, but the
 // viewer already explains it to the user, so it is logged as a warning.
 mupdf.setLog((message) => console.warn(`mupdf: ${message}`));
+
+// the Korean font packed with the extension
+const fontFile = await fetch(new URL('fonts/NanumGothic-Regular.ttf', import.meta.url));
+engine.useKoreanFont(await fontFile.arrayBuffer());
 
 type Handler<K extends CallName> = (args: Calls[K]['args']) => Calls[K]['result'] | Promise<Calls[K]['result']>;
 
@@ -23,6 +28,9 @@ const handlers: { [K in CallName]: Handler<K> } = {
   links: ({ page }) => engine.links(page),
   find: ({ page, needle, options }) => engine.find(page, needle, options),
   select: ({ page, from, to, mode }) => engine.select(page, from, to, mode),
+  overlay: ({ page }) => engine.overlay(page),
+  change: ({ change }) => engine.change(change),
+  undo: ({ redo }) => engine.undo(redo),
 };
 
 /** The document the viewer opened last. */
