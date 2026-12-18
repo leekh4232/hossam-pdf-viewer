@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>개인정보처리방침 · Hossam PDF Viewer</title>
+<meta name="description" content="Hossam PDF Viewer 크롬 확장 프로그램의 개인정보처리방침입니다.">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="./">Hossam PDF Viewer</a>
+    <nav>
+      <a href="./">소개</a>
+      <a href="privacy.html" aria-current="page">개인정보처리방침</a>
+      <a href="https://github.com/leekh4232/hossam-pdf-viewer">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap doc">
+  <h1>개인정보처리방침</h1>
+  <p class="meta">작성일 2026년 12월 18일</p>
+
+  <p>Hossam PDF Viewer(이하 "이 확장 프로그램")는 사용자의 개인정보를 수집하지 않습니다. 이 문서는 이 확장 프로그램이 어떤 정보를 다루고 그 정보가 어디에 머무는지 설명합니다.</p>
+
+  <div class="note">요약: PDF와 메모, 암호는 사용자의 브라우저 안에서만 다룹니다. 개발자나 다른 서버로 보내는 데이터는 없습니다.</div>
+
+  <h2>수집하는 정보</h2>
+  <p>이 확장 프로그램은 이름, 이메일, 방문 기록, 이용 통계 등 어떠한 개인정보도 수집하지 않습니다. 분석 도구나 광고 도구도 쓰지 않습니다.</p>
+
+  <h2>처리하는 파일</h2>
+  <p>사용자가 연 PDF를 읽어 화면에 그리고, 사용자가 넣은 메모와 판서를 그 PDF 안에 저장합니다. 이 처리는 모두 사용자의 컴퓨터에서 이루어지며 파일 내용은 외부로 전송되지 않습니다. 저장한 파일은 사용자가 고른 파일이나 브라우저의 내려받기 폴더에만 쓰입니다. 원래 파일에 쓸 때는 크롬이 먼저 사용자에게 허락을 묻습니다.</p>
+  <p>사용자가 웹 주소의 PDF를 이 확장 프로그램으로 열면, 화면에 보여 주기 위해 그 주소에서 PDF를 한 번 더 받아 옵니다. 로그인해야 받을 수 있는 PDF도 열리도록 그 사이트의 쿠키를 함께 씁니다. 받은 문서는 화면에 보여 주고 사용자가 저장하는 데만 쓰며, 다른 서버로 보내지 않습니다.</p>
+
+  <h2>브라우저에 저장하는 정보</h2>
+  <p>다음 정보를 사용자의 브라우저 저장소(IndexedDB)에 둡니다. 이 정보는 그 브라우저에만 남으며 동기화되거나 전송되지 않습니다.</p>
+  <ul>
+    <li>최근 문서: 문서 이름, 연 시각, 주소 또는 파일을 다시 열기 위한 파일 핸들, 암호가 걸린 문서인지 여부. 최근 20개까지 둡니다.</li>
+    <li>저장한 손글씨 서명</li>
+    <li>저장하지 않은 변경의 임시 보관본: 브라우저가 갑자기 닫혀도 변경을 되살릴 수 있도록 고친 문서의 사본을 둡니다. 원래 파일에 암호가 걸려 있으면 같은 암호로 암호화된 상태로 둡니다. 환경 설정에서 끌 수 있습니다.</li>
+    <li>쪽 북마크</li>
+    <li>환경 설정: 여는 방식, 도구의 색과 굵기, 색 목록, 단축키, 저장 위치 등</li>
+  </ul>
+  <p>문서를 여는 데 쓴 암호는 저장하지 않으며, 문서를 닫으면 메모리에서도 버립니다.</p>
+
+  <h2>권한을 쓰는 목적</h2>
+  <table>
+    <tr><th>권한</th><td>목적</td></tr>
+    <tr><th><code>activeTab</code></th><td>사용자가 툴바의 확장 아이콘을 눌렀을 때 그 탭의 주소를 읽어, 그 탭의 PDF를 이 확장 프로그램의 뷰어로 엽니다.</td></tr>
+    <tr><th><code>webNavigation</code></th><td>사용자가 컴퓨터의 PDF(<code>file://</code> 주소)를 열 때, 그리고 웹 PDF 자동 열기를 켠 경우 주소가 .pdf로 끝나는 웹 문서를 열 때 크롬의 기본 PDF 뷰어 대신 이 뷰어로 넘깁니다. 주소만 보며 페이지 내용은 읽지 않습니다.</td></tr>
+    <tr><th><code>file:///*</code></th><td>사용자가 연 컴퓨터의 PDF 파일을 읽습니다. 크롬의 "파일 URL에 대한 액세스 허용"을 켠 경우에만 동작합니다.</td></tr>
+    <tr><th><code>http://*/*</code> · <code>https://*/*</code> (선택)</th><td>설치할 때는 요청하지 않는 선택 권한입니다. 웹 PDF를 처음 열 때 그 사이트 하나만, 웹 PDF 자동 열기를 켤 때 모든 사이트에 대해 크롬이 허용을 묻습니다. PDF 문서를 받아 오는 데만 씁니다. 웹 PDF 자동 열기를 끄면 모든 사이트 권한을 돌려줍니다.</td></tr>
+  </table>
+
+  <h2>제3자 제공</h2>
+  <p>수집하는 정보가 없으므로 제3자에게 제공하거나 판매하는 정보도 없습니다.</p>
+
+  <h2>정보 삭제</h2>
+  <ul>
+    <li>쪽 북마크와 임시 보관본은 환경 설정의 "북마크와 보관 자료"에서 문서별로 지웁니다.</li>
+    <li>저장한 서명은 서명 만들기 창에서 서명 옆의 ×로 지웁니다.</li>
+    <li>최근 문서는 20개를 넘으면 오래된 것부터 지워집니다.</li>
+    <li>확장 프로그램을 삭제하면 브라우저에 둔 정보도 함께 지워집니다.</li>
+  </ul>
+
+  <h2>방침의 변경</h2>
+  <p>이 방침이 바뀌면 이 페이지에 새 내용과 날짜를 게시합니다. 지난 변경 내역은 <a href="https://github.com/leekh4232/hossam-pdf-viewer/commits/main/docs/privacy.html">GitHub 기록</a>에서 확인하실 수 있습니다.</p>
+
+  <h2>문의</h2>
+  <p>개인정보와 관련한 문의는 <a href="https://github.com/leekh4232/hossam-pdf-viewer/issues">GitHub Issues</a>로 남겨 주시기 바랍니다.</p>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Hossam PDF Viewer</span>
+    <span><a href="./">소개</a> · <a href="https://github.com/leekh4232/hossam-pdf-viewer/issues">문의</a></span>
+  </div>
+</footer>
+</body>
+</html>

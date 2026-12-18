@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hossam PDF Viewer</title>
+<meta name="description" content="크롬에서 PDF를 읽고, 메모하고, 펜으로 판서하는 확장 프로그램입니다. 메모와 판서는 PDF 파일 안에 저장됩니다.">
+<meta property="og:title" content="Hossam PDF Viewer">
+<meta property="og:description" content="크롬에서 PDF를 읽고, 메모하고, 펜으로 판서하는 확장 프로그램입니다.">
+<link rel="stylesheet" href="assets/site.css">
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="./">Hossam PDF Viewer</a>
+    <nav>
+      <a href="./" aria-current="page">소개</a>
+      <a href="privacy.html">개인정보처리방침</a>
+      <a href="https://github.com/leekh4232/hossam-pdf-viewer">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>Hossam PDF Viewer</h1>
+    <p>크롬에서 PDF를 읽고, 메모하고, 펜으로 판서합니다. 메모와 판서는 PDF 파일 안에 저장되어 언제든 다시 열어 고칠 수 있습니다.</p>
+    <div class="actions">
+      <a class="btn primary" href="#install">설치 방법</a>
+      <a class="btn" href="https://github.com/leekh4232/hossam-pdf-viewer">GitHub</a>
+    </div>
+  </section>
+
+  <figure class="shot"><img src="assets/main.jpg" alt="PDF를 연 뷰어 화면. 왼쪽에 작은 쪽 목록, 가운데에 문서, 위에 보기 · 메모·펜 · 쪽 모드 단추가 보입니다" width="1040" height="600"></figure>
+
+  <h2>기능</h2>
+  <div class="grid">
+    <div class="card"><h3>편하게 읽기</h3><p>연속 스크롤, 한 쪽 · 두 쪽 보기와 확대 · 쪽 맞춤을 고릅니다. 목차 · 작은 쪽 · 북마크 · 주석 목록과 문서 안 찾기, 밝게 · 세피아 · 어둡게 읽기 테마가 있습니다.</p></div>
+    <div class="card"><h3>메모</h3><p>붙임 메모, 강조 · 밑줄 · 취소선, 글 상자, 도형을 넣고 양식을 채웁니다. 다른 프로그램이 만든 주석도 옮기고 고칠 수 있습니다.</p></div>
+    <div class="card"><h3>펜 판서</h3><p>펜 · 형광펜 · 지우개로 손글씨를 씁니다. 형광펜은 글자에 맞춰 칠하거나 자유롭게 칠하고, 손글씨 서명도 만들어 넣습니다.</p></div>
+    <div class="card"><h3>파일 안에 저장</h3><p>메모와 판서를 PDF 표준 주석으로 저장해 다른 PDF 프로그램에서도 보입니다. 저장하지 않은 변경은 브라우저에 잠시 보관했다가 되살립니다.</p></div>
+    <div class="card"><h3>쪽 관리</h3><p>빈 쪽을 넣고, 쪽을 지우고 돌리고 끌어서 옮깁니다. 다른 PDF를 원하는 자리에 끼워 넣고, 고른 쪽만 새 PDF로 뽑습니다.</p></div>
+    <div class="card"><h3>암호와 권한</h3><p>암호가 걸린 PDF를 열고, 문서가 허용한 기능만 씁니다. 소유자 암호로 제한을 풀고, AES-256 암호를 새로 걸 수도 있습니다.</p></div>
+    <div class="card"><h3>발표 모드</h3><p><kbd>F</kbd> 키 하나로 화면 전체에 한 쪽씩 띄웁니다. 방향키로 쪽을 넘기고, 발표하면서 바로 판서합니다.</p></div>
+    <div class="card"><h3>단축키</h3><p>펜 <kbd>P</kbd>, 형광펜 <kbd>H</kbd>, 글 상자 <kbd>T</kbd>, 다음 쪽 <kbd>]</kbd> <kbd>↓</kbd> <kbd>→</kbd>, 이전 쪽 <kbd>[</kbd> <kbd>↑</kbd> <kbd>←</kbd>입니다. 모든 키를 환경 설정에서 바꾸고, 기능마다 여러 키를 둘 수 있습니다.</p></div>
+    <div class="card"><h3>인쇄</h3><p>인쇄할 쪽과 메모 · 판서를 함께 인쇄할지 고릅니다. 문서가 인쇄를 막았으면 인쇄하지 않고, 저해상도 인쇄만 허용했으면 낮은 해상도로 인쇄합니다.</p></div>
+  </div>
+
+  <h2>화면</h2>
+  <div class="pair">
+    <figure><img src="assets/marker.jpg" alt="형광펜 도구로 문장 일부를 노랗게 칠한 화면. 도구 줄에 글자 맞춤과 자유 단추가 보입니다" width="1040" height="600" loading="lazy"><figcaption>글자에 맞춰 칠하는 형광펜</figcaption></figure>
+    <figure><img src="assets/notes.jpg" alt="사이드바의 주석 목록에 강조와 메모가 쪽별로 보이고, 문서 위의 메모가 골라진 화면" width="1040" height="600" loading="lazy"><figcaption>붙임 메모와 주석 목록</figcaption></figure>
+    <figure><img src="assets/pages.jpg" alt="쪽 모드에서 열두 쪽이 격자로 보이고 두 쪽이 골라진 화면. 위에 빈 쪽 추가와 PDF 끼워 넣기 단추가 있습니다" width="1040" height="600" loading="lazy"><figcaption>쪽 관리</figcaption></figure>
+    <figure><img src="assets/permissions.jpg" alt="권한이 제한된 문서를 연 화면. 문서 위 띠에 제한 사실이 보이고, 권한 목록에 허용과 막힘이 표시됩니다" width="1040" height="600" loading="lazy"><figcaption>권한이 제한된 문서</figcaption></figure>
+    <figure><img src="assets/present.jpg" alt="검은 바탕에 한 쪽만 띄운 발표 모드 화면. 문장 아래에 빨간 펜 줄이 그어져 있고 왼쪽 아래에 펜과 색 표시가 있습니다" width="1040" height="600" loading="lazy"><figcaption>발표 모드에서 판서하기</figcaption></figure>
+    <figure><img src="assets/dark.jpg" alt="어둡게 읽기 테마로 문서를 연 화면" width="1040" height="600" loading="lazy"><figcaption>어둡게 읽기 테마</figcaption></figure>
+  </div>
+
+  <h2 id="install">설치 방법</h2>
+  <p>아직 크롬 웹 스토어에 올리지 않아 저장소에서 빌드해 설치합니다. Node.js와 크롬 125 이상이 필요합니다.</p>
+  <ol class="steps">
+    <li><a href="https://github.com/leekh4232/hossam-pdf-viewer">GitHub 저장소</a>를 받아 그 폴더에서 <code>npm ci</code>와 <code>npm run build</code>를 실행합니다. <code>dist</code> 폴더가 생깁니다.</li>
+    <li>크롬 주소창에 <code>chrome://extensions</code>를 입력하고 오른쪽 위의 <b>개발자 모드</b>를 켭니다.</li>
+    <li><b>압축해제된 확장 프로그램을 로드합니다</b>를 눌러 <code>dist</code> 폴더를 고릅니다.</li>
+    <li>확장의 <b>세부정보</b>에서 <b>파일 URL에 대한 액세스 허용</b>을 켭니다. 켜야 컴퓨터에 있는 PDF를 열 수 있습니다.</li>
+  </ol>
+
+  <h2>여는 방법</h2>
+  <ul>
+    <li>크롬에서 연 컴퓨터의 PDF(<code>file://</code> 주소)는 이 뷰어로 바로 열립니다.</li>
+    <li>웹의 PDF는 툴바의 확장 아이콘을 눌러 <b>이 탭의 PDF를 뷰어로 열기</b>로 엽니다. 처음 열 때 그 사이트에만 접근 허락을 묻습니다.</li>
+    <li>환경 설정에서 <b>웹 PDF 자동 열기</b>를 켜면 주소가 .pdf로 끝나는 웹 문서도 바로 이 뷰어로 엽니다.</li>
+    <li>빈 뷰어의 파일 열기 단추, 끌어다 놓기, 최근 문서로도 엽니다.</li>
+  </ul>
+
+  <h2>개인정보</h2>
+  <p>문서와 메모, 암호는 모두 브라우저 안에서만 다루며 어떤 데이터도 수집하거나 외부로 보내지 않습니다. 자세한 내용은 <a href="privacy.html">개인정보처리방침</a>에서 확인하실 수 있습니다.</p>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>© 2026 Hossam PDF Viewer</span>
+    <span><a href="privacy.html">개인정보처리방침</a> · <a href="https://github.com/leekh4232/hossam-pdf-viewer/issues">문의</a></span>
+  </div>
+</footer>
+</body>
+</html>
