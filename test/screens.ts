@@ -144,6 +144,20 @@ async function selectFirstLine(page: Page): Promise<void> {
   await page.mouse.up();
 }
 
+/** Drags the mouse from `from` to `to`, places in the window. */
+async function drag(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.mouse.move(...to, { steps: 8 });
+  await page.mouse.up();
+}
+
+/** Drags the mouse across the first page from `from` to `to`, in points. */
+async function dragOnFirstPage(page: Page, from: [number, number], to: [number, number]): Promise<void> {
+  const at = await firstPageAt(page);
+  await drag(page, at(...from), at(...to));
+}
+
 /** What a copy event would put on the clipboard now. */
 function copied(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -155,10 +169,10 @@ function copied(page: Page): Promise<string> {
 
 type RGB = [r: number, g: number, b: number];
 
-/** Waits until the first page picture has at least `min` pixels near `rgb` within `rect`, in points of the A4 page. */
-function waitForPixels(page: Page, rgb: RGB, rect: [number, number, number, number], min: number): Promise<unknown> {
+/** Waits until the first page picture has from `min` to `max` pixels near `rgb` within `rect`, in points of the A4 page. */
+function waitForPixels(page: Page, rgb: RGB, rect: [number, number, number, number], min: number, max = Infinity): Promise<unknown> {
   return page.waitForFunction(
-    ({ rgb, rect, min }) => {
+    ({ rgb, rect, min, max }) => {
       const canvas = document.querySelector<HTMLCanvasElement>('.page canvas');
       if (!canvas) return false;
       const k = canvas.width / 595;
@@ -166,9 +180,9 @@ function waitForPixels(page: Page, rgb: RGB, rect: [number, number, number, numb
       const data = canvas.getContext('2d')!.getImageData(x0, y0, x1 - x0, y1 - y0).data;
       let near = 0;
       for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i] - rgb[0]) + Math.abs(data[i + 1] - rgb[1]) + Math.abs(data[i + 2] - rgb[2]) < 90) near++;
-      return near >= min;
+      return near >= min && near <= max;
     },
-    { rgb, rect, min },
+    { rgb, rect, min, max },
   );
 }
 
@@ -561,6 +575,117 @@ try {
     await shot(viewer, 'undone');
   });
 
+  // ---------- pens and signatures (S8, S9, S25) ----------
+  /** The green marker over white: the green swatch at 35%. */
+  const MARKER: RGB = [184, 235, 197];
+  const tool = (name: string) => viewer.locator(`#strip [data-tool=${name}]`);
+  const penCard = viewer.locator('#pen-pop');
+
+  await check('펜·형광펜·지우개', async () => {
+    // the first press picks the pen, the second opens its card
+    await tool('pen').click();
+    assert.equal(await tool('pen').getAttribute('aria-pressed'), 'true');
+    assert.ok(await penCard.isHidden());
+    await tool('pen').click();
+    await penCard.waitFor();
+    assert.equal(await text(viewer, '#pen-title'), '펜');
+    assert.deepEqual(await penCard.locator('output').allInnerTexts(), ['2.0', '100%']);
+    await penCard.locator('input[name=width]').fill('6');
+    assert.equal(await viewer.locator('#pens input[name=width]').inputValue(), '6');
+    assert.equal(await text(viewer, '#pen-pop output[name=width]'), '6.0');
+    await shot(viewer, 'pen-card');
+    await viewer.keyboard.press('Escape');
+    await penCard.waitFor({ state: 'hidden' });
+    await dragOnFirstPage(viewer, [100, 715], [250, 715]);
+    await dragOnFirstPage(viewer, [100, 735], [250, 735]);
+    await waitForPixels(viewer, RED, [110, 713, 240, 717], 100);
+    await waitForPixels(viewer, RED, [110, 733, 240, 737], 100);
+    await tool('marker').click();
+    await dragOnFirstPage(viewer, [200, 765], [380, 765]);
+    await waitForPixels(viewer, MARKER, [210, 762, 370, 768], 100);
+    await waitForCount(hits(), 2);
+    // the eraser has no color and no opacity
+    await tool('eraser').click();
+    assert.ok(await viewer.locator('#strip .sw').first().isHidden());
+    assert.ok(await viewer.locator('#pens input[name=opacity]').isHidden());
+    await tool('eraser').click();
+    await penCard.waitFor();
+    assert.equal(await text(viewer, '#pen-title'), '지우개');
+    await penCard.getByRole('button', { name: '지나간 부분만' }).click();
+    assert.equal(await penCard.locator('[data-part=true]').getAttribute('aria-pressed'), 'true');
+    await shot(viewer, 'eraser-card');
+    await viewer.keyboard.press('Escape');
+    await penCard.waitFor({ state: 'hidden' });
+    // across both pen lines, taking out only what it passes over
+    await dragOnFirstPage(viewer, [175, 700], [175, 750]);
+    await waitForPixels(viewer, RED, [172, 710, 178, 740], 0, 0);
+    await waitForPixels(viewer, RED, [110, 713, 160, 717], 50);
+    await shot(viewer, 'pens');
+  });
+
+  await check('판서 고르기와 굵기', async () => {
+    // a pen draws over annotations, so another tool picks one; the two pen lines, cut in two, are one drawing
+    await tool('hl').click();
+    await viewer.mouse.click(...(await firstPageAt(viewer))(130, 715));
+    await viewer.locator('.selbox').waitFor();
+    assert.equal(await text(viewer, '.minibar .what'), '획 4개');
+    await bar.getByRole('button', { name: '굵기' }).click();
+    const widthCard = viewer.locator('#width-pop');
+    await widthCard.waitFor();
+    assert.equal(await text(viewer, '#width-pop output'), '6.0');
+    await widthCard.locator('input').fill('12');
+    await waitForPixels(viewer, RED, [110, 709, 160, 711], 50);
+    await shot(viewer, 'ink-width');
+    await viewer.keyboard.press('Escape');
+    await widthCard.waitFor({ state: 'hidden' });
+    // the eraser takes the whole marker line it touches
+    await tool('eraser').click();
+    await tool('eraser').click();
+    await penCard.getByRole('button', { name: '획 전체' }).click();
+    await viewer.keyboard.press('Escape');
+    await dragOnFirstPage(viewer, [290, 755], [290, 775]);
+    await waitForCount(hits(), 1);
+    await waitForPixels(viewer, MARKER, [210, 762, 370, 768], 0, 0);
+  });
+
+  await check('손글씨 서명', async () => {
+    const sheet = viewer.locator('.sheet');
+    const pad = sheet.locator('.pad');
+    await scrollFirstPageTo(viewer, 300);
+    await viewer.click('#sign-btn');
+    await pad.waitFor();
+    assert.equal(await text(viewer, '#sheet-title'), '서명 만들기');
+    assert.equal(await text(viewer, '.sheet .lrow .l'), '저장한 서명 없음');
+    const box = (await pad.boundingBox())!;
+    const strokes: [[number, number], [number, number]][] = [
+      [[0.15, 0.7], [0.45, 0.3]],
+      [[0.4, 0.65], [0.8, 0.5]],
+    ];
+    const at = ([x, y]: [number, number]): [number, number] => [box.x + x * box.width, box.y + y * box.height];
+    for (const [from, to] of strokes) await drag(viewer, at(from), at(to));
+    await waitForCount(pad.locator('path:not(.base)'), 2);
+    await shot(viewer, 'signature');
+    await sheet.getByRole('button', { name: '저장하고 넣기' }).click();
+    await sheet.waitFor({ state: 'detached' });
+    // put in and picked, to be dragged into place
+    await waitForCount(hits(), 2);
+    await viewer.locator('.selbox').waitFor();
+    assert.equal(await text(viewer, '.minibar .what'), '획 2개');
+    await shot(viewer, 'signature-put');
+    // kept for next time, to put in again or delete
+    await viewer.click('#sign-btn');
+    await waitForCount(sheet.locator('.sig'), 1);
+    assert.equal(await text(viewer, '.sheet .lrow .l'), '저장한 서명 1개');
+    await sheet.getByRole('button', { name: '저장한 서명 넣기' }).click();
+    await waitForCount(hits(), 3);
+    await viewer.click('#sign-btn');
+    await sheet.getByRole('button', { name: '이 서명 지우기' }).click();
+    await waitForCount(sheet.locator('.sig'), 0);
+    assert.equal(await text(viewer, '.sheet .lrow .l'), '저장한 서명 없음');
+    await sheet.getByRole('button', { name: '취소' }).click();
+    await sheet.waitFor({ state: 'detached' });
+  });
+
   await check('양식 채우기', async () => {
     await viewer.goto(viewerUrl);
     await stubPicker(viewer, '텃밭 분양 신청서.pdf', formPdf());
@@ -747,6 +872,8 @@ try {
     await markup.click({ force: true });
     await viewer.locator('#toast').waitFor();
     assert.equal(await text(viewer, '#toast span'), '문서를 만든 사람이 메모·펜 판서를 막아 두었습니다.');
+    // on one line (18 px high), not broken in the middle of a word
+    assert.ok((await viewer.locator('#toast span').boundingBox())!.height < 30);
     assert.ok(await viewer.locator('#strip').isHidden());
     await shot(viewer, 'markup-locked');
   });
@@ -845,7 +972,7 @@ try {
     const mockup = await newPage(context, 'mockup');
     await mockup.setViewportSize({ width: 1120, height: 800 });
     await mockup.goto(pathToFileURL(path.join(root, 'mockup', 'index.html')).href);
-    for (const board of ['S1', 'S2', 'S3', 'S6', 'S7', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16', 'S17', 'S21', 'S22', 'S26', 'S27', 'S28', 'S30']) {
+    for (const board of ['S1', 'S2', 'S3', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16', 'S17', 'S21', 'S22', 'S25', 'S26', 'S27', 'S28', 'S30']) {
       await mockup.locator(`#${board}`).screenshot({ path: path.join(out, `mockup-${board}.png`) });
     }
     await mockup.close();

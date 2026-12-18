@@ -42,6 +42,10 @@
   <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 7L5 11l4 4"/><path d="M5 11h9a5 5 0 0 1 0 10h-3"/></symbol>
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="M15 7l4 4-4 4"/><path d="M19 11h-9a5 5 0 0 0 0 10h3"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M15 4l5 5L9 20l-6 1 1-6z"/><path d="M13 6l5 5"/></symbol>
+  <symbol id="i-marker" viewBox="0 0 24 24"><path d="M9 14l7-10 4 3-7 10z"/><path d="M9 14l-1 4 5-1M4 21h7"/></symbol>
+  <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M15 4l6 6-9 9H7l-3-3z"/><path d="M10 9l6 6M12 19h8"/></symbol>
+  <symbol id="i-sign" viewBox="0 0 24 24"><path d="M3 17c3-1 4-8 6-8s-1 9 2 9 3-5 5-5 1 4 5 3"/><path d="M3 21h18"/></symbol>
   <!-- the sepia reading theme: white paper becomes #f4ecd8 and black ink #4a3b28, as in the mockup -->
   <filter id="sepia" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".6667 0 0 0 .2902 0 .6941 0 0 .2314 0 0 .6902 0 .1569 0 0 0 1 0"/></filter>
 </svg>
@@ -82,7 +86,17 @@
     <button type="button" class="ibtn" data-tool="note" aria-label="붙임 메모" title="붙임 메모"><svg class="ic" aria-hidden="true"><use href="#i-note"/></svg></button>
     <button type="button" class="ibtn" data-tool="text" aria-label="글 상자" title="글 상자"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></button>
     <button type="button" class="ibtn" data-tool="shape" id="shape-btn" aria-label="도형" title="도형" aria-haspopup="menu" popovertarget="shape-menu"><svg class="ic" aria-hidden="true"><use href="#i-shape"/></svg></button>
+    <button type="button" class="ibtn" id="sign-btn" aria-label="서명" title="서명" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#i-sign"/></svg></button>
     <span class="tsep"></span>
+    <button type="button" class="ibtn" data-tool="pen" aria-label="펜" title="펜" popovertarget="pen-pop"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg></button>
+    <button type="button" class="ibtn" data-tool="marker" aria-label="형광펜" title="형광펜" popovertarget="pen-pop"><svg class="ic" aria-hidden="true"><use href="#i-marker"/></svg></button>
+    <button type="button" class="ibtn" data-tool="eraser" aria-label="지우개" title="지우개" popovertarget="pen-pop"><svg class="ic" aria-hidden="true"><use href="#i-eraser"/></svg></button>
+    <span class="tsep"></span>
+    <span id="pens" hidden>
+      <span class="tsep"></span>
+      <label class="slider">굵기<input type="range" name="width"></label>
+      <label class="slider hide-n pen-only">투명도<input type="range" name="opacity" min="10" max="100" step="5"></label>
+    </span>
     <span class="grow"></span>
     <button type="button" class="ibtn" id="undo-btn" aria-label="실행 취소" title="실행 취소" disabled><svg class="ic" aria-hidden="true"><use href="#i-undo"/></svg></button>
     <button type="button" class="ibtn" id="redo-btn" aria-label="다시 실행" title="다시 실행" disabled><svg class="ic" aria-hidden="true"><use href="#i-redo"/></svg></button>
@@ -148,6 +162,22 @@
   <button type="button" class="r" role="menuitemradio" aria-checked="true" data-shape="Square"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">사각형</span></button>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-shape="Circle"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">원</span></button>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-shape="Line"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">화살표</span></button>
+</div>
+
+<div class="pop" id="pen-pop" popover aria-labelledby="pen-title">
+  <h4 id="pen-title"></h4>
+  <label class="r"><span class="l">굵기</span><input type="range" name="width"><output name="width"></output></label>
+  <label class="r pen-only"><span class="l">투명도</span><input type="range" name="opacity" min="10" max="100" step="5"><output name="opacity"></output></label>
+  <hr class="pen-only">
+  <h4 id="eraser-title" class="pen-only">지우개</h4>
+  <div class="seg" role="group" aria-labelledby="eraser-title">
+    <button type="button" data-part="false" aria-pressed="true">획 전체</button>
+    <button type="button" data-part="true" aria-pressed="false">지나간 부분만</button>
+  </div>
+</div>
+
+<div class="pop" id="width-pop" popover aria-label="굵기">
+  <label class="r"><span class="l">굵기</span><input type="range" name="width" min="0.5" max="24" step="0.5"><output name="width"></output></label>
 </div>
 
 <div class="pop menu" id="view-menu" role="menu" aria-label="보기 설정" popover>

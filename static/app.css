@@ -46,7 +46,7 @@ html,body{height:100%;margin:0}
 @media (prefers-color-scheme:dark){.seg button:is([aria-selected=true],[aria-pressed=true]){background:#5a5a5f}}
 .seg button[aria-disabled=true]{color:var(--label3)}
 .tsep{width:1px;height:20px;background:var(--sep);flex:none}
-@media (max-width:820px){.tb .seg .lbl{display:none}}
+@media (max-width:820px){.tb .seg .lbl,.strip .hide-n{display:none}}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border:1px solid var(--sep);border-radius:7px;background:var(--bg);white-space:nowrap;flex:none}
 .btn.main{border-color:transparent;background:var(--accent);color:var(--on-accent);font-weight:600}
 .btn.plain{border-color:transparent;background:transparent;color:var(--accent-text)}
@@ -100,6 +100,16 @@ html,body{height:100%;margin:0}
 .sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
 #shape-btn{anchor-name:--shape-btn}
 #shape-menu{position-anchor:--shape-btn;inset:auto;top:anchor(bottom);left:anchor(left);min-width:150px}
+/* the pens (S8): their sliders in the strip and in the card under a pen's button; the width card of a picked line (S9) */
+.slider{display:inline-flex;align-items:center;gap:6px;color:var(--label2);font-size:12px;flex:none}
+input[type=range]{width:72px;height:4px;margin:0;border-radius:2px;appearance:none;background:linear-gradient(90deg,var(--accent) var(--v,40%),var(--fill) var(--v,40%))}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.3),0 1px 3px rgba(0,0,0,.3)}
+.strip [popovertarget=pen-pop][aria-pressed=true]{anchor-name:--pen-btn}
+#pen-pop{position-anchor:--pen-btn;inset:auto;top:anchor(bottom);left:anchor(left);width:250px;margin-top:4px}
+.minibar .width{anchor-name:--width-btn}
+#width-pop{position-anchor:--width-btn;inset:auto;top:anchor(bottom);left:anchor(left);width:230px;margin-top:4px}
+/* the eraser has no color and no opacity */
+[data-markup-tool=eraser] :is(.strip .sw,.pen-only){display:none}
 .layer.links{z-index:1}
 .layer.annots{z-index:2}
 .layer.fields{z-index:3}
@@ -108,9 +118,13 @@ html,body{height:100%;margin:0}
 .page .ui,.layer.annots .hit.note,[data-markup] .layer.annots .hit.edit{pointer-events:auto}
 .layer.annots .hit{cursor:pointer}
 [data-markup] .layer.links a,.selbox.still{pointer-events:none}
-[data-markup]:is([data-markup-tool=note],[data-markup-tool=text],[data-markup-tool=shape]) .page{cursor:crosshair}
+[data-markup]:not([data-markup-tool=hl],[data-markup-tool=ul],[data-markup-tool=st]) .page{cursor:crosshair}
+/* a pen draws over annotations too, and on a touch screen a drag draws instead of scrolling */
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser]) .page{touch-action:none}
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser]) .layer.annots .hit{pointer-events:none}
 .preview{inset:0;width:100%;height:100%;overflow:visible}
 .preview path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.preview .erase{stroke:rgba(120,120,128,.4)}
 /* a bar or card beside what it is for: under it, or over it (.up), from its right edge (.end) */
 .float{margin-top:8px}
 .float.up{margin-top:-8px;translate:0 -100%}
@@ -213,6 +227,10 @@ body:has(#gbar:not([hidden])) .toast{bottom:62px}
 .pop h4{margin:2px 4px 8px;font-size:12px;color:var(--label2)}
 .pop hr{border:0;border-top:1px solid var(--sep);margin:6px 0}
 .pop p{margin:4px;color:var(--label2);font-size:12px}
+.pop .r{display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 4px}
+.pop .r .l{flex:1;min-width:0}
+.pop output{width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.pop .seg{margin:0 4px}
 #view-btn{anchor-name:--view-btn}
 #view-menu{position-anchor:--view-btn;inset:auto;top:anchor(bottom);right:anchor(right)}
 .menu{min-width:210px;margin:4px 0 0;padding:5px}
@@ -221,7 +239,6 @@ body:has(#gbar:not([hidden])) .toast{bottom:62px}
 .menu .r:hover,.menu .r:focus-visible{background:var(--accent);color:var(--on-accent);outline:none}
 .menu .r .ck{width:14px;flex:none}
 .menu .r[aria-checked=false] .ck .ic{visibility:hidden}
-.menu .r .l{flex:1;min-width:0}
 .menu .r .kbd{color:var(--label2)}
 .menu .r:hover .kbd,.menu .r:focus-visible .kbd{color:inherit}
 
@@ -244,6 +261,18 @@ body:has(> .sheet[open]) .empty{visibility:hidden}
 .sheet .appicon{width:48px;height:48px;margin:0 auto 10px;border-radius:12px;display:grid;place-items:center;background:var(--fill2);color:var(--accent-text)}
 .sheet .appicon.warn{color:var(--orange)}
 .sheet .appicon .ic{width:26px;height:26px}
+/* the signature pad (S25), and the signatures saved before */
+.pad{position:relative;border:1px solid var(--sep);border-radius:8px;background:var(--bg2);touch-action:none;cursor:crosshair}
+.pad svg{position:absolute;inset:0;width:100%;height:100%}
+.pad path,.sig path{fill:none;stroke:var(--label);stroke-linecap:round;stroke-linejoin:round}
+.pad .base{stroke:var(--label3);stroke-width:1;stroke-dasharray:4 4}
+.pad+.lrow{margin-top:8px}
+.pad+.lrow .l{color:var(--label2)}
+.sigs{display:flex;flex-wrap:wrap;gap:6px}
+.sigs:empty{display:none}
+.sig{display:inline-flex;align-items:center;border:1px solid var(--sep);border-radius:8px}
+.sig .use{width:96px;height:40px;padding:4px 6px;border:0;background:none}
+.sig .use svg{display:block;width:100%;height:100%}
 
 /* ---------- toolbar popup ---------- */
 .popup{width:340px}
@@ -276,6 +305,6 @@ body:has(> .sheet[open]) .empty{visibility:hidden}
 /* ---------- note at the bottom (S12) ----------
    Centered under the document area (--doc), whether or not the sidebar shows. */
 #main{anchor-name:--doc}
-.toast{position:absolute;z-index:3;position-anchor:--doc;left:anchor(center,50%);bottom:18px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(anchor-size(width,100%) - 32px);padding:8px 10px 8px 14px;border-radius:10px;background:#2c2c2e;color:#fff;box-shadow:var(--shadow)}
+.toast{position:absolute;z-index:3;position-anchor:--doc;left:anchor(center,50%);bottom:18px;transform:translateX(-50%);display:flex;width:max-content;align-items:center;gap:12px;max-width:calc(anchor-size(width,100%) - 32px);padding:8px 10px 8px 14px;border-radius:10px;background:#2c2c2e;color:#fff;box-shadow:var(--shadow)}
 .toast:not(:has(button)){padding-right:14px}
 .toast .btn.plain{color:#6cb4ff}

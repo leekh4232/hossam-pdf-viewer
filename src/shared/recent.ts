@@ -5,38 +5,21 @@
 // marks a document that asks for a password to open; the password itself is
 // never kept.
 
+import { read, write } from './db.ts';
+
 export type Recent = { id: string; name: string; openedAt: number; url?: string; handle?: FileSystemFileHandle; locked?: boolean };
 
 /** Documents kept; older ones are dropped. */
 const KEEP = 20;
 
-let db: Promise<IDBDatabase> | undefined;
-
-function store(mode: IDBTransactionMode): Promise<IDBObjectStore> {
-  db ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('hpv', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('recent', { keyPath: 'id' });
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  return db.then((opened) => opened.transaction('recent', mode).objectStore('recent'));
-}
-
-function result<T>(request: IDBRequest<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
 /** The documents, the one opened last first. */
 export async function recentList(): Promise<Recent[]> {
-  const all: Recent[] = await result((await store('readonly')).getAll());
+  const all: Recent[] = await read('recent', (recent) => recent.getAll());
   return all.sort((a, b) => b.openedAt - a.openedAt);
 }
 
 export async function recentById(id: string): Promise<Recent | undefined> {
-  return result((await store('readonly')).get(id));
+  return read('recent', (recent) => recent.get(id));
 }
 
 /** Puts a document first in the list; the same address or file moves up instead of coming twice. */
@@ -46,12 +29,9 @@ export async function remember(doc: Pick<Recent, 'name' | 'url' | 'handle' | 'lo
   let same: Recent | undefined;
   if (url) same = list.find((old) => old.url === url);
   else if (handle) same = list[(await Promise.all(list.map((old) => old.handle?.isSameEntry(handle).catch(() => false)))).indexOf(true)];
-  const recent = await store('readwrite');
-  recent.put({ ...doc, id: same?.id ?? crypto.randomUUID(), openedAt: Date.now() } satisfies Recent);
-  for (const old of list.filter((r) => r !== same).slice(KEEP - 1)) recent.delete(old.id);
-  await new Promise((resolve, reject) => {
-    recent.transaction.oncomplete = resolve;
-    recent.transaction.onerror = () => reject(recent.transaction.error);
+  await write('recent', (recent) => {
+    recent.put({ ...doc, id: same?.id ?? crypto.randomUUID(), openedAt: Date.now() } satisfies Recent);
+    for (const old of list.filter((r) => r !== same).slice(KEEP - 1)) recent.delete(old.id);
   });
 }
 

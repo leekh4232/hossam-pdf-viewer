@@ -38,13 +38,13 @@ export class Edits {
     this.show(0);
   }
 
-  /** Has the worker make `change`, and says whether it did. One it refuses leaves the document as it was. */
-  async change(change: Change): Promise<boolean> {
+  /** Has the worker make `change`, and gives what it did once `onEdited` heard of it; null for one it refused, which left the document as it was. */
+  async change(change: Change): Promise<Edited | null> {
     const doc = this.doc;
     const result = await this.worker.request('change', doc, { change }).catch(() => null);
-    if (!result || doc !== this.doc) return false;
+    if (!result || doc !== this.doc) return null;
     this.edited(result);
-    return true;
+    return result;
   }
 
   async undo(redo: boolean): Promise<void> {

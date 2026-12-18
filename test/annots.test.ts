@@ -4,9 +4,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
-import type { Annot, Change, Color, Rect } from '../src/shared/protocol.ts';
+import type { Annot, Change, Color, Point, Rect } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
-import { annotatedPdf, bookletPdf, formPdf, lockedPdf } from './fixtures.ts';
+import { annotatedPdf, bookletPdf, formPdf, inkedPdf, lockedPdf } from './fixtures.ts';
 
 // as the worker does
 engine.useKoreanFont(readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url)));
@@ -15,6 +15,7 @@ after(() => engine.close());
 const YELLOW: Color = [1, 0.84, 0.04];
 const BLUE: Color = [0.04, 0.52, 1];
 const RED: Color = [1, 0.42, 0.42];
+const GREEN: Color = [0.2, 0.78, 0.35];
 
 /** How many pixels inside `rect` of a page drawn at one pixel per point pass `test`. */
 function count(rect: Rect, test: (r: number, g: number, b: number) => boolean, page = 0): number {
@@ -32,6 +33,7 @@ function count(rect: Rect, test: (r: number, g: number, b: number) => boolean, p
 const blue = (r: number, g: number, b: number) => b > 150 && b > r + 60;
 const yellow = (r: number, g: number, b: number) => r > 200 && g > 160 && b < 120;
 const ink = (r: number, g: number, b: number) => r + g + b < 600;
+const red = (r: number, g: number, b: number) => r > 200 && g < 150 && b < 150;
 const annots = (page = 0) => engine.overlay(page).annots;
 const only = (kind: string, page = 0): Annot => {
   const found = annots(page).filter((annot) => annot.kind === kind);
@@ -76,6 +78,8 @@ test('a note keeps its Korean text, a text box draws Korean text, and shapes are
   assert.ok(near(text.color!, BLUE, 0.01));
   const drawn = count(box, blue);
   assert.ok(drawn > 30, `blue text pixels ${drawn}`);
+  // the Korean font's own widths close up the digits and spaces, which would end the text past 230 one em apart
+  assert.equal(count([205, 600, 300, 640], blue), 0);
 
   engine.change({ op: 'shape', page: 0, kind: 'Square', from: [300, 500], to: [200, 450], color: BLUE });
   engine.change({ op: 'shape', page: 0, kind: 'Line', from: [100, 700], to: [250, 760], color: RED });
@@ -85,7 +89,20 @@ test('a note keeps its Korean text, a text box draws Korean text, and shapes are
   assert.ok(line.rect[0] <= 100 && line.rect[2] >= 250 && line.rect[1] <= 700 && line.rect[3] >= 760, `line ${line.rect}`);
 });
 
-test('an annotation moves, changes color and text, and goes', () => {
+test('a text box is as wide and as tall as mupdf lays out its Korean text', () => {
+  engine.open(bookletPdf(3));
+  // mupdf lays out each letter, digit and space here one em wide: 144 points at 12
+  engine.change({ op: 'text', page: 0, rect: [72, 650, 172, 666], color: BLUE, size: 12, contents: '마사토 3 : 상토 7' });
+  const box = only('FreeText');
+  assert.ok(near(box.rect, [72, 650, 217, 666]), `new box ${box.rect}`);
+  // an edit keeps the width and grows down to the second line mupdf breaks the text into
+  engine.change({ op: 'contents', page: 0, ref: box.ref, contents: '마사토 3 : 상토 7 마사토 3 : 상토 7', rect: box.rect });
+  assert.ok(near(only('FreeText').rect, [72, 650, 217, 678.8]), `edited box ${only('FreeText').rect}`);
+  const below = count([72, 666, 217, 679], blue);
+  assert.ok(below > 20, `blue pixels of the second line ${below}`);
+});
+
+test('an annotation moves, changes color, line width and text, and goes', () => {
   engine.open(bookletPdf(3));
   engine.change({ op: 'shape', page: 0, kind: 'Square', from: [100, 400], to: [200, 450], color: BLUE });
   const { ref, rect: before } = only('Square');
@@ -95,6 +112,9 @@ test('an annotation moves, changes color and text, and goes', () => {
   assert.ok(near(only('Square').rect, to, 1.5), `${only('Square').rect} vs ${to}`);
   engine.change({ op: 'color', page: 0, ref, color: RED });
   assert.ok(near(only('Square').color!, RED, 0.01));
+  assert.equal(only('Square').width, 2);
+  engine.change({ op: 'width', page: 0, ref, width: 5 });
+  assert.equal(only('Square').width, 5);
 
   engine.change({ op: 'text', page: 0, rect: [72, 600, 200, 620], color: BLUE, size: 12, contents: 'Soil' });
   const box = only('FreeText');
@@ -156,6 +176,86 @@ test("another program's annotations are listed, and the locked one and the stamp
   assert.ok(near(only('Highlight').color!, BLUE, 0.01));
 });
 
+/** Draws pen lines on the first page: red and 3 points wide, unless `more` says otherwise. */
+const draw = (strokes: Point[][], more: Partial<Extract<Change, { op: 'ink' }>> = {}) =>
+  engine.change({ op: 'ink', page: 0, strokes, color: RED, width: 3, opacity: 1, ...more });
+/** A pen line from 100 to 300 points from the left at height `y`, bent 20 points down in the middle. */
+const bent = (y: number): Point[] => [
+  [100, y],
+  [200, y + 20],
+  [300, y],
+];
+
+test('pen lines make a drawing that later lines join, one undo step each, and the marker lets the page through', () => {
+  engine.open(bookletPdf(3));
+  const made = draw([bent(500)]);
+  const drawing = only('Ink');
+  assert.equal(made.ref, drawing.ref);
+  assert.deepEqual([drawing.strokes, drawing.width, drawing.drag], [1, 3, 'stretch']);
+  assert.ok(near(drawing.color!, RED, 0.01));
+  const first = count([100, 490, 300, 530], red);
+  assert.ok(first > 200, `red pixels ${first}`);
+
+  assert.equal(draw([bent(600)], { ref: drawing.ref }).ref, drawing.ref);
+  assert.equal(only('Ink').strokes, 2);
+  assert.ok(count([100, 590, 300, 630], red) > 200);
+  engine.undo(false);
+  assert.equal(only('Ink').strokes, 1);
+  assert.equal(count([100, 590, 300, 630], red), 0);
+
+  // under the text, where the page is white: a see-through green, not the swatch's own
+  draw([bent(720)], { color: GREEN, width: 12, opacity: 0.35 });
+  const light = (r: number, g: number) => g > 220 && r > 150 && r < 215;
+  const marked = count([100, 710, 300, 750], light);
+  assert.ok(marked > 1000, `light green pixels ${marked}`);
+});
+
+test('the eraser takes whole lines or the part it passes over, and a drawing it empties goes', () => {
+  engine.open(bookletPdf(3));
+  draw([
+    [[100, 700], [300, 700]],
+    [[100, 740], [300, 740]],
+  ]);
+  // down through the first line only, taking what it passes over
+  engine.change({ op: 'erase', page: 0, path: [[200, 690], [200, 710]], radius: 6, part: true });
+  assert.equal(only('Ink').strokes, 3);
+  assert.equal(count([196, 695, 204, 705], red), 0);
+  assert.ok(count([100, 695, 180, 705], red) > 100);
+  // a touch anywhere on the second line takes it whole
+  engine.change({ op: 'erase', page: 0, path: [[150, 740]], radius: 2, part: false });
+  assert.equal(only('Ink').strokes, 2);
+  assert.equal(count([100, 735, 300, 745], red), 0);
+  // the rest goes, and the drawing with it
+  engine.change({ op: 'erase', page: 0, path: [[100, 700], [300, 700]], radius: 2, part: false });
+  assert.equal(annots().length, 0);
+  engine.undo(false);
+  assert.equal(only('Ink').strokes, 2);
+});
+
+test('a drawing another program saved is moved, thickened, added to and erased', () => {
+  engine.open(inkedPdf());
+  const drawing = only('Ink');
+  assert.ok(drawing.editable);
+  assert.deepEqual([drawing.strokes, drawing.width], [2, 3]);
+  const { ref, rect } = drawing;
+  // 150 points to the right
+  const to: Rect = [rect[0] + 150, rect[1], rect[2] + 150, rect[3]];
+  engine.change({ op: 'move', page: 0, ref, rect: to });
+  assert.ok(near(only('Ink').rect, to, 1.5), `${only('Ink').rect} vs ${to}`);
+  assert.equal(count([100, 690, 240, 750], red), 0);
+  const thin = count([250, 690, 450, 750], red);
+  assert.ok(thin > 200, `red pixels ${thin}`);
+  engine.change({ op: 'width', page: 0, ref, width: 12 });
+  const thick = count([250, 690, 450, 750], red);
+  assert.ok(thick > thin * 2, `red pixels ${thick}, before ${thin}`);
+  // a line added to it takes its color and width
+  draw([[[250, 760], [450, 760]]], { ref, color: BLUE, width: 1 });
+  assert.deepEqual([only('Ink').strokes, only('Ink').width], [3, 12]);
+  assert.equal(count([250, 750, 450, 770], blue), 0);
+  engine.change({ op: 'erase', page: 0, path: [[350, 690], [350, 770]], radius: 2, part: false });
+  assert.equal(annots().length, 0);
+});
+
 test('form fields are listed, filled in Korean, checked, picked and taken back', () => {
   engine.open(formPdf());
   const fields = () => Object.fromEntries(engine.overlay(0).fields.map((field) => [field.label, field]));
@@ -207,6 +307,11 @@ test('form fields are listed, filled in Korean, checked, picked and taken back',
   assert.ok(!fields().agree.on);
   assert.equal(fields().plot.value, 'A-1');
   assert.equal(fields()['Applicant name'].value, '김예시');
+
+  // the Korean font's widths close up the digits and spaces among Korean in a field too
+  engine.change({ op: 'field', page: 0, ref: name.ref, value: '마사토 3 : 상토 7' });
+  assert.ok(inked() > kim);
+  assert.equal(count([195, name.rect[1], name.rect[2], name.rect[3]], ink), 0);
 });
 
 test('a document that denies annotating refuses marks until the owner password lifts it', () => {

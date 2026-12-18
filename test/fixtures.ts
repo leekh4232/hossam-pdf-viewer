@@ -136,23 +136,54 @@ export function lockedPdf(method = 'aes-256', user = 'user'): Uint8Array<ArrayBu
  * line, a square its maker locked, and a stamp.
  */
 export function annotatedPdf(): Uint8Array<ArrayBuffer> {
+  return bookletWith(
+    [
+      'Highlight',
+      (annot) => {
+        annot.setQuadPoints([[72, 138, 300, 138, 72, 152, 300, 152]]);
+        annot.setContents('Check the light first');
+      },
+    ],
+    [
+      'Square',
+      (annot) => {
+        annot.setRect([72, 400, 200, 450]);
+        annot.setFlags(mupdf.PDFAnnotation.IS_PRINT | mupdf.PDFAnnotation.IS_LOCKED);
+      },
+    ],
+    ['Stamp', (annot) => annot.setRect([350, 400, 540, 450])],
+  );
+}
+
+/**
+ * The booklet's first page with a red pen drawing another program made: two
+ * lines 3 points wide across the empty space under the text, at 700 and 740
+ * points from the top, from 100 to 300 points from the left.
+ */
+export function inkedPdf(): Uint8Array<ArrayBuffer> {
+  return bookletWith([
+    'Ink',
+    (annot) => {
+      annot.setInkList([
+        [[100, 700], [300, 700]],
+        [[100, 740], [300, 740]],
+      ]);
+      annot.setColor([1, 0, 0]);
+      annot.setBorderWidth(3);
+    },
+  ]);
+}
+
+/** The booklet's first page with annotations another program made, each a new one of its kind set up by its function. */
+function bookletWith(...annots: [mupdf.PDFAnnotationType, (annot: mupdf.PDFAnnotation) => void][]): Uint8Array<ArrayBuffer> {
   const doc = new mupdf.PDFDocument(bookletPdf(1));
   try {
     const page = doc.loadPage(0);
-    const add = (kind: mupdf.PDFAnnotationType, edit: (annot: mupdf.PDFAnnotation) => void) => {
+    for (const [kind, edit] of annots) {
       const annot = page.createAnnotation(kind);
       edit(annot);
       annot.update();
-    };
-    add('Highlight', (annot) => {
-      annot.setQuadPoints([[72, 138, 300, 138, 72, 152, 300, 152]]);
-      annot.setContents('Check the light first');
-    });
-    add('Square', (annot) => {
-      annot.setRect([72, 400, 200, 450]);
-      annot.setFlags(mupdf.PDFAnnotation.IS_PRINT | mupdf.PDFAnnotation.IS_LOCKED);
-    });
-    add('Stamp', (annot) => annot.setRect([350, 400, 540, 450]));
+    }
     page.destroy();
     return saved(doc);
   } finally {

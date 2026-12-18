@@ -1,20 +1,26 @@
-// What lies on the pages, and the 「메모·펜」 mode (mockup S6, S7, S9, S26):
-// its tool strip, marks on selected text, notes, text boxes and shapes,
-// picking an annotation to move, stretch, recolor or delete it, and the form
-// fields. Annotations are drawn into the page pictures by mupdf; over each
-// page lie only boxes that take the clicks. Every change goes through Edits,
-// which has the pages it changed read again here.
-import { NOTE_SIZE, type Annot, type Change, type Color, type MarkKind, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
+// What lies on the pages, and the 「메모·펜」 mode (mockup S6–S9, S25, S26):
+// its tool strip, marks on selected text, notes, text boxes, shapes, pen and
+// marker lines, the eraser and signatures, picking an annotation to move,
+// stretch, recolor, thicken or delete it, and the form fields. Annotations are
+// drawn into the page pictures by mupdf; over each page lie only boxes that
+// take the clicks, and a sketch of a line or a shape being drawn until the
+// picture shows it. Every change goes through Edits, which has the pages it
+// changed read again here.
+import { smooth } from '../shared/ink.ts';
+import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type MarkKind, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
-import { icon, isTyping } from './dom.ts';
+import { closeSheet, icon, isTyping, showSheet } from './dom.ts';
 import type { Edits } from './edits.ts';
 import { showFields } from './forms.ts';
+import { PX_PER_PT } from './geometry.ts';
 import { place, placeAt, points, type PageView } from './pages.ts';
 import type { TextSelection } from './select.ts';
+import { deleteSignature, saveSignature, signatures, type Signature } from './signatures.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 type TextTool = 'hl' | 'ul' | 'st';
-type Tool = TextTool | 'note' | 'text' | 'shape';
+type PenTool = 'pen' | 'marker' | 'eraser';
+type Tool = TextTool | 'note' | 'text' | 'shape' | PenTool;
 
 /** The colors of the strip, as in the mockup; the bar of a picked annotation shows the first four. */
 const SWATCHES = [
@@ -25,11 +31,27 @@ const SWATCHES = [
   ['검정', '#1d1d1f'],
 ] as const;
 const COLORS = SWATCHES.map(([, hex]) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Color);
-/** The swatch each tool starts with: yellow highlights and notes, red lines on text, blue text boxes and shapes. */
-const FIRST: Record<Tool, number> = { hl: 0, ul: 2, st: 2, note: 0, text: 3, shape: 3 };
+/**
+ * The swatch each tool starts with: yellow highlights and notes, red lines on
+ * text and red pen lines, blue text boxes and shapes, and a green marker, as
+ * in the mockup. The eraser has no color.
+ */
+const FIRST: Record<Tool, number> = { hl: 0, ul: 2, st: 2, note: 0, text: 3, shape: 3, pen: 2, marker: 1, eraser: 0 };
 const MARKS: Record<TextTool, MarkKind> = { hl: 'Highlight', ul: 'Underline', st: 'StrikeOut' };
 
-/** The kinds of annotation the viewer edits, as its bar names them. */
+/**
+ * The pen tools as the strip names them, the line width in points and the
+ * opacity each starts with, and the min, max and step of its width slider.
+ * The eraser's width is how wide it erases.
+ */
+const PENS: Record<PenTool, { name: string; width: number; opacity: number; range: [number, number, number] }> = {
+  pen: { name: '펜', width: 2, opacity: 1, range: [0.5, 8, 0.5] },
+  marker: { name: '형광펜', width: 12, opacity: 0.35, range: [4, 24, 1] },
+  eraser: { name: '지우개', width: 12, opacity: 1, range: [4, 40, 1] },
+};
+const isPen = (tool: Tool): tool is PenTool => tool in PENS;
+
+/** The kinds of annotation the viewer edits, as its bar names them; a pen drawing it names by its lines (획 3개). */
 const NAMES: Record<string, string> = {
   Text: '메모',
   FreeText: '글 상자',
@@ -40,10 +62,11 @@ const NAMES: Record<string, string> = {
   Square: '사각형',
   Circle: '원',
   Line: '선',
-  Ink: '펜 판서',
   Polygon: '다각형',
   PolyLine: '꺾은선',
 };
+/** The kinds whose line width the bar of a picked one changes (S9). */
+const LINED = new Set(['Ink', 'Square', 'Circle', 'Line', 'Polygon', 'PolyLine']);
 
 /** Font size of a new text box, in points. */
 const TEXT_SIZE = 12;
@@ -53,14 +76,23 @@ const ROOM = 2;
 const SMALLEST = 3;
 /** CSS pixels a press moves before it counts as a drag. */
 const SLOP = 3;
+/** CSS pixels a hand shakes by while drawing; smoothing a line takes out what is smaller. */
+const JITTER = 1.5;
+/** Most room a signature takes on a page, in points: about the line it is signed on. */
+const SIGN_BOX = [150, 50];
+/** The signature pad in its own units, which are about CSS pixels as the pad is this high (S25), and the width of its lines, kept by a signature put in. */
+const PAD = [360, 110];
+const PAD_LINE = 2.4;
+const SVG = 'http://www.w3.org/2000/svg';
 
-type Parts = { strip: HTMLElement; shapes: HTMLElement };
+type Parts = { strip: HTMLElement; shapes: HTMLElement; penPop: HTMLElement; widthPop: HTMLElement };
 
 export class Markup {
   private readonly view: PageView;
   private readonly worker: PdfWorker;
   private readonly edits: Edits;
   private readonly selection: TextSelection;
+  private readonly scroller: HTMLElement;
   private readonly parts: Parts;
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
@@ -70,6 +102,16 @@ export class Markup {
   /** The swatch each tool uses. */
   private readonly colors = { ...FIRST };
   private shape: ShapeKind = 'Square';
+  /** The width and opacity of each pen tool, as last set. */
+  private readonly pens = structuredClone(PENS);
+  /** Whether the eraser takes only what it passes over, not whole lines. */
+  private part = false;
+  /** The drawing the last pen line made or joined; the next line of the same `pen` joins it while nothing else changed. */
+  private drawing: { page: number; ref: number; pen: string } | null = null;
+  /** The pen lines and eraser strokes being made, one after another. */
+  private inking = Promise.resolve();
+  /** An annotation to pick once its page is read again: a signature just put in, to be moved into place. */
+  private toPick: { page: number; ref: number } | null = null;
   /** The annotations of each page whose layers were made, as last read. */
   private readonly annots = new Map<number, Annot[]>();
   private picked: { page: number; annot: Annot; frame: HTMLElement; bar: HTMLElement } | null = null;
@@ -83,12 +125,21 @@ export class Markup {
     this.worker = worker;
     this.edits = edits;
     this.selection = selection;
+    this.scroller = scroller;
     this.parts = parts;
-    parts.strip.querySelector('.grow')!.before(...COLORS.map((_, i) => swatch(i)));
+    const pens = parts.strip.querySelector<HTMLElement>('#pens')!;
+    pens.before(...COLORS.map((_, i) => swatch(i)));
     parts.strip.addEventListener('click', (event) => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button');
-      if (button?.dataset.tool) this.setTool(button.dataset.tool as Tool);
-      else if (button?.dataset.color) this.setColor(Number(button.dataset.color));
+      const tool = button?.dataset.tool as Tool | undefined;
+      if (tool && tool !== this.tool) {
+        if (isPen(tool)) event.preventDefault(); // a pen's card opens when its button is pressed again, not when it is picked
+        this.setTool(tool);
+      } else if (button?.dataset.color) {
+        this.setColor(Number(button.dataset.color));
+      } else if (button?.id === 'sign-btn') {
+        void this.openSignature();
+      }
     });
     parts.shapes.addEventListener('click', (event) => {
       const item = (event.target as Element).closest<HTMLElement>('[data-shape]');
@@ -96,6 +147,20 @@ export class Markup {
       this.shape = item.dataset.shape as ShapeKind;
       for (const el of parts.shapes.querySelectorAll('[data-shape]')) el.setAttribute('aria-checked', String(el === item));
       parts.shapes.hidePopover();
+    });
+    // the sliders of the strip and of a pen's card (S8) set the same width and opacity
+    for (const el of [pens, parts.penPop]) el.addEventListener('input', (event) => this.setPen(event.target as HTMLInputElement));
+    parts.penPop.addEventListener('click', (event) => {
+      const choice = (event.target as Element).closest<HTMLElement>('[data-part]');
+      if (!choice) return;
+      this.part = choice.dataset.part === 'true';
+      for (const el of parts.penPop.querySelectorAll('[data-part]')) el.setAttribute('aria-pressed', String(el === choice));
+    });
+    const width = parts.widthPop.querySelector('input')!;
+    width.addEventListener('input', () => setSlider(width, width.valueAsNumber));
+    width.addEventListener('change', () => {
+      const picked = this.picked;
+      if (picked && width.valueAsNumber !== picked.annot.width) void this.change({ op: 'width', page: picked.page, ref: picked.annot.ref, width: width.valueAsNumber });
     });
     scroller.addEventListener('pointerdown', (event) => this.down(event));
     document.addEventListener('keydown', (event) => this.key(event));
@@ -112,6 +177,8 @@ export class Markup {
     this.unpick();
     this.doc = 0;
     this.annots.clear();
+    this.drawing = null;
+    this.toPick = null;
   }
 
   /** Turns the 「메모·펜」 mode on or off. */
@@ -120,6 +187,8 @@ export class Markup {
     this.unpick();
     this.on = on;
     this.parts.strip.hidden = !on;
+    this.parts.penPop.hidePopover(); // its button goes with the strip
+    this.drawing = null;
     this.textChanged();
   }
 
@@ -131,6 +200,7 @@ export class Markup {
 
   /** Reads again the pages a change, an undo or a redo changed, of those drawn so far. */
   reload(pages: number[]): void {
+    this.drawing = null; // something changed, so the next pen line starts a new drawing; a pen line's own change sets it again (addLine)
     for (const page of pages) if (this.annots.has(page)) void this.read(page);
   }
 
@@ -168,9 +238,11 @@ export class Markup {
 
   private setTool(tool: Tool): void {
     this.tool = tool;
+    this.drawing = null; // a pen picked again starts a new drawing
     document.body.dataset.markupTool = tool;
     for (const button of this.parts.strip.querySelectorAll<HTMLElement>('[data-tool]')) button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
     this.setColor(this.colors[tool]);
+    this.showPen();
     this.textChanged();
   }
 
@@ -183,10 +255,34 @@ export class Markup {
     return COLORS[this.colors[tool]];
   }
 
-  /** Makes `change`. One the worker refuses leaves the document as it was, and the page is read again to show it so. */
-  private async change(change: Change): Promise<void> {
+  /** Takes the width or the opacity a slider of the pen tool in use was moved to. */
+  private setPen(input: HTMLInputElement): void {
+    const pen = this.pens[this.tool as PenTool];
+    if (input.name === 'width') pen.width = input.valueAsNumber;
+    else pen.opacity = input.valueAsNumber / 100;
+    this.showPen();
+  }
+
+  /** Shows the width and opacity of the pen tool in use on the strip and in its card (S8); the other tools have none. */
+  private showPen(): void {
+    const tool = this.tool;
+    this.parts.strip.querySelector<HTMLElement>('#pens')!.hidden = !isPen(tool);
+    if (!isPen(tool)) return;
+    const { name, width, opacity, range } = this.pens[tool];
+    const pop = this.parts.penPop;
+    pop.querySelector('#pen-title')!.textContent = name;
+    for (const input of [...this.parts.strip.querySelectorAll<HTMLInputElement>('#pens input'), ...pop.querySelectorAll('input')]) {
+      if (input.name === 'width') [input.min, input.max, input.step] = range.map(String);
+      setSlider(input, input.name === 'width' ? width : opacity * 100);
+    }
+  }
+
+  /** Makes `change` and gives what it did. One the worker refuses leaves the document as it was, and the page is read again to show it so. */
+  private async change(change: Change): Promise<Edited | null> {
     const doc = this.doc;
-    if (!(await this.edits.change(change)) && doc === this.doc) void this.read(change.page);
+    const result = await this.edits.change(change);
+    if (!result && doc === this.doc) void this.read(change.page);
+    return result;
   }
 
   // ---------- what lies on a page ----------
@@ -209,12 +305,13 @@ export class Markup {
     }
     // shown whatever the document allows; CSS hides them when it does not let them be filled
     showFields(this.view.layer(page, 'fields'), page, fields, this.view.sizeOf(page), (change) => void this.change(change));
-    // a picked annotation follows its change, or goes with it
-    if (this.picked?.page === page) {
-      const annot = annots.find((a) => a.ref === this.picked!.annot.ref);
-      if (annot) this.pick(page, annot);
-      else this.unpick();
-    }
+    // a signature just put in is picked; a picked annotation follows its change, or goes with it
+    let ref = this.picked?.page === page ? this.picked.annot.ref : 0;
+    if (this.toPick?.page === page) [ref, this.toPick] = [this.toPick.ref, null];
+    if (!ref) return;
+    const annot = annots.find((a) => a.ref === ref);
+    if (annot) this.pick(page, annot);
+    else this.unpick();
   }
 
   /**
@@ -241,6 +338,7 @@ export class Markup {
     if (target.closest('.ui')) return; // the viewer's own boxes take their own clicks
     this.closeEditor();
     const page = this.view.pageOf(target);
+    // under a pen, CSS lets presses through the annotations to the page
     const ref = Number(target.closest<HTMLElement>('.hit')?.dataset.ref);
     const annot = this.annots.get(page)?.find((a) => a.ref === ref);
     if (annot) {
@@ -257,6 +355,7 @@ export class Markup {
     this.selection.clear();
     const from = this.view.pointOn(page, event.clientX, event.clientY);
     if (this.tool === 'shape') return this.drawShape(event, page, from);
+    if (isPen(this.tool)) return this.drawLine(event, page, from);
     // the box opens when the press ends, after the browser has moved the focus for it
     this.track(event, page, () => {}, () => {
       if (this.tool === 'note') this.openNote(page, null, [from[0] - NOTE_SIZE / 2, from[1] - NOTE_SIZE / 2]);
@@ -264,56 +363,108 @@ export class Markup {
     });
   }
 
-  /** Follows a press on page `page` until it ends: `move` gets every place it moves to, `up` where it ended and whether it moved. */
-  private track(event: PointerEvent, page: number, move: (at: Point) => void, up: (at: Point, moved: boolean) => void): void {
-    const box = (event.target as Element).closest('.page')!;
+  /**
+   * Follows a press on page `page` until it ends: `move` hears of every place
+   * it moves to, with its event, and `up` of where it ended and whether it moved.
+   */
+  private track(event: PointerEvent, page: number, move: (at: Point, event: PointerEvent) => void, up: (at: Point, moved: boolean) => void): void {
     const doc = this.doc;
-    const [x, y] = [event.clientX, event.clientY];
-    let moved = false;
     const at = (e: PointerEvent) => this.view.pointOn(page, e.clientX, e.clientY);
-    const onMove = (e: PointerEvent) => {
-      moved ||= Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > SLOP;
-      if (moved) move(at(e));
-    };
-    const onUp = (e: PointerEvent) => {
-      box.removeEventListener('pointermove', onMove);
-      box.removeEventListener('pointerup', onUp);
-      box.removeEventListener('pointercancel', onUp);
-      if (doc === this.doc) up(at(e), moved);
-    };
-    box.setPointerCapture(event.pointerId);
-    box.addEventListener('pointermove', onMove);
-    box.addEventListener('pointerup', onUp);
-    box.addEventListener('pointercancel', onUp);
+    follow(
+      event,
+      (event.target as Element).closest<HTMLElement>('.page')!,
+      (e) => move(at(e), e),
+      (e, moved) => {
+        if (doc === this.doc) up(at(e), moved);
+      },
+    );
+  }
+
+  /** An SVG over page `page` for a line or a shape being drawn, in points so it follows the zoom, and its path. */
+  private sketch(page: number): [SVGSVGElement, SVGPathElement] {
+    const { width, height } = this.view.sizeOf(page);
+    const svg = document.createElementNS(SVG, 'svg');
+    svg.setAttribute('class', 'preview');
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    const path = svg.appendChild(document.createElementNS(SVG, 'path'));
+    this.view.layer(page, 'boxes').append(svg);
+    return [svg, path];
+  }
+
+  /** Takes a sketch away once page `page` is drawn with the change it stood for, or at once when no change was `made`. */
+  private endSketch(sketch: Element, page: number, made: Edited | null): void {
+    if (made) void this.view.drawn(page).then(() => sketch.remove());
+    else sketch.remove();
   }
 
   private drawShape(event: PointerEvent, page: number, from: Point): void {
-    const { width, height } = this.view.sizeOf(page);
     const kind = this.shape;
     const color = this.colorOf('shape');
-    // drawn in points over the whole page, so it follows the zoom
-    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    svg.setAttribute('class', 'preview');
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    const [svg, path] = this.sketch(page);
     path.setAttribute('stroke', css(color));
-    svg.append(path);
-    this.view.layer(page, 'boxes').append(svg);
     this.track(
       event,
       page,
       (to) => path.setAttribute('d', outline(kind, from, to)),
       async (to, moved) => {
-        if (moved && Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])) >= SMALLEST) await this.change({ op: 'shape', page, kind, from, to, color });
-        svg.remove(); // once the worker made the shape; the page is then drawn again with it
+        const big = moved && Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])) >= SMALLEST;
+        this.endSketch(svg, page, big ? await this.change({ op: 'shape', page, kind, from, to, color }) : null);
       },
     );
+  }
+
+  /** A line of the pen or the marker, or a stroke of the eraser, from `from` (S8); a press that does not move makes a dot. */
+  private drawLine(event: PointerEvent, page: number, from: Point): void {
+    const tool = this.tool as PenTool;
+    const { width, opacity } = this.pens[tool];
+    const color = this.colorOf(tool);
+    const [svg, path] = this.sketch(page);
+    path.style.strokeWidth = String(width);
+    if (tool === 'eraser') {
+      path.classList.add('erase');
+    } else {
+      path.setAttribute('stroke', css(color));
+      path.setAttribute('stroke-opacity', String(opacity));
+    }
+    const line = [from];
+    path.setAttribute('d', pathOf([from, from]));
+    this.track(
+      event,
+      page,
+      (_, e) => {
+        for (const c of coalesced(e)) line.push(this.view.pointOn(page, c.clientX, c.clientY));
+        path.setAttribute('d', pathOf(line));
+      },
+      (_, moved) => {
+        const change: Change =
+          tool === 'eraser'
+            ? { op: 'erase', page, path: line, radius: width / 2, part: this.part }
+            : { op: 'ink', page, strokes: [moved ? smooth(line, JITTER / (this.view.zoom * PX_PER_PT)) : [from, from]], color, width, opacity };
+        // one after another, as a line may join the drawing the line before it made
+        this.inking = this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg));
+      },
+    );
+  }
+
+  /**
+   * Makes a pen line or an eraser stroke. A pen line joins the drawing the
+   * line before made with the same `pen` on the same page, unless anything
+   * changed in between, so a word written in many lines is one drawing; each
+   * line is still a step of its own to undo.
+   */
+  private async addLine(change: Change, pen: string, sketch: Element): Promise<void> {
+    const last = this.drawing;
+    if (change.op === 'ink' && last?.page === change.page && last.pen === pen) change.ref = last.ref;
+    const result = await this.change(change);
+    // set once the change is made, as reload, which it went through, let go of the drawing
+    this.drawing = change.op === 'ink' && result?.ref ? { page: change.page, ref: result.ref, pen } : null;
+    this.endSketch(sketch, change.page, result);
   }
 
   // ---------- a picked annotation (S9) ----------
 
   private pick(page: number, annot: Annot): void {
-    this.unpick();
+    this.drop();
     const frame = this.view.mark(page, 'boxes', annot.rect);
     frame.className = annot.drag === 'none' ? 'selbox still ui' : 'selbox ui';
     if (annot.drag === 'stretch') {
@@ -329,7 +480,7 @@ export class Markup {
     });
     // a note opens under its icon, so its bar goes above
     const bar = this.float(page, 'minibar', annot.rect, annot.kind === 'Text');
-    const name = Object.assign(document.createElement('span'), { className: 'what', textContent: NAMES[annot.kind] });
+    const name = Object.assign(document.createElement('span'), { className: 'what', textContent: annot.kind === 'Ink' ? `획 ${annot.strokes}개` : NAMES[annot.kind] });
     const near = COLORS.findIndex((color) => annot.color && color.every((v, i) => Math.abs(v - annot.color![i]) < 0.05));
     const swatches = COLORS.slice(0, 4).map((color, i) => {
       const button = swatch(i);
@@ -337,13 +488,28 @@ export class Markup {
       button.addEventListener('click', () => void this.change({ op: 'color', page, ref: annot.ref, color }));
       return button;
     });
+    bar.append(name, ...swatches, separator());
+    if (LINED.has(annot.kind)) {
+      const width = iconButton('pen', '굵기');
+      width.classList.add('width');
+      width.setAttribute('popovertarget', 'width-pop');
+      bar.append(width);
+      setSlider(this.parts.widthPop.querySelector('input')!, annot.width);
+    }
     const trash = iconButton('trash', '지우기');
     trash.addEventListener('click', () => this.remove());
-    bar.append(name, ...swatches, separator(), trash);
+    bar.append(trash);
     this.picked = { page, annot, frame, bar };
   }
 
+  /** Lets go of the picked annotation. */
   private unpick(): void {
+    this.drop();
+    this.parts.widthPop.hidePopover();
+  }
+
+  /** Takes away the frame and the bar of the picked annotation; its width card stays open for the same one picked again. */
+  private drop(): void {
     this.picked?.frame.remove();
     this.picked?.bar.remove();
     this.picked = null;
@@ -445,9 +611,9 @@ export class Markup {
       const contents = box.innerText.replace(/\n$/, '');
       const [l, t, r, b] = this.textRect(page, box);
       if (annot) {
-        const rect: Rect = [x0, y0, x1, b + ROOM];
         if (!contents.trim()) void this.change({ op: 'delete', page, ref: annot.ref });
-        else if (contents !== annot.contents || rect[3] !== annot.rect[3]) void this.change({ op: 'contents', page, ref: annot.ref, contents, rect });
+        // it changes with its text, or grows when the text runs past its bottom; one the worker made taller for mupdf's lines stays
+        else if (contents !== annot.contents || b > annot.rect[3]) void this.change({ op: 'contents', page, ref: annot.ref, contents, rect: [x0, y0, x1, b + ROOM] });
       } else if (contents.trim()) {
         // a little wider than the browser's text, as mupdf's letters may run a little wider
         void this.change({ op: 'text', page, rect: [l, t, l + (r - l) * 1.06 + ROOM, b + ROOM], color, size, contents });
@@ -492,6 +658,116 @@ export class Markup {
     close?.();
   }
 
+  // ---------- signatures (S25) ----------
+
+  /** The sheet to draw a signature on, save it and put it in, or to put in or delete one saved before. */
+  private async openSignature(): Promise<void> {
+    const saved = await signatures();
+    const strokes: Point[][] = [];
+    const pad = Object.assign(document.createElement('div'), { className: 'pad' });
+    pad.style.height = `${PAD[1]}px`;
+    const svg = pad.appendChild(document.createElementNS(SVG, 'svg'));
+    svg.setAttribute('viewBox', `0 0 ${PAD[0]} ${PAD[1]}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.style.strokeWidth = String(PAD_LINE);
+    const base = svg.appendChild(document.createElementNS(SVG, 'path'));
+    base.setAttribute('class', 'base');
+    base.setAttribute('d', `M30 90H${PAD[0] - 30}`);
+    pad.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const at = (e: PointerEvent): Point => {
+        const r = svg.getBoundingClientRect();
+        return [((e.clientX - r.left) / r.width) * PAD[0], ((e.clientY - r.top) / r.height) * PAD[1]];
+      };
+      const line = [at(event)];
+      const path = svg.appendChild(document.createElementNS(SVG, 'path'));
+      path.setAttribute('d', pathOf([line[0], line[0]]));
+      follow(
+        event,
+        pad,
+        (e) => {
+          line.push(...coalesced(e).map(at));
+          path.setAttribute('d', pathOf(line));
+        },
+        (_, moved) => {
+          const stroke = moved ? smooth(line, JITTER) : [line[0], line[0]];
+          strokes.push(stroke);
+          path.setAttribute('d', pathOf(stroke));
+        },
+      );
+    });
+    const again = Object.assign(document.createElement('button'), { type: 'button', className: 'btn plain', textContent: '지우고 다시' });
+    again.addEventListener('click', () => {
+      strokes.length = 0;
+      svg.replaceChildren(base);
+    });
+    const count = Object.assign(document.createElement('span'), { className: 'l' });
+    const list = Object.assign(document.createElement('div'), { className: 'sigs' });
+    const counted = () => (count.textContent = list.childElementCount ? `저장한 서명 ${list.childElementCount}개` : '저장한 서명 없음');
+    for (const signature of saved) {
+      const item = Object.assign(document.createElement('span'), { className: 'sig' });
+      const use = Object.assign(document.createElement('button'), { type: 'button', className: 'use', title: '이 서명 넣기' });
+      use.setAttribute('aria-label', '저장한 서명 넣기');
+      use.append(signatureSvg(signature));
+      use.addEventListener('click', () => {
+        closeSheet();
+        void this.putSignature(signature);
+      });
+      const del = iconButton('x', '이 서명 지우기');
+      del.addEventListener('click', async () => {
+        await deleteSignature(signature.id);
+        item.remove();
+        counted();
+      });
+      item.append(use, del);
+      list.append(item);
+    }
+    counted();
+    const row = Object.assign(document.createElement('div'), { className: 'lrow' });
+    row.append(count, again);
+    showSheet({
+      title: '서명 만들기',
+      text: '아래 칸에 마우스나 펜으로 서명을 그려 주세요.',
+      content: [pad, row, list],
+      actions: [
+        { label: '취소' },
+        {
+          label: '저장하고 넣기',
+          main: true,
+          run: async () => {
+            if (!strokes.length) return false; // nothing drawn yet
+            await this.putSignature(await saveSignature(strokes));
+          },
+        },
+      ],
+    });
+  }
+
+  /**
+   * Puts `signature` in black in the middle of what shows of the page in the
+   * middle of the view, made smaller to fit SIGN_BOX, never larger, and picks
+   * it so it can be dragged into place.
+   */
+  private async putSignature({ strokes, width, height }: Signature): Promise<void> {
+    const page = this.view.page;
+    const shown = this.scroller.getBoundingClientRect();
+    const [cx, cy] = this.view.pointOn(page, shown.left + shown.width / 2, shown.top + shown.height / 2);
+    const scale = Math.min(SIGN_BOX[0] / width, SIGN_BOX[1] / height, 1);
+    const size = this.view.sizeOf(page);
+    const x0 = Math.max(0, Math.min(cx - (width * scale) / 2, size.width - width * scale));
+    const y0 = Math.max(0, Math.min(cy - (height * scale) / 2, size.height - height * scale));
+    const result = await this.change({
+      op: 'ink',
+      page,
+      strokes: strokes.map((stroke) => stroke.map(([x, y]): Point => [x0 + x * scale, y0 + y * scale])),
+      color: COLORS[4],
+      width: PAD_LINE * scale,
+      opacity: 1,
+    });
+    if (result?.ref) this.toPick = { page, ref: result.ref };
+  }
+
   // ---------- keys ----------
 
   /** Escape closes the open note or text box, or lets go of the picked annotation; Delete deletes it. */
@@ -505,6 +781,35 @@ export class Markup {
       this.remove();
     }
   }
+}
+
+/**
+ * Follows a press on `box` until it ends: `move` hears of every move once the
+ * press has gone farther than SLOP, and `up` of the end and whether it did.
+ */
+function follow(event: PointerEvent, box: HTMLElement, move: (e: PointerEvent) => void, up: (e: PointerEvent, moved: boolean) => void): void {
+  const [x, y] = [event.clientX, event.clientY];
+  let moved = false;
+  const onMove = (e: PointerEvent) => {
+    moved ||= Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > SLOP;
+    if (moved) move(e);
+  };
+  const onUp = (e: PointerEvent) => {
+    box.removeEventListener('pointermove', onMove);
+    box.removeEventListener('pointerup', onUp);
+    box.removeEventListener('pointercancel', onUp);
+    up(e, moved);
+  };
+  box.setPointerCapture(event.pointerId);
+  box.addEventListener('pointermove', onMove);
+  box.addEventListener('pointerup', onUp);
+  box.addEventListener('pointercancel', onUp);
+}
+
+/** The moves one pointer event stands for: the browser sends one a frame for all the moves in it. */
+function coalesced(event: PointerEvent): PointerEvent[] {
+  const all = event.getCoalescedEvents();
+  return all.length ? all : [event];
 }
 
 function iconButton(name: string, label: string): HTMLButtonElement {
@@ -523,9 +828,31 @@ function swatch(index: number): HTMLButtonElement {
   return button;
 }
 
+/** Sets a slider, --v, how far along its track is filled, and the number beside it in a card: a width in points, or an opacity in percent. */
+function setSlider(input: HTMLInputElement, value: number): void {
+  input.value = String(value);
+  const [min, max] = [Number(input.min), Number(input.max)];
+  input.style.setProperty('--v', `${((input.valueAsNumber - min) / (max - min)) * 100}%`);
+  const output = input.parentElement!.querySelector('output');
+  if (output) output.value = input.name === 'width' ? value.toFixed(1) : `${Math.round(value)}%`;
+}
+
+/** A saved signature as a picture for its button. */
+function signatureSvg({ strokes, width, height }: Signature): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', `-2 -2 ${width + 4} ${height + 4}`); // room for the lines' width
+  svg.setAttribute('aria-hidden', 'true');
+  svg.style.strokeWidth = String(PAD_LINE);
+  svg.appendChild(document.createElementNS(SVG, 'path')).setAttribute('d', strokes.map(pathOf).join(''));
+  return svg;
+}
+
 const separator = () => Object.assign(document.createElement('span'), { className: 'tsep' });
 
 const css = ([r, g, b]: Color) => `rgb(${r * 255} ${g * 255} ${b * 255})`;
+
+/** The SVG path of a line through `points`. */
+const pathOf = (points: Point[]) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join('');
 
 /** When a note was last changed, as its card says it: 오늘 14:20. */
 function when(time: number): string {

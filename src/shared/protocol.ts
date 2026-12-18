@@ -71,6 +71,10 @@ export type Annot = {
    * the others, or stretches them by a corner.
    */
   drag: 'none' | 'move' | 'stretch';
+  /** Line width in points of a drawing or a shape; 0 for kinds without lines. */
+  width: number;
+  /** How many lines a drawing has; 0 for the other kinds. */
+  strokes: number;
 };
 
 /** A box of a form field that can be filled in. */
@@ -101,6 +105,18 @@ export type Change =
   | { op: 'note'; page: number; at: Point; color: Color; contents: string }
   | { op: 'text'; page: number; rect: Rect; color: Color; size: number; contents: string }
   | { op: 'shape'; page: number; kind: ShapeKind; from: Point; to: Point; color: Color }
+  /**
+   * Pen or highlighter lines, each the places it passes through: a new
+   * drawing, or more lines of drawing `ref`, which keeps its own color and width.
+   */
+  | { op: 'ink'; page: number; strokes: Point[][]; color: Color; width: number; opacity: number; ref?: number }
+  /**
+   * An eraser `radius` points wide drawn along `path` over the page's
+   * drawings: it takes away every line it touches, or with `part` only what it passes over.
+   */
+  | { op: 'erase'; page: number; path: Point[]; radius: number; part: boolean }
+  /** Line width in points of a drawing or a shape. */
+  | { op: 'width'; page: number; ref: number; width: number }
   /** Moves or resizes an annotation so that it fills `rect`. */
   | { op: 'move'; page: number; ref: number; rect: Rect }
   | { op: 'color'; page: number; ref: number; color: Color }
@@ -116,9 +132,10 @@ export type Change =
 export type History = { undo: boolean; redo: boolean; dirty: boolean };
 /**
  * What a change, an undo or a redo did: the pages to draw again, and the
- * history. A change of the pages themselves gives every page's size instead.
+ * history; a change also names the annotation it made, or the drawing it
+ * added lines to. A change of the pages themselves gives every page's size instead.
  */
-export type Edited = { pages: number[]; history: History; sizes?: PageSize[] };
+export type Edited = { pages: number[]; history: History; ref?: number; sizes?: PageSize[] };
 
 /** A change of the pages themselves. Places between pages count from 0, before the first page. */
 export type PageEdit =

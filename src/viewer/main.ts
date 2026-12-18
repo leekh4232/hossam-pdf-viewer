@@ -87,7 +87,7 @@ const edits = new Edits(worker, { undo: byId<HTMLButtonElement>('undo-btn'), red
   organizer.refresh(pages); // an undo in the 「쪽」 mode may take back a note
   markup.reload(pages);
 });
-const markup = new Markup(view, worker, edits, selection, main, { strip, shapes: byId('shape-menu') });
+const markup = new Markup(view, worker, edits, selection, main, { strip, shapes: byId('shape-menu'), penPop: byId('pen-pop'), widthPop: byId('width-pop') });
 const organizer = new Organizer(
   worker,
   edits,

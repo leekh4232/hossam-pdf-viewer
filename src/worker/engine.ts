@@ -4,6 +4,7 @@
 // messages, so Node tests can call it. Places it gives and takes are relative
 // to the top left corner of each page (mupdf's page box may start elsewhere).
 import * as mupdf from 'mupdf';
+import { erase } from '../shared/ink.ts';
 import {
   allows,
   type Access,
@@ -55,6 +56,8 @@ const AFTER = 40;
 
 /** How mupdf names the scripts it asks a CJK font for. */
 const CJK = new Set(['KR', 'JP', 'SC', 'TC']);
+/** How wide the Korean font draws U+0020 to U+007E, in thousandths of an em (see addKoreanWidths). */
+let koreanWidths: number[] = [];
 
 /**
  * Gives mupdf the Korean font, as mupdf.js carries no CJK font: without one a
@@ -68,6 +71,7 @@ const CJK = new Set(['KR', 'JP', 'SC', 'TC']);
 export function useKoreanFont(data: ArrayBuffer | Uint8Array): void {
   const font = new mupdf.Font('NanumGothic', data);
   mupdf.installLoadFontFunction((_name, script) => (CJK.has(script) ? font : null));
+  koreanWidths = Array.from({ length: 95 }, (_, i) => Math.round(font.advanceGlyph(font.encodeCharacter(0x20 + i)) * 1000));
 }
 
 /**
@@ -619,8 +623,20 @@ function annotOf(index: number, annot: mupdf.PDFAnnotation): Annot[] {
       // an annotation written straight into the page's list has no number to name it by
       editable: ref > 0 && editable(annot),
       drag: onText ? 'none' : annot.hasIcon() ? 'move' : 'stretch',
+      width: annot.hasBorder() ? annot.getBorderWidth() : 0,
+      strokes: annot.hasInkList() ? lineCount(annot) : 0,
     },
   ];
+}
+
+/** How many lines a drawing has, read without its points, which getInkList would read one by one. */
+function lineCount(annot: mupdf.PDFAnnotation): number {
+  const obj = annot.getObject();
+  try {
+    return obj.get('InkList').length;
+  } finally {
+    obj.destroy();
+  }
 }
 
 /** Whether the viewer changes `annot`: a kind it edits that its maker did not lock. */
@@ -687,14 +703,19 @@ export function change(change: Change): Edited {
   // the step is named with its page, which an undo or a redo draws again: "mark 3";
   // a change that changes nothing leaves no step, and one after an undo drops the steps it undid
   pdf.beginOperation(`${change.op} ${change.page}`);
+  let ref: number | undefined;
   try {
-    withPage(change.page, (page) => apply(page, change));
+    ref = withPage(change.page, (page) => {
+      const result = apply(page, change);
+      addKoreanWidths(page);
+      return result;
+    });
   } catch (error) {
     pdf.abandonOperation();
     throw error;
   }
   pdf.endOperation();
-  return edited([change.page]);
+  return edited([change.page], ref);
 }
 
 /** Takes the last change back, or with `redo` makes the last change taken back again. */
@@ -708,14 +729,16 @@ export function undo(redo: boolean): Edited {
   return edited(step ? [Number(step.split(' ')[1])] : []);
 }
 
-function edited(pages: number[]): Edited {
+function edited(pages: number[], ref?: number): Edited {
   pages.forEach(forget);
   const pdf = opened();
-  return { pages, history: { undo: pdf.canUndo(), redo: pdf.canRedo(), dirty: pdf.getJournal().position > 0 } };
+  const result: Edited = { pages, history: { undo: pdf.canUndo(), redo: pdf.canRedo(), dirty: pdf.getJournal().position > 0 } };
+  if (ref) result.ref = ref;
+  return result;
 }
 
-/** Makes one change on `page`. */
-function apply(page: mupdf.PDFPage, change: Change): void {
+/** Makes one change on `page`, and gives the number of the annotation it made or added lines to. */
+function apply(page: mupdf.PDFPage, change: Change): number | undefined {
   const index = change.page;
   switch (change.op) {
     case 'mark': {
@@ -736,9 +759,9 @@ function apply(page: mupdf.PDFPage, change: Change): void {
     }
     case 'text': {
       const annot = page.createAnnotation('FreeText');
-      annot.setRect(absoluteRect(index, change.rect));
       annot.setDefaultAppearance('Helv', change.size, change.color);
       annot.setContents(change.contents);
+      annot.setRect(fitText(annot, absoluteRect(index, change.rect), false));
       return made(annot);
     }
     case 'shape': {
@@ -753,6 +776,43 @@ function apply(page: mupdf.PDFPage, change: Change): void {
       annot.setBorderWidth(SHAPE_WIDTH);
       return made(annot);
     }
+    case 'ink': {
+      const strokes = change.strokes.map((stroke) => stroke.map((p) => absolute(index, p)));
+      if (change.ref) {
+        const annot = byRef(page.getAnnotations(), change.ref);
+        if (!annot.hasInkList() || !editable(annot)) throw new Error(`annotation ${change.ref} is not a drawing the viewer edits`);
+        // added after the lines it has, which are not read and written again
+        for (const stroke of strokes) {
+          annot.addInkListStroke();
+          for (const p of stroke) annot.addInkListStrokeVertex(p);
+        }
+        redraw(annot);
+        return change.ref;
+      }
+      const annot = page.createAnnotation('Ink');
+      annot.setInkList(strokes);
+      annot.setColor(change.color);
+      annot.setBorderWidth(change.width);
+      annot.setOpacity(change.opacity);
+      return made(annot);
+    }
+    case 'erase': {
+      const path = change.path.map((p) => absolute(index, p));
+      // a copy, as deleting an annotation takes it out of the page's list
+      for (const annot of [...page.getAnnotations()]) {
+        if (!annot.hasInkList() || !editable(annot) || annot.getFlags() & UNSEEN) continue;
+        // a line is touched where the eraser meets its edge, not its middle
+        const strokes = erase(annot.getInkList(), path, change.radius + annot.getBorderWidth() / 2, change.part);
+        if (!strokes) continue;
+        if (strokes.length) {
+          annot.setInkList(strokes);
+          redraw(annot);
+        } else {
+          remove(page, annot);
+        }
+      }
+      return;
+    }
     case 'field':
     case 'toggle': {
       const widget = byRef(page.getWidgets(), change.ref);
@@ -765,34 +825,47 @@ function apply(page: mupdf.PDFPage, change: Change): void {
     }
     case 'move':
     case 'color':
+    case 'width':
     case 'contents':
     case 'delete': {
       const annot = byRef(page.getAnnotations(), change.ref);
       if (!editable(annot)) throw new Error(`annotation ${change.ref} is not edited`);
       if (change.op === 'delete') {
-        page.deleteAnnotation(annot);
-        annot.destroy(); // the page no longer lists it, so withPage would not let go of it
+        remove(page, annot);
         return;
       }
       if (change.op === 'move') fit(annot, absoluteRect(index, change.rect));
       else if (change.op === 'color') recolor(annot, change.color);
+      else if (change.op === 'width') annot.setBorderWidth(change.width);
       else {
         annot.setContents(change.contents);
-        if (change.rect) annot.setRect(absoluteRect(index, change.rect));
+        if (change.rect) annot.setRect(fitText(annot, absoluteRect(index, change.rect), true));
       }
-      annot.setModificationDate(new Date());
-      annot.update();
+      redraw(annot);
     }
   }
 }
 
-/** Dates and draws a new annotation. mupdf leaves the dates out. */
-function made(annot: mupdf.PDFAnnotation): void {
+/** Dates and draws again an annotation that changed. */
+function redraw(annot: mupdf.PDFAnnotation): void {
+  annot.setModificationDate(new Date());
+  annot.update();
+}
+
+/** Deletes `annot` from `page` and lets go of it, as the page no longer lists it for withPage to let go of. */
+function remove(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation): void {
+  page.deleteAnnotation(annot);
+  annot.destroy();
+}
+
+/** Dates and draws a new annotation, and gives its number. mupdf leaves the dates out. */
+function made(annot: mupdf.PDFAnnotation): number {
   try {
     const now = new Date();
     annot.setCreationDate(now);
     annot.setModificationDate(now);
     annot.update();
+    return refOf(annot);
   } finally {
     annot.destroy();
   }
@@ -831,6 +904,97 @@ function recolor(annot: mupdf.PDFAnnotation, color: Color): void {
   } else {
     annot.setColor(color);
   }
+}
+
+/**
+ * Writes how wide the Korean font draws U+0020 to U+007E into the Korean
+ * font entries of the appearances on `page`. mupdf names the font (Batang)
+ * without any widths, which leaves digits, spaces and signs among Korean text
+ * one em wide and far apart; the font itself still stays out of the file.
+ */
+function addKoreanWidths(page: mupdf.PDFPage): void {
+  for (const annot of [...page.getAnnotations(), ...page.getWidgets()]) {
+    const obj = annot.getObject();
+    try {
+      obj.get('AP', 'N', 'Resources', 'Font').forEach((font) => {
+        if (font.get('BaseFont').asName() !== 'Batang' || font.get('Encoding').asName() !== 'UniKS-UTF16-H') return;
+        const cid = font.get('DescendantFonts', 0);
+        // this encoding gives U+0020 to U+007E the characters 1 to 95
+        if (cid.get('W').isNull()) cid.put('W', [1, koreanWidths]);
+      });
+    } finally {
+      obj.destroy();
+    }
+  }
+}
+
+/** Line height in a text box, in ems: mupdf's, and the viewer's editor's. */
+const LEADING = 1.2;
+/** Points added to a text box widened for its text, so that rounding does not wrap it after all. */
+const SLACK = 1;
+/** Letters mupdf writes in a Korean, Japanese or Chinese font and lays out one em wide. */
+const CJK_LETTER = /[\p{sc=Hangul}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Bopomofo}\p{sc=Han}]/u;
+/** CJK punctuation and full-width forms, which mupdf counts as Chinese letters. */
+const CJK_SIGN = /[\u3000-\u303f\uff01-\uffee]/u;
+/** Characters of no script, as digits, spaces and signs, which go with the letters before them. */
+const NO_SCRIPT = /[\p{sc=Common}\p{sc=Inherited}]/u;
+/** The font mupdf measures the other letters of a text box with. */
+let helvetica: mupdf.Font | undefined;
+
+/**
+ * Fits `rect`, for the text box `annot`, to how mupdf lays out its text, which
+ * runs wider than the viewer's editor showed it: one em for each Korean letter
+ * and each digit, space or sign among them, and a new line only at a space.
+ * The box widens until no word runs past its edge, or with `wrap` false until
+ * no line wraps, and grows down until its last line shows.
+ */
+function fitText(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect, wrap: boolean): mupdf.Rect {
+  const text = annot.getContents();
+  const size = annot.getDefaultAppearance().size || 12; // mupdf's size for a text box without one
+  const pad = 2 * annot.getBorderWidth(); // mupdf keeps the text this far in from the edges
+  const widest = Math.max(0, ...lineWidths(text, size, wrap ? x1 - x0 - 2 * pad : Infinity));
+  if (widest > x1 - x0 - 2 * pad) x1 = x0 + widest + 2 * pad + SLACK;
+  const lines = lineWidths(text, size, x1 - x0 - 2 * pad).length;
+  return [x0, y0, x1, Math.max(y1, y0 + lines * LEADING * size + 2 * pad)];
+}
+
+/** How wide each line is that mupdf breaks `text` into in `maxw` points (pdf-appearance.c, break_string). */
+function lineWidths(text: string, size: number, maxw: number): number[] {
+  const chars = [...text];
+  const widths: number[] = [];
+  for (let at = 0; at < chars.length; ) {
+    // a line starts in the script of its first character that has one, looking on to the end of the text
+    let cjk = CJK_LETTER.test(chars.slice(at).find((c) => !NO_SCRIPT.test(c)) ?? '');
+    let x = 0;
+    let space = 0; // where the next line starts if this one breaks: after its last space
+    let spaceX = 0;
+    let end = chars.length;
+    for (let i = at; i < chars.length; i++) {
+      const c = chars[i];
+      if (c === '\n' || c === '\r') {
+        end = i + 1;
+        break;
+      }
+      if (CJK_SIGN.test(c) || CJK_LETTER.test(c)) cjk = true;
+      else if (!NO_SCRIPT.test(c)) cjk = false;
+      if (c === ' ') [space, spaceX] = [i + 1, x];
+      x += (cjk ? 1 : advance(c)) * size;
+      // the first word stays on its line however long it is
+      if (space && x > maxw) {
+        [end, x] = [space, spaceX];
+        break;
+      }
+    }
+    widths.push(x);
+    at = end;
+  }
+  return widths;
+}
+
+/** How wide Helvetica draws `c`, in ems. */
+function advance(c: string): number {
+  helvetica ??= new mupdf.Font('Helvetica');
+  return helvetica.advanceGlyph(helvetica.encodeCharacter(c.codePointAt(0)!));
 }
 
 /** The quad of an upright rectangle: upper left, upper right, lower left, lower right. */

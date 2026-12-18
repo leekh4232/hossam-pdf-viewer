@@ -231,6 +231,11 @@ export class PageView {
     this.renderNext();
   }
 
+  /** Settles once page `i` shows a picture with all its changes, so what stood in for one can go. */
+  drawn(i: number): Promise<void> {
+    return new Promise((resolve) => this.slots[i].box.addEventListener('drawn', () => resolve(), { once: true }));
+  }
+
   /** Puts a mark over `rect` of page `i`, in the page's layer called `name`. */
   mark(i: number, name: string, rect: Rect): HTMLSpanElement {
     const mark = document.createElement('span');
@@ -395,6 +400,7 @@ export class PageView {
     slot.canvas ??= slot.box.appendChild(document.createElement('canvas'));
     drawBitmap(slot.canvas, bitmap);
     slot.scale = scale;
+    if (scale) slot.box.dispatchEvent(new Event('drawn')); // 0 for a picture from before a change
     if (slot.layered) return;
     slot.layered = true;
     this.addLinks(i);
