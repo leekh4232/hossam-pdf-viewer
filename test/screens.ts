@@ -1255,9 +1255,23 @@ try {
     for (let i = 0; i < 'XG 상자'.length; i++) await viewer.keyboard.press('ArrowLeft');
     await viewer.keyboard.press('Delete');
     assert.equal(await text(viewer, '.tbox'), 'G 상자');
+    // closing it keeps the text: the page is drawn again, the boxes over it are made again, and the box opens again with it
+    await viewer.evaluate(() => {
+      const page = document.querySelector('.page')!;
+      page.querySelectorAll('.hit').forEach((hit) => hit.setAttribute('data-before', ''));
+      (window as unknown as { redrawn: Promise<void> }).redrawn = new Promise((resolve) => page.addEventListener('drawn', () => resolve(), { once: true }));
+    });
     await viewer.keyboard.press('Escape');
     await viewer.locator('.tbox').waitFor({ state: 'detached' });
+    await viewer.evaluate(() => (window as unknown as { redrawn: Promise<void> }).redrawn);
+    await viewer.locator('.hit[data-before]').first().waitFor({ state: 'detached' });
     await waitForCount(hits(), 6);
+    await shot(viewer, 'text-box-redrawn');
+    await viewer.mouse.click(...at(80, 567));
+    await viewer.locator('.tbox').waitFor();
+    assert.equal(await text(viewer, '.tbox'), 'G 상자');
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('.tbox').waitFor({ state: 'detached' });
     await viewer.keyboard.press('Escape');
     await picked.waitFor({ state: 'detached' });
     await viewer.keyboard.press('Escape');
