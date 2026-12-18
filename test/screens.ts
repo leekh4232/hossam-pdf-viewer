@@ -744,6 +744,9 @@ try {
   });
 
   await check('최근 문서', async () => {
+    // the page read last comes back with the document (읽던 쪽), kept half a second after it changed
+    const read = await text(viewer, '#doc-sub');
+    await viewer.waitForTimeout(600);
     await viewer.goto(viewerUrl);
     await viewer.locator('#recent .lrow').first().waitFor();
     assert.deepEqual(await viewer.locator('#recent .lrow .n').allInnerTexts(), ['Urban garden guide.pdf']);
@@ -751,6 +754,11 @@ try {
     await viewer.locator('#recent .lrow').first().click();
     await firstPicture(viewer);
     assert.equal(await text(viewer, '#doc-name'), 'Urban garden guide.pdf');
+    await pageShown(viewer, read);
+    // the checks after this one work on the first page
+    await viewer.locator('.thumb').first().click();
+    await pageShown(viewer, '1 / 3쪽');
+    return `${read}에서 다시 열림`;
   });
 
   // ---------- notes and marks (S6, S7, S9, S26) ----------
@@ -1690,6 +1698,14 @@ try {
     await viewer.locator('#toast').waitFor();
     assert.equal(await text(viewer, '#toast span'), '문서를 만든 사람이 글 복사를 막아 두었습니다.');
     await shot(viewer, 'copy-blocked');
+    // 고른 글 번역 takes the text out of the document too, so it gets a lock as 인쇄 does and only says why
+    const translate = viewer.locator('#tr-btn');
+    assert.equal(await translate.getAttribute('aria-disabled'), 'true');
+    assert.equal(await translate.getAttribute('title'), '고른 글 번역 (권한 없음)');
+    assert.ok(await viewer.locator('#tr-lock').isVisible());
+    await translate.click({ force: true }); // Playwright waits for a button marked aria-disabled to be enabled
+    await toastSays('문서를 만든 사람이 글 복사를 막아 두었습니다.');
+    assert.ok(await viewer.locator('#tr-pop').isHidden());
   });
 
   await check('잠긴 쪽 편집', async () => {
@@ -1749,6 +1765,7 @@ try {
     assert.equal(await markup.getAttribute('aria-disabled'), 'false');
     // printing is open again: the button, the menu row and the note of the browser's own 인쇄…
     for (const control of ['#print-btn', '#more-menu [data-act=print]']) assert.equal(await viewer.locator(control).getAttribute('aria-disabled'), 'false');
+    assert.ok(await viewer.locator('#tr-lock').isHidden());
     assert.match((await viewer.locator('#print-note').textContent())!, /^이 화면은 인쇄하지 않습니다\./);
     await shot(viewer, 'unlocked');
     await selectFirstLine(viewer);

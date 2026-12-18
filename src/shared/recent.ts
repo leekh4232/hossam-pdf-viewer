@@ -3,11 +3,20 @@
 // address is kept by its address; one picked or dropped, by its file handle,
 // which needs the user's leave again before the file can be read. `locked`
 // marks a document that asks for a password to open; the password itself is
-// never kept.
+// never kept. `place` is where the document was being read, so it opens there
+// again (읽던 쪽).
 
 import { read, write } from './db.ts';
 
-export type Recent = { id: string; name: string; openedAt: number; url?: string; handle?: FileSystemFileHandle; locked?: boolean };
+/**
+ * Where a document is being read: the page in the middle of the view and how
+ * far down it the middle is, from 0 at its top to 1 at its bottom, and the
+ * zoom: fit to the width or to the page, or a zoom of its own (`zoom`, 1 for 100%).
+ */
+export type Place = { page: number; within: number; fit: 'width' | 'page' | 'none'; zoom: number };
+export type Recent = { id: string; name: string; openedAt: number; url?: string; handle?: FileSystemFileHandle; locked?: boolean; place?: Place };
+/** Where a document came from, kept in the list so it can be opened again. */
+export type Source = Pick<Recent, 'url' | 'handle'>;
 
 /** Documents kept; older ones are dropped. */
 const KEEP = 20;
@@ -22,20 +31,41 @@ export async function recentById(id: string): Promise<Recent | undefined> {
   return read('recent', (recent) => recent.get(id));
 }
 
+/** The entry in `list` of the same address as `source`, or else of the same file. */
+async function sameIn(list: Recent[], { url, handle }: Source): Promise<Recent | undefined> {
+  if (url) return list.find((old) => old.url === url);
+  if (handle) return list[(await Promise.all(list.map((old) => old.handle?.isSameEntry(handle).catch(() => false)))).indexOf(true)];
+}
+
+/** The entry of the document from `source`, undefined when the list has none. */
+export async function recentOf(source: Source): Promise<Recent | undefined> {
+  return sameIn(await recentList(), source);
+}
+
 /**
- * Puts a document first in the list; the same address or file moves up
- * instead of coming twice, keeping what it had: the file a document opened
- * by its address was saved to (S19) stays with it.
+ * Puts a document first in the list and gives the id of its entry; the same
+ * address or file moves up instead of coming twice, keeping what it had: the
+ * file a document opened by its address was saved to (S19) stays with it, and
+ * so does where it was being read.
  */
-export async function remember(doc: Pick<Recent, 'name' | 'url' | 'handle' | 'locked'>): Promise<void> {
+export async function remember(doc: Pick<Recent, 'name' | 'url' | 'handle' | 'locked'>): Promise<string> {
   const list = await recentList();
-  const { url, handle } = doc;
-  let same: Recent | undefined;
-  if (url) same = list.find((old) => old.url === url);
-  else if (handle) same = list[(await Promise.all(list.map((old) => old.handle?.isSameEntry(handle).catch(() => false)))).indexOf(true)];
+  const same = await sameIn(list, doc);
+  const id = same?.id ?? crypto.randomUUID();
   await write('recent', (recent) => {
-    recent.put({ ...same, ...doc, id: same?.id ?? crypto.randomUUID(), openedAt: Date.now() } satisfies Recent);
+    recent.put({ ...same, ...doc, id, openedAt: Date.now() } satisfies Recent);
     for (const old of list.filter((r) => r !== same).slice(KEEP - 1)) recent.delete(old.id);
+  });
+  return id;
+}
+
+/** Keeps where the document of entry `id` is being read; an entry dropped from the list meanwhile stays dropped. */
+export function keepPlace(id: string, place: Place): Promise<void> {
+  return write('recent', (recent) => {
+    const entry = recent.get(id);
+    entry.onsuccess = () => {
+      if (entry.result) recent.put({ ...entry.result, place });
+    };
   });
 }
 

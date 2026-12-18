@@ -59,9 +59,9 @@ export class TextSelection {
     });
   }
 
-  /** Where the selected text is, once the mouse is up; null for none. */
-  get current(): { page: number; rects: Rect[] } | null {
-    return this.dragging || !this.rects.length ? null : { page: this.page, rects: this.rects };
+  /** Where the selected text is, and the text, once the mouse is up; null for none. */
+  get current(): { page: number; rects: Rect[]; text: string } | null {
+    return this.dragging || !this.rects.length ? null : { page: this.page, rects: this.rects, text: this.text };
   }
 
   clear(): void {

@@ -54,6 +54,7 @@
   <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
   <symbol id="i-unfull" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol>
   <symbol id="i-present" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M10.5 8.5v4l3.5-2z"/></symbol>
+  <symbol id="i-translate" viewBox="0 0 24 24"><path d="M3 6h10M8 4v2M11 6c-1 4-4 7-8 8.5M5.5 9.5c1.5 2 3.5 3.5 6 4.5"/><path d="M13 20l3.5-9 3.5 9M14.2 17h4.6"/></symbol>
   <!-- the sepia reading theme: white paper becomes #f4ecd8 and black ink #4a3b28, as in the mockup -->
   <filter id="sepia" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".6667 0 0 0 .2902 0 .6941 0 0 .2314 0 0 .6902 0 .1569 0 0 0 1 0"/></filter>
 </svg>
@@ -71,6 +72,7 @@
       <span class="tsep"></span>
       <button type="button" class="ibtn" id="find-btn" aria-label="찾기" title="찾기"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
       <label class="inp" id="find-box" hidden><svg class="ic sm" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="find-input" aria-label="문서에서 찾기" placeholder="찾기" autocomplete="off" spellcheck="false"></label>
+      <button type="button" class="ibtn hide-n" id="tr-btn" aria-label="고른 글 번역" title="고른 글 번역"><svg class="ic" aria-hidden="true"><use href="#i-translate"/></svg><svg class="ic lockb" id="tr-lock" aria-hidden="true" hidden><use href="#i-lock"/></svg></button>
       <button type="button" class="ibtn" id="view-btn" aria-label="보기 설정" title="보기 설정" aria-haspopup="menu" popovertarget="view-menu"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg></button>
       <button type="button" class="ibtn hide-n" id="print-btn" aria-label="인쇄" title="인쇄"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg><svg class="ic lockb" id="print-lock" aria-hidden="true" hidden><use href="#i-lock"/></svg></button>
       <button type="button" class="ibtn" id="save-btn" aria-label="저장" title="저장"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lbl">저장</span></button>
@@ -232,9 +234,20 @@
   <button type="button" class="r" role="menuitem" data-act="secure"><span class="l">암호와 권한…</span></button>
   <button type="button" class="r" role="menuitem" data-act="print"><span class="l">인쇄…</span><span class="kbd">⌘P</span></button>
   <button type="button" class="r" role="menuitem" data-act="capture"><span class="l">영역 캡처</span></button>
+  <button type="button" class="r" role="menuitem" data-act="translate"><span class="l">고른 글 번역</span></button>
   <button type="button" class="r" role="menuitem" data-act="close"><span class="l">문서 닫기</span></button>
   <hr>
   <button type="button" class="r" role="menuitem" data-act="settings"><span class="l">환경 설정</span></button>
+</div>
+
+<div class="pop" id="tr-pop" popover aria-labelledby="tr-head">
+  <h4 id="tr-head">번역</h4>
+  <p id="tr-note" role="status"></p>
+  <textarea id="tr-out" aria-labelledby="tr-head" readonly hidden></textarea>
+  <div class="acts" id="tr-acts" hidden>
+    <button type="button" class="btn" id="tr-copy">복사</button>
+    <button type="button" class="btn main" id="tr-get">내려받기</button>
+  </div>
 </div>
 
 <div id="print-out"></div>

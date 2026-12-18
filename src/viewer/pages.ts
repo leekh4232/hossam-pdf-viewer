@@ -13,6 +13,8 @@ import type { PdfWorker } from './worker-client.ts';
 /** How the zoom follows the window: fit the widest page, fit a whole page, or stay put. */
 export type Fit = 'width' | 'page' | 'none';
 export type Layout = 'single' | 'continuous' | 'two';
+/** A spot on a page: the page, and how far down it, from 0 at its top to 1 at its bottom. */
+export type Spot = { page: number; within: number };
 
 type Range = [first: number, last: number];
 
@@ -101,6 +103,13 @@ export class PageView {
     return this.tops.length ? pageAt(this.tops, this.scroller.scrollTop + this.scroller.clientHeight / 2) : 0;
   }
 
+  /** The spot in the middle of the view. */
+  get spot(): Spot {
+    const page = this.page;
+    const s = this.scroller;
+    return { page, within: this.tops.length ? (s.scrollTop + s.clientHeight / 2 - this.tops[page]) / this.heights[page] : 0 };
+  }
+
   show(doc: number, sizes: PageSize[]): void {
     this.clear();
     this.doc = doc;
@@ -174,6 +183,15 @@ export class PageView {
     const s = this.scroller;
     if (y !== null) s.scrollTop = this.tops[i] + y * this.zoom * PX_PER_PT - LEAD;
     else s.scrollTop = this.layout === 'single' || i === 0 ? 0 : this.tops[i] - MARGIN;
+    this.update();
+  }
+
+  /** Scrolls a spot, as `spot` gives it, to the middle of the view. */
+  goToSpot({ page, within }: Spot): void {
+    if (!this.hasPages) return;
+    const i = Math.max(0, Math.min(this.slots.length - 1, page));
+    if (this.layout === 'single' && i !== this.single) this.showSingle(i);
+    this.scroller.scrollTop = this.tops[i] + within * this.heights[i] - this.scroller.clientHeight / 2;
     this.update();
   }
 
@@ -289,8 +307,7 @@ export class PageView {
   private applyZoom(zoom: number): void {
     if (!this.hasPages) return;
     const s = this.scroller;
-    const page = this.page;
-    const within = this.tops.length ? (s.scrollTop + s.clientHeight / 2 - this.tops[page]) / this.heights[page] : 0;
+    const { page, within } = this.spot;
     const across = (s.scrollLeft + s.clientWidth / 2) / s.scrollWidth;
     this.zoom = zoom;
     const k = zoom * PX_PER_PT;

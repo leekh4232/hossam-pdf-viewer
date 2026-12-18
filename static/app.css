@@ -36,10 +36,10 @@ html,body{height:100%;margin:0}
 .ibtn[aria-pressed=true],body:has(#view-menu:popover-open) #view-btn,body:has(#more-menu:popover-open) #more-btn{background:var(--fill);color:var(--accent-text)}
 .ibtn[aria-disabled=true]{color:var(--label3)}
 .tools{display:flex;align-items:center;gap:10px;flex:none}
-/* 저장 stands out as a button with its name while there is something to save (S18); 인쇄 gets a small lock when denied */
+/* 저장 stands out as a button with its name while there is something to save (S18); 인쇄 and 고른 글 번역 get a small lock when denied */
 #save-btn:not(.main) .lbl{display:none}
 #save-btn.main .ic{width:14px;height:14px}
-#print-btn{position:relative}
+#print-btn,#tr-btn{position:relative}
 .lockb{position:absolute;right:1px;bottom:1px;width:11px;height:11px;stroke-width:2.2}
 .inp{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border:1px solid var(--sep);border-radius:6px;background:var(--bg);color:var(--label)}
 .inp:focus-within{outline:2px solid var(--accent);outline-offset:1px}
@@ -357,6 +357,13 @@ body:has(> .sheet[open]) .empty{visibility:hidden}
 .state.ok{color:var(--green)}
 .state.low{color:var(--orange)}
 .state.no{color:var(--red)}
+
+/* ---------- 고른 글 번역 ----------
+   No mockup board has it: a card like the others at the top right of the
+   document area, with the translation in a box its text can be chosen from. */
+#tr-pop{position-anchor:--doc;inset:auto;top:calc(anchor(top) + 12px);right:calc(anchor(right) + 16px);width:320px}
+#tr-out{display:block;width:100%;max-height:240px;margin:4px 0 0;padding:6px 8px;border:1px solid var(--sep);border-radius:6px;background:var(--bg);resize:none;field-sizing:content;line-height:18px}
+#tr-pop .acts{display:flex;justify-content:flex-end;gap:8px;margin:10px 0 0}
 
 /* ---------- note at the bottom (S12) ----------
    Centered under the document area (--doc), whether or not the sidebar shows. */
