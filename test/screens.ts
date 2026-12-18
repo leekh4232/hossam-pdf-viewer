@@ -654,9 +654,15 @@ try {
     await toastSays(`${ADDED}에서 3쪽을 넣었습니다`);
     assert.deepEqual(await where('.new'), [4, 5, 6]);
     assert.ok(await viewer.locator('#drop-hint').isHidden());
-    await waitForCount(viewer.locator('#grid .new canvas'), 3);
+    await waitForCount(viewer.locator('#grid .new .mini canvas'), 3);
+    assert.deepEqual(await viewer.locator('#grid .badge').allTextContents(), ['새로 넣음', '새로 넣음', '새로 넣음']);
     await shot(viewer, 'pages-dropped');
-    await undoByToast();
+    // the labels go after a while, and the pictures stay
+    await viewer.waitForFunction(() => !document.querySelector('#grid .badge'));
+    const drawn = await where(':has(.mini canvas)');
+    assert.deepEqual([4, 5, 6].filter((page) => !drawn.includes(page)), []);
+    await shot(viewer, 'pages-dropped-later');
+    await viewer.click('#undo-btn'); // the toast and its undo have gone by now
     await waitForCount(cells, 12);
   });
 

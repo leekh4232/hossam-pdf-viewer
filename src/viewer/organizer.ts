@@ -255,7 +255,8 @@ export class Organizer {
     const items = this.items.slice(at, at + count);
     for (const item of items) {
       item.classList.add('new');
-      item.prepend(Object.assign(document.createElement('span'), { className: 'badge', textContent: '새로 넣음' }));
+      // after the picture: Thumbs draws each page into its item's first child
+      item.append(Object.assign(document.createElement('span'), { className: 'badge', textContent: '새로 넣음' }));
     }
     setTimeout(() => {
       for (const item of items) {
