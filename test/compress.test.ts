@@ -9,7 +9,7 @@ import * as mupdf from 'mupdf';
 import type { Change, Color, Lock } from '../src/shared/protocol.ts';
 import { reduction } from '../src/viewer/compress.ts';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, lockedPdf, saved } from './fixtures.ts';
+import { bookletPdf, lockedPdf, redOverBluePng, saved } from './fixtures.ts';
 
 // as the worker does, for the Korean text of the notes
 engine.useKoreanFont(readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url)));
@@ -19,7 +19,7 @@ const YELLOW: Color = [1, 0.84, 0.04];
 const RED: Color = [1, 0.23, 0.19];
 const BLUE: Color = [0.04, 0.52, 1];
 
-/** Every kind of annotation the viewer makes: a note, text marks, a text box, shapes, pen and highlighter drawings, and a signature, which is a drawing too. */
+/** Every kind of annotation the viewer makes: a note, text marks, a text box, shapes, pen, highlighter and pencil drawings, a signature, which is a drawing too, and a picture. */
 const CHANGES: Change[] = [
   { op: 'note', page: 0, at: [400, 300], color: YELLOW, contents: '물은 일주일에 두 번' },
   { op: 'mark', page: 0, kind: 'Highlight', rects: [[72, 140, 300, 152]], color: YELLOW },
@@ -32,8 +32,10 @@ const CHANGES: Change[] = [
   { op: 'ink', page: 2, strokes: [[[100, 700], [200, 720], [300, 700]]], color: RED, width: 3, opacity: 1 },
   { op: 'ink', page: 2, strokes: [[[100, 650], [300, 650]]], color: YELLOW, width: 12, opacity: 0.4 },
   { op: 'ink', page: 2, strokes: [[[350, 740], [380, 720], [410, 750]], [[420, 730], [460, 735]]], color: [0, 0, 0], width: 1.5, opacity: 1 },
+  { op: 'ink', page: 2, strokes: [[[100, 600], [200, 615], [300, 600]]], color: [0.2, 0.2, 0.2], width: 2, opacity: 1, pencil: true },
+  { op: 'image', page: 2, rect: [350, 560, 470, 620], angle: 30, data: redOverBluePng() },
 ];
-const KINDS = [['Text', 'Highlight', 'Underline', 'StrikeOut'], ['FreeText', 'Square', 'Circle', 'Line'], ['Ink'], []];
+const KINDS = [['Text', 'Highlight', 'Underline', 'StrikeOut'], ['FreeText', 'Square', 'Circle', 'Line'], ['Ink', 'Stamp'], []];
 
 const SIDE = 64;
 /** A picture SIDE pixels square in RGB. */
@@ -73,11 +75,11 @@ function reopen(bytes: Uint8Array, password = ''): mupdf.PDFDocument {
   return doc;
 }
 
-/** What the viewer shows of the open document: its annotations without their object numbers, its outline, the first page's links, and every page drawn. */
+/** What the viewer shows of the open document: its annotations without the object numbers of them and of their pictures, its outline, the first page's links, and every page drawn. */
 function shown() {
   const annots = engine.list();
   return {
-    annots: annots.map((page) => page.map(({ ref, ...annot }) => annot)),
+    annots: annots.map((page) => page.map(({ ref, picture, ...annot }) => ({ ...annot, picture: picture && { ...picture, source: 0 } }))),
     outline: engine.outline(),
     links: engine.links(0),
     pages: annots.map((_, i) => engine.render(i, 1).pixels),
