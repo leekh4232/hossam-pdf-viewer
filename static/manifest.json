@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Hossam PDF Viewer",
+  "short_name": "Hossam PDF",
+  "version": "0.1.0",
+  "description": "PDF를 읽고, 메모하고, 펜으로 판서합니다",
+  "minimum_chrome_version": "125",
+  "action": {
+    "default_title": "Hossam PDF Viewer",
+    "default_popup": "popup.html"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": ["activeTab", "webNavigation"],
+  "host_permissions": ["file:///*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self';"
+  }
+}

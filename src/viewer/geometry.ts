@@ -1,0 +1,59 @@
+// Page geometry for continuous scrolling: zoom steps, fitting, render size and
+// which pages a scroll position shows.
+
+/** CSS pixels per PDF point at 100%: 72 points and 96 CSS pixels are both one inch. */
+export const PX_PER_PT = 96 / 72;
+const MIN_ZOOM = 0.1;
+const MAX_ZOOM = 8;
+/** The zoom levels ⌘+ and ⌘- move through. */
+const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5, 6, 8];
+/** Largest page picture in device pixels: 4096 × 4096, 64 MB as RGBA. */
+const MAX_PIXELS = 4096 * 4096;
+
+export function clampZoom(zoom: number): number {
+  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
+}
+
+/** The next level above (`dir` 1) or below (`dir` -1) the current zoom. */
+export function stepZoom(zoom: number, dir: 1 | -1): number {
+  const next = dir > 0 ? STEPS.find((s) => s > zoom + 1e-6) : STEPS.findLast((s) => s < zoom - 1e-6);
+  return next ?? clampZoom(zoom);
+}
+
+/** Zoom at which a page `widthPt` wide fills `available` CSS pixels. */
+export function fitWidth(available: number, widthPt: number): number {
+  return clampZoom(available / (widthPt * PX_PER_PT));
+}
+
+/** Zoom at which a whole page fits in the available box. */
+export function fitPage(availableW: number, availableH: number, widthPt: number, heightPt: number): number {
+  return clampZoom(Math.min(availableW / (widthPt * PX_PER_PT), availableH / (heightPt * PX_PER_PT)));
+}
+
+/**
+ * Device pixels per point to render a page with: sharp on this screen, but
+ * never more than MAX_PIXELS for the page, so a deep zoom cannot exhaust memory.
+ */
+export function renderScale(zoom: number, dpr: number, widthPt: number, heightPt: number): number {
+  return Math.min(zoom * PX_PER_PT * dpr, Math.sqrt(MAX_PIXELS / (widthPt * heightPt)));
+}
+
+/** Index of the page whose box, with the gap below it, contains `y`. `tops` is ascending. */
+export function pageAt(tops: readonly number[], y: number): number {
+  let lo = 0;
+  let hi = tops.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (tops[mid] <= y) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/** First and last page that overlap the span from `top` to `bottom`. */
+export function visibleRange(tops: readonly number[], heights: readonly number[], top: number, bottom: number): [number, number] {
+  let first = pageAt(tops, top);
+  // `top` in the gap below a page: that page is already out of view
+  if (tops[first] + heights[first] <= top && first < tops.length - 1) first++;
+  return [first, Math.max(first, pageAt(tops, bottom))];
+}

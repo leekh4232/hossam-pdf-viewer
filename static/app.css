@@ -1,0 +1,97 @@
+/* Colors and parts taken from the confirmed mockup (mockup/index.html).
+   Colors are set only on .hpv: light values, then dark values when the
+   computer is in dark mode. */
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+[hidden]{display:none!important}
+
+.hpv{--bg:#ffffff;--bg2:#f5f5f7;--canvas:#e3e3e8;--label:#1d1d1f;--label2:rgba(60,60,67,.78);--label3:rgba(60,60,67,.45);
+  --sep:rgba(60,60,67,.18);--fill:rgba(120,120,128,.16);--fill2:rgba(120,120,128,.1);--accent:#0071ec;--accent-text:#0062ce;--on-accent:#fff;
+  --red:#d70015;--orange:#c55300;--sheet:#ffffff;--dim:rgba(0,0,0,.22);--paper:#ffffff;
+  --shadow:0 1px 3px rgba(0,0,0,.12),0 8px 24px rgba(0,0,0,.08);
+  --font:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Segoe UI","Malgun Gothic",sans-serif;
+  color:var(--label);background:var(--bg);font:13px/18px var(--font)}
+@media (prefers-color-scheme:dark){
+  .hpv{--bg:#1e1e20;--bg2:#2a2a2d;--canvas:#111113;--label:#f5f5f7;--label2:rgba(235,235,245,.72);--label3:rgba(235,235,245,.4);
+    --sep:rgba(84,84,88,.65);--fill:rgba(120,120,128,.32);--fill2:rgba(120,120,128,.2);--accent:#0a7cf0;--accent-text:#4aa3ff;--on-accent:#fff;
+    --red:#ff6961;--orange:#ffb340;--sheet:#2a2a2d;--dim:rgba(0,0,0,.45);--paper:#f7f7f5;
+    --shadow:0 1px 3px rgba(0,0,0,.5),0 10px 30px rgba(0,0,0,.4)}
+}
+.hpv button{font:inherit;color:inherit}
+.hpv :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.ic{width:17px;height:17px;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.ic.sm{width:14px;height:14px}
+
+/* ---------- viewer window ---------- */
+.app{display:flex;flex-direction:column;height:100vh}
+.tb{display:flex;align-items:center;gap:10px;height:52px;padding:0 12px;overflow:hidden;border-bottom:1px solid var(--sep);background:var(--bg2);flex:none;min-width:0}
+.tb .title{min-width:0;flex:0 1 auto;margin-right:auto}
+.tb .title b{display:block;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb .title small{display:block;color:var(--label2);font-size:11px;line-height:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ibtn{display:inline-grid;place-items:center;min-width:28px;height:28px;padding:0 6px;border:0;border-radius:6px;background:transparent;flex:none}
+.ibtn:hover{background:var(--fill2)}
+body:has(#view-menu:popover-open) #view-btn{background:var(--fill);color:var(--accent-text)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border:1px solid var(--sep);border-radius:7px;background:var(--bg);white-space:nowrap;flex:none}
+.btn.main{border-color:transparent;background:var(--accent);color:var(--on-accent);font-weight:600}
+
+/* The scroll area. .main is the offset parent of the page boxes, so their
+   offsetTop and the scrollTop of .main use the same coordinates. */
+.main{position:relative;flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;background:var(--canvas)}
+.main:focus{outline:none}
+.pages{display:flex;flex-direction:column;align-items:center;gap:18px;width:max-content;min-width:100%;padding:22px 16px}
+.page{position:relative;flex:none;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.18)}
+.page canvas{display:block;width:100%;height:100%}
+
+/* ---------- empty viewer ---------- */
+.empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;padding:24px;text-align:center}
+.dropzone{display:grid;justify-items:center;gap:8px;width:360px;max-width:100%;padding:34px 24px;border:2px dashed var(--label3);border-radius:16px;color:var(--label2)}
+.dropzone.over{border-color:var(--accent)}
+.dropzone .ic{width:40px;height:40px;stroke-width:1.2;color:var(--label3)}
+.dropzone b{color:var(--label);font-size:15px}
+
+/* ---------- view menu ----------
+   A popover in the top layer, placed under its button with anchor positioning. */
+#view-btn{anchor-name:--view-btn}
+#view-menu{position-anchor:--view-btn;inset:auto;top:anchor(bottom);right:anchor(right)}
+.menu{min-width:210px;margin:4px 0 0;padding:5px;border-radius:10px;border:1px solid var(--sep);background:var(--sheet);color:var(--label);box-shadow:var(--shadow)}
+.menu .hd{padding:4px 8px 2px;font-size:11px;color:var(--label2);font-weight:600}
+.menu .r{display:flex;align-items:center;gap:8px;width:100%;min-height:28px;padding:2px 8px;border:0;border-radius:5px;background:transparent;text-align:left}
+.menu .r:hover,.menu .r:focus-visible{background:var(--accent);color:var(--on-accent);outline:none}
+.menu .r .ck{width:14px;flex:none}
+.menu .r[aria-checked=false] .ck .ic{visibility:hidden}
+.menu .r .l{flex:1;min-width:0}
+.menu .r .kbd{color:var(--label2)}
+.menu .r:hover .kbd,.menu .r:focus-visible .kbd{color:inherit}
+
+/* ---------- sheets ----------
+   Modal <dialog>s. A plain sheet hangs from the toolbar; a centered one sits in
+   the middle. The backdrop is the mockup's .dim layer. */
+.sheet{width:400px;max-width:calc(100% - 32px);margin:52px auto auto;padding:20px;border:0;border-radius:0 0 12px 12px;background:var(--sheet);color:var(--label);box-shadow:var(--shadow)}
+.sheet::backdrop{background:var(--dim)}
+.sheet.center{width:300px;margin:auto;border-radius:12px;text-align:center}
+/* behind a sheet the window is empty, as in the mockup (S28) */
+body:has(> .sheet[open]) .empty{visibility:hidden}
+.sheet h3{margin:0 0 6px;font-size:14px}
+.sheet p{margin:0 0 12px;color:var(--label2)}
+.sheet .acts{display:flex;flex-direction:column;gap:6px;margin-top:16px}
+.sheet .acts .btn{width:100%}
+.sheet .appicon{width:48px;height:48px;margin:0 auto 10px;border-radius:12px;display:grid;place-items:center;background:var(--fill2);color:var(--accent-text)}
+.sheet .appicon.warn{color:var(--orange)}
+.sheet .appicon .ic{width:26px;height:26px}
+
+/* ---------- toolbar popup ---------- */
+.popup{width:340px}
+.popup header{display:flex;align-items:center;gap:10px;padding:14px 16px}
+.popup header b{display:block}
+.popup header small{color:var(--label2)}
+.logo{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;background:linear-gradient(160deg,#3a8dff,#0059c9);color:#fff;flex:none}
+.logo .ic{width:19px;height:19px;stroke-width:1.8}
+/* a line above each shown section, so a hidden last one leaves no line at the bottom */
+.popup .sec{padding:12px 16px;border-top:1px solid var(--sep)}
+.popup .wide{width:100%}
+.popup .warnbox{display:flex;gap:8px;padding:10px;border-radius:8px;background:rgba(255,149,0,.14)}
+.popup .warnbox .ic{color:var(--orange)}
+.popup .warnbox p{margin:0 0 6px}
+.popup .warnbox .sub{color:var(--label2)}
+.lrow{display:flex;align-items:center;gap:10px;width:100%;min-height:30px;padding:0;border:0;background:none;text-align:left}
+.lrow .l{flex:1;min-width:0}

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Hossam PDF Viewer</title>
+<link rel="stylesheet" href="app.css">
+<script type="module" src="popup.js"></script>
+</head>
+<body class="hpv">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-view" viewBox="0 0 24 24"><rect x="6" y="3.5" width="12" height="17" rx="1.5"/><path d="M9 8h6M9 11h6M9 14h4"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7h6l2 2h10v10H3z"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/></symbol>
+</svg>
+
+<div class="popup">
+  <header>
+    <span class="logo"><svg class="ic" aria-hidden="true"><use href="#i-view"/></svg></span>
+    <span><b>Hossam PDF Viewer</b><small id="tab-info">이 탭: PDF 아님</small></span>
+  </header>
+  <div class="sec" id="tab-sec" hidden>
+    <button type="button" class="btn main wide" id="open-tab"><svg class="ic sm" aria-hidden="true"><use href="#i-view"/></svg>이 탭의 PDF를 뷰어로 열기</button>
+  </div>
+  <div class="sec">
+    <button type="button" class="lrow" id="open-file"><svg class="ic sm" aria-hidden="true"><use href="#i-open"/></svg><span class="l">파일 열기…</span></button>
+  </div>
+  <div class="sec" id="access-sec" hidden>
+    <div class="warnbox">
+      <svg class="ic" aria-hidden="true"><use href="#i-warn"/></svg>
+      <div>
+        <p><b>내 컴퓨터의 PDF를 자동으로 열지 못합니다</b></p>
+        <p class="sub">확장 설정에서 「파일 URL에 대한 액세스 허용」을 켜 주세요.</p>
+        <button type="button" class="btn" id="open-settings">확장 설정 열기</button>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
