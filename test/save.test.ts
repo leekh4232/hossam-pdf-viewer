@@ -7,7 +7,7 @@ import { after, test } from 'node:test';
 import * as mupdf from 'mupdf';
 import { fingerprint } from '../src/shared/kept.ts';
 import { GRANTS, type Change, type Color, type FileLock, type Lock, type Locks } from '../src/shared/protocol.ts';
-import { pageRange, rangeText } from '../src/viewer/print.ts';
+import { pageRange, printScale, rangeText } from '../src/viewer/print.ts';
 import { ago, changesOf, lockChoices, sizeLabel } from '../src/viewer/save.ts';
 import * as engine from '../src/worker/engine.ts';
 import { bookletPdf, lockedPdf, saved } from './fixtures.ts';
@@ -293,6 +293,12 @@ test('the times, sizes and page numbers the sheets show', async () => {
   assert.equal(rangeText([0, 1, 2, 4]), '1-3, 5');
   assert.equal(rangeText([3]), '4');
   assert.equal(rangeText(pageRange('5, 1-2, 4', 5)!), '1-2, 4-5');
+  // printing: A4 and A3 at the dots per inch asked for, a larger page within 25 million pixels
+  assert.equal(printScale(595, 842, 300), 300 / 72);
+  assert.equal(printScale(842, 1191, 300), 300 / 72);
+  assert.equal(printScale(595, 842, 150), 150 / 72);
+  const a2 = printScale(1191, 1684, 300);
+  assert.ok(a2 < 300 / 72 && Math.abs(1191 * 1684 * a2 ** 2 - 25e6) < 1, String(a2));
   // the key the kept changes and bookmarks of a file go by
   assert.equal(await fingerprint(new TextEncoder().encode('abc')), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
 });

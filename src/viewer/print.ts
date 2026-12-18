@@ -7,9 +7,11 @@ import type { PageSize } from '../shared/protocol.ts';
 import { drawBitmap, errorLine, formRow, freeCanvas, icon, isOn, recheck, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
-/** Pixels per inch the pages are drawn at for printing, as pdf.js does; and for a document that allows low resolution only. */
-const DPI = 150;
-const LOW_DPI = 72;
+/** Pixels per inch the pages are drawn at for printing; and for a document that allows low resolution only, Acrobat's low resolution. */
+const DPI = 300;
+const LOW_DPI = 150;
+/** The most pixels one page is drawn with, 100 MB of RGBA: A3 fits at 300 dpi, and a page that would not, such as A2, is drawn at fewer dots per inch. */
+const MAX_PIXELS = 25_000_000;
 const RANGES = [
   ['all', '전체'],
   ['page', '지금 쪽'],
@@ -102,9 +104,11 @@ export class Printer {
     const first = this.sizeOf(pages[0]);
     this.out.append(Object.assign(document.createElement('style'), { textContent: `@page{size:${first.width}pt ${first.height}pt;margin:0}` }));
     try {
+      // one page at a time: drawn, turned into a PNG, and its pixels let go of before the next
       for (const [k, page] of pages.entries()) {
         showToast(`인쇄할 쪽을 준비하는 중 · ${k + 1} / ${pages.length}`);
-        const bitmap = await this.worker.request('render', doc, { page, scale: dpi / 72, annots });
+        const { width, height } = this.sizeOf(page);
+        const bitmap = await this.worker.request('render', doc, { page, scale: printScale(width, height, dpi), annots });
         const canvas = document.createElement('canvas');
         drawBitmap(canvas, bitmap);
         const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
@@ -113,11 +117,11 @@ export class Printer {
         if (doc !== this.doc) return;
         const url = URL.createObjectURL(blob);
         urls.push(url);
-        const picture = Object.assign(new Image(), { src: url, alt: '' });
-        // the page's own size on paper: by its pixels alone, a page drawn at 72 dpi would print at 72/96 of it
-        const { width, height } = this.sizeOf(page);
+        const picture = new Image();
+        // the page's own size on paper: by its pixels alone (a CSS pixel is 1/96 inch), a page drawn at 300 dpi would print at 300/96 of it
         Object.assign(picture.style, { width: `${width}pt`, height: `${height}pt` });
-        await picture.decode();
+        // loading is waited for, as pdf.js does; decode() would unpack every page's pixels ahead of printing
+        await new Promise((resolve, reject) => Object.assign(picture, { onload: resolve, onerror: reject, src: url, alt: '' }));
         const sheet = document.createElement('div');
         sheet.append(picture);
         this.out.append(sheet);
@@ -133,6 +137,11 @@ export class Printer {
       this.busy = false;
     }
   }
+}
+
+/** Device pixels per point to draw a page of `width` by `height` points for printing at `dpi`, fewer for a page past MAX_PIXELS. */
+export function printScale(width: number, height: number, dpi: number): number {
+  return Math.min(dpi / 72, Math.sqrt(MAX_PIXELS / (width * height)));
 }
 
 /** Pages, counted from 0, from text such as 「1-3, 5」 or 「2~4」 counted from 1, in order and once each; null for anything else or a page the document lacks. */
