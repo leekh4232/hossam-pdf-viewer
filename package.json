@@ -10,7 +10,8 @@
     "zip": "node scripts/zip.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"test/**/*.test.ts\"",
-    "screens": "node test/screens.ts"
+    "screens": "node test/screens.ts",
+    "store-shots": "node test/store-shots.ts"
   },
   "devDependencies": {
     "@types/chrome": "^0.3.10",
