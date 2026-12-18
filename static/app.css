@@ -150,6 +150,12 @@ body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,
 [data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .layer.annots .hit{pointer-events:none}
 /* the text tool takes text boxes only, and opens a new one over the rest; a note still opens */
 [data-markup][data-markup-tool=text] .layer.annots .hit:not([data-kind=FreeText],.note){pointer-events:none}
+/* in 보기 a press picks a text box or a picture, or a drawing near its lines (markup.ts), where the document allows 메모·펜 (주인 요청 묶음 G) */
+body:not([data-markup],[data-no-annotate]) .layer.annots .hit.view:not([data-kind=Ink]){pointer-events:auto}
+body:not([data-markup],[data-no-annotate]) .layer.annots .hit.view path{pointer-events:stroke}
+.hit svg{display:block;width:100%;height:100%;overflow:visible}
+/* the lines take no press in the 메모·펜 mode, where the box around them does */
+.hit path{fill:none;stroke:transparent;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
 .preview{inset:0;width:100%;height:100%;overflow:visible}
 .preview path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .preview .erase{stroke:rgba(120,120,128,.4)}

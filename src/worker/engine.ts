@@ -841,7 +841,7 @@ const PICTURE_NAME = 'Image';
 /** The annotations and fillable form fields of page `index`. */
 export function overlay(index: number): Overlay {
   return withPage(index, (page) => ({
-    annots: page.getAnnotations().flatMap((annot) => annotOf(index, page, annot)),
+    annots: page.getAnnotations().flatMap((annot) => annotOf(index, page, annot, true)),
     fields: page.getWidgets().flatMap((widget) => fieldOf(index, widget)),
   }));
 }
@@ -882,7 +882,8 @@ function pageRefsOf(pdf: mupdf.PDFDocument): number[] {
   });
 }
 
-function annotOf(index: number, page: mupdf.PDFPage, annot: mupdf.PDFAnnotation): Annot[] {
+/** What the viewer knows of `annot`, with the lines of a drawing it edits when `lines`, which only the boxes over a page need. */
+function annotOf(index: number, page: mupdf.PDFPage, annot: mupdf.PDFAnnotation, lines = false): Annot[] {
   const kind = annot.getType();
   // a note's popup is the viewer's own, and links have their layer
   if (kind === 'Popup' || kind === 'Link' || annot.getFlags() & UNSEEN) return [];
@@ -911,6 +912,10 @@ function annotOf(index: number, page: mupdf.PDFPage, annot: mupdf.PDFAnnotation)
   if (picture) {
     const { image, at } = picture;
     item.picture = { source: image.asIndirect(), width: at.width, height: at.height, angle: at.angle };
+  }
+  if (lines && item.editable && annot.hasInkList()) {
+    const [ox, oy] = boxes[index];
+    item.lines = annot.getInkList().map((stroke) => stroke.map(([x, y]): Point => [x - ox, y - oy]));
   }
   return [item];
 }
@@ -1203,8 +1208,9 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
     case 'turn': {
       const annot = byRef(page.getAnnotations(), change.ref);
       const picture = editable(annot) && pictureOf(page, annot);
-      if (!picture) throw new Error(`annotation ${change.ref} is not a picture the viewer turns`);
-      paint(page, annot, picture.image, { ...picture.at, angle: change.angle });
+      if (picture) paint(page, annot, picture.image, { ...picture.at, angle: change.angle });
+      else if (editable(annot) && annot.hasInkList()) turnLines(annot, change.angle);
+      else throw new Error(`annotation ${change.ref} is not a picture or a drawing the viewer turns`);
       redraw(annot);
       return;
     }
@@ -1364,6 +1370,14 @@ function refit(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation, { image, at }: {
   const [a0, b0, a1, b1] = annot.getBounds();
   const scale = Math.sqrt(((x1 - x0) / (a1 - a0)) * ((y1 - y0) / (b1 - b0)));
   paint(page, annot, image, { width: at.width * scale, height: at.height * scale, angle: at.angle, center: [(x0 + x1) / 2, (y0 + y1) / 2] });
+}
+
+/** Turns the lines of the drawing `annot` `angle` degrees clockwise about the middle of its box; page space runs down the page, as the page shows. */
+function turnLines(annot: mupdf.PDFAnnotation, angle: number): void {
+  const [x0, y0, x1, y1] = annot.getBounds();
+  const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
+  annot.setInkList(annot.getInkList().map((stroke) => stroke.map(([x, y]): mupdf.Point => [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos])));
 }
 
 /** A text box's color is the color of its text; the others' is their own. */

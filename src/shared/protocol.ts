@@ -80,6 +80,8 @@ export type Annot = {
   strokes: number;
   /** The picture a picture put in by the viewer shows; `rect` is the box around it as it turns. */
   picture?: Picture;
+  /** The lines of a drawing the viewer edits, each the places it passes through, near which a press in 보기 picks it; in what lies on a page only. */
+  lines?: Point[][];
 };
 
 /** A box of a form field that can be filled in. */
@@ -134,7 +136,7 @@ export type Change =
    * turns `angle` degrees clockwise about its middle.
    */
   | { op: 'image'; page: number; rect: Rect; angle: number; data?: ArrayBuffer; source?: number }
-  /** Turns a picture about its middle to `angle` degrees clockwise. */
+  /** Turns a picture about its middle to `angle` degrees clockwise; a drawing, which keeps no angle, turns about its middle by `angle` degrees. */
   | { op: 'turn'; page: number; ref: number; angle: number }
   /** A text field's text or a list's choice. */
   | { op: 'field'; page: number; ref: number; value: string }

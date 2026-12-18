@@ -3,7 +3,8 @@
 // lines, the marker on text or drawn freely, the eraser and signatures, the
 // colors and tools the keys pick (단축키), 지워지는 펜 of 발표 모드, pictures
 // (그림 넣기), picking an annotation to move, stretch, recolor, thicken or
-// delete it, or a picture to turn or cut and paste, and the form fields.
+// delete it, a picture or a drawing to turn, or a picture to cut and paste,
+// and the form fields. In 보기 a drawing, a text box or a picture is picked too.
 // Annotations are drawn into the page pictures by mupdf; over each page lie
 // only boxes that take the clicks, and a sketch of a line or a shape being
 // drawn until the picture shows it. Every change goes through Edits, which
@@ -105,8 +106,10 @@ const PAD_LINE = 2.4;
 const PICTURE_TYPES = [
   { description: '그림', accept: { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/webp': ['.webp'], 'image/bmp': ['.bmp'], 'image/avif': ['.avif'] } },
 ];
-/** The degrees a picture turns by while Shift is held. */
+/** The degrees a picture or a drawing turns by while Shift is held. */
 const TURN_STEP = 15;
+/** CSS pixels on each side of a drawing's lines where a press in 보기 picks it. */
+const NEAR = 6;
 const SVG = 'http://www.w3.org/2000/svg';
 
 type Parts = { strip: HTMLElement; shapes: HTMLElement; sizes: HTMLElement; penPop: HTMLElement; widthPop: HTMLElement };
@@ -529,16 +532,18 @@ export class Markup {
     const { annots, fields } = overlay;
     this.annots.set(page, annots);
     this.view.layer(page, 'annots').replaceChildren();
-    // a note opens in any mode; the others are picked in this mode only, and only when the viewer edits them
+    // a note opens in any mode; the others are picked in this mode, and some in 보기 too (pickedInView), only when the viewer edits them
     for (const annot of annots.filter((a) => a.editable || a.kind === 'Text')) {
       // a picture takes the presses on itself, not on the corners of the box around it as it turns
-      const { picture } = annot;
+      const { picture, lines } = annot;
       for (const area of picture ? [upright(annot.rect, picture.width, picture.height)] : annot.areas) {
         const hit = this.view.mark(page, 'annots', area);
         if (picture) hit.style.rotate = `${picture.angle}deg`;
-        hit.className = `hit${annot.kind === 'Text' ? ' note' : ''}${annot.editable ? ' edit' : ''}`;
+        hit.className = `hit${annot.kind === 'Text' ? ' note' : ''}${annot.editable ? ' edit' : ''}${annot.editable && pickedInView(annot) ? ' view' : ''}`;
         hit.dataset.ref = String(annot.ref);
         hit.dataset.kind = annot.kind;
+        // in 보기 a drawing takes the presses near its lines only, and leaves the text and the links between them (app.css)
+        if (lines) hit.append(nearLines(area, lines, annot.width));
       }
     }
     // shown whatever the document allows; CSS hides them when it does not let them be filled
@@ -582,8 +587,8 @@ export class Markup {
     if (annot) {
       this.selection.clear();
       const again = this.picked?.annot.ref === ref;
-      // the text tool picks text boxes only (주인 요청 2026-12-19)
-      if (this.on && annot.editable && (this.tool !== 'text' || annot.kind === 'FreeText')) this.pick(page, annot);
+      // the text tool picks text boxes only (주인 요청 2026-12-19), and 보기 some kinds (주인 요청 묶음 G)
+      if (annot.editable && (this.on ? this.tool !== 'text' || annot.kind === 'FreeText' : pickedInView(annot))) this.pick(page, annot);
       else this.unpick();
       this.grab(event, page, annot, -1, again);
       return;
@@ -754,10 +759,9 @@ export class Markup {
         frame.append(handle);
       }
     }
-    if (picture) {
-      frame.style.rotate = `${picture.angle}deg`;
-      frame.append(Object.assign(document.createElement('i'), { className: 'turn', title: '돌리기' }));
-    }
+    if (picture) frame.style.rotate = `${picture.angle}deg`;
+    // a drawing turns too (주인 요청 묶음 G); a text box does not, as a PDF text box has no turn of its own (DESIGN)
+    if (picture || annot.kind === 'Ink') frame.append(Object.assign(document.createElement('i'), { className: 'turn', title: '돌리기' }));
     frame.addEventListener('pointerdown', (event) => {
       const handle = event.target as HTMLElement;
       if (event.button !== 0) return;
@@ -823,7 +827,7 @@ export class Markup {
    * A press on an annotation. A drag moves a picked one, or stretches it from
    * `corner` (0 to 3: top left, top right, bottom left, bottom right; a
    * picture's before it turns, and it keeps the ratio of its sides). A click
-   * opens a note, and edits a text box picked `again`.
+   * opens a note, and in this mode edits a text box picked `again`.
    */
   private grab(event: PointerEvent, page: number, annot: Annot, corner: number, again: boolean): void {
     event.preventDefault(); // so no text selection starts
@@ -849,18 +853,22 @@ export class Markup {
           if (rect !== annot.rect) void this.change({ op: 'move', page, ref: annot.ref, rect });
         } else if (annot.kind === 'Text') {
           this.openNote(page, annot);
-        } else if (again && annot.kind === 'FreeText') {
+        } else if (again && this.on && annot.kind === 'FreeText') {
           this.openTextBox(page, annot);
         }
       },
     );
   }
 
-  /** A drag of a picked picture's handle above it, which turns it about its middle toward the pointer; by TURN_STEP degrees while Shift is held. */
+  /**
+   * A drag of a picked picture's or drawing's handle above it, which turns it
+   * about its middle toward the pointer; by TURN_STEP degrees while Shift is
+   * held. A drawing keeps no angle: it starts upright, and turns by the angle it ends at.
+   */
   private turn(event: PointerEvent, page: number, annot: Annot): void {
     event.preventDefault();
     const { frame, bar } = this.picked!;
-    const { angle: was } = annot.picture!;
+    const was = annot.picture?.angle ?? 0;
     const [x0, y0, x1, y1] = annot.rect;
     let angle = was;
     this.track(
@@ -1260,6 +1268,21 @@ export const css = ([r, g, b]: Color) => `rgb(${r * 255} ${g * 255} ${b * 255})`
 
 /** The SVG path of a line through `points`. */
 const pathOf = (points: Point[]) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join('');
+
+/** Whether a press in 보기 picks `annot` (주인 요청 묶음 G): a drawing near its lines, a text box or a picture. */
+const pickedInView = (annot: Annot) => annot.kind === 'Ink' || annot.kind === 'FreeText' || annot.picture !== undefined;
+
+/** Clear lines over the `lines` of a drawing whose box is `rect`, wider than its own by NEAR pixels on each side at any zoom, to take the presses near them. */
+function nearLines([x0, y0, x1, y1]: Rect, lines: Point[][], width: number): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg');
+  svg.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
+  svg.setAttribute('preserveAspectRatio', 'none');
+  const path = svg.appendChild(document.createElementNS(SVG, 'path'));
+  path.setAttribute('d', lines.map(pathOf).join(''));
+  // in points, as the box is; --k is how many CSS pixels a point is at the zoom (pages.ts)
+  path.style.strokeWidth = `calc(${width}px + ${2 * NEAR}px / var(--k))`;
+  return svg;
+}
 
 /** When a note was last changed, as its card says it: 오늘 14:20. */
 function when(time: number): string {

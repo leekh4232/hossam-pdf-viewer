@@ -1228,6 +1228,110 @@ try {
     await shot(viewer, 'picture-turned');
   });
 
+  await check('보기에서 고르고 고치기', async () => {
+    // in 보기 a press picks a drawing near its lines, a text box or a picture, to move, stretch, turn or delete it (주인 요청 묶음 G)
+    const picked = viewer.locator('.selbox');
+    const named = (name: string) => viewer.locator('.minibar .what', { hasText: name }).waitFor();
+    const turnHandles = viewer.locator('.selbox .turn');
+    await viewer.keyboard.press('Escape'); // lets go of the picture
+    await picked.waitFor({ state: 'detached' });
+    await scrollFirstPageTo(viewer, 480);
+    await viewer.keyboard.press('p');
+    await dragOnFirstPage(viewer, [300, 600], [450, 700]);
+    await waitForCount(hits(), 5);
+    // a text box, in which Delete takes out a letter and leaves the box, picked as it is
+    await viewer.keyboard.press('t');
+    let at = await firstPageAt(viewer);
+    await viewer.mouse.click(...at(72, 560));
+    await viewer.locator('.tbox').waitFor();
+    await viewer.keyboard.type('XG 상자');
+    await viewer.keyboard.press('Escape');
+    await waitForCount(hits(), 6);
+    await viewer.mouse.click(...at(80, 567));
+    await named('글 상자');
+    await viewer.mouse.click(...at(80, 567));
+    await viewer.locator('.tbox').waitFor();
+    // to the start of the text, by the arrow: Home on a Mac scrolls and leaves the caret where it is
+    for (let i = 0; i < 'XG 상자'.length; i++) await viewer.keyboard.press('ArrowLeft');
+    await viewer.keyboard.press('Delete');
+    assert.equal(await text(viewer, '.tbox'), 'G 상자');
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('.tbox').waitFor({ state: 'detached' });
+    await waitForCount(hits(), 6);
+    await viewer.keyboard.press('Escape');
+    await picked.waitFor({ state: 'detached' });
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('#strip').waitFor({ state: 'hidden' });
+
+    // a drawing: not where its box is clear of its lines, and the text there stays to be selected; near a line it is picked
+    at = await firstPageAt(viewer);
+    await viewer.mouse.click(...at(440, 610));
+    assert.equal(await picked.count(), 0);
+    await viewer.mouse.click(...at(375, 653));
+    await named('획 1개');
+    assert.equal(await turnHandles.count(), 1);
+    await shot(viewer, 'view-picked');
+    // a drag moves it 50 points up
+    await dragOnFirstPage(viewer, [375, 653], [375, 603]);
+    await waitForPixels(viewer, RED, [300, 548, 320, 562], 20);
+    await waitForPixels(viewer, RED, [430, 688, 450, 702], 0, 0);
+    // its handle turns it about its middle, by 15° with Shift: a quarter turn clockwise, from (425, 525) to (325, 675)
+    const handle = (await turnHandles.boundingBox())!;
+    const frame = (await picked.boundingBox())!;
+    await viewer.keyboard.down('Shift');
+    await drag(viewer, [handle.x + handle.width / 2, handle.y + handle.height / 2], [frame.x + frame.width + 120, frame.y + frame.height / 2 + 3]);
+    await viewer.keyboard.up('Shift');
+    await waitForPixels(viewer, RED, [415, 525, 435, 540], 20);
+    await waitForPixels(viewer, RED, [300, 548, 320, 562], 0, 0);
+    // picked again upright around its lines, taller than wide
+    await viewer.waitForFunction(() => {
+      const frame = document.querySelector<HTMLElement>('.selbox');
+      const box = frame?.getBoundingClientRect();
+      return !!box && !frame!.style.rotate && box.height > box.width * 1.3;
+    });
+    // a corner stretches it
+    const corner = (await viewer.locator('.selbox i[data-corner="3"]').boundingBox())!;
+    const narrow = (await picked.boundingBox())!.width;
+    await drag(viewer, [corner.x + corner.width / 2, corner.y + corner.height / 2], [corner.x + corner.width / 2 + 40, corner.y + corner.height / 2 + 40]);
+    await viewer.waitForFunction((narrow) => (document.querySelector('.selbox')?.getBoundingClientRect().width ?? 0) > narrow + 30, narrow);
+    // Delete takes it away; each change was one undo step, back to the line as it was drawn
+    await viewer.keyboard.press('Delete');
+    await waitForCount(hits(), 5);
+    for (let i = 0; i < 4; i++) await viewer.keyboard.press('Control+z');
+    await waitForCount(hits(), 6);
+    await waitForPixels(viewer, RED, [300, 598, 320, 612], 20);
+
+    // a text box is picked but not typed in, and does not turn
+    await viewer.mouse.click(...at(80, 567));
+    await named('글 상자');
+    assert.equal(await turnHandles.count(), 0);
+    await viewer.mouse.click(...at(80, 567));
+    assert.equal(await viewer.locator('.tbox').count(), 0);
+    await viewer.keyboard.press('Delete');
+    await waitForCount(hits(), 5);
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(hits(), 6);
+
+    // a picture, with its handle to turn it; and so in 발표 모드
+    const presenting = viewer.locator('body[data-present]');
+    const picture = viewer.locator('.page').first().locator('.hit[data-kind=Stamp]');
+    await picture.click();
+    await named('그림');
+    assert.equal(await turnHandles.count(), 1);
+    await viewer.keyboard.press('Escape');
+    await picked.waitFor({ state: 'detached' });
+    await viewer.keyboard.press('f');
+    await presenting.waitFor({ state: 'attached' });
+    await picture.click();
+    await named('그림');
+    await viewer.keyboard.press('Delete');
+    await waitForCount(hits(), 5);
+    await viewer.keyboard.press('Escape');
+    await presenting.waitFor({ state: 'detached' });
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(hits(), 6);
+  });
+
   await check('양식 채우기', async () => {
     await viewer.goto(viewerUrl);
     await stubPicker(viewer, '텃밭 분양 신청서.pdf', formPdf());
@@ -2020,6 +2124,8 @@ try {
     // on one line (18 px high), not broken in the middle of a word
     assert.ok((await viewer.locator('#toast span').boundingBox())!.height < 30);
     assert.ok(await viewer.locator('#strip').isHidden());
+    // nor does 보기 pick a drawing, a text box or a picture (app.css)
+    assert.ok(await viewer.evaluate(() => document.body.hasAttribute('data-no-annotate')));
     await shot(viewer, 'markup-locked');
   });
 

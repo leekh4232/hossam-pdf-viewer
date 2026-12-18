@@ -394,6 +394,8 @@ function accessChanged(): void {
     button.querySelector('use')!.setAttribute('href', locked ? '#i-lock' : icon);
   }
   document.body.toggleAttribute('data-no-forms', !permissions.allows('form'));
+  // 보기 picks drawings, text boxes and pictures only where 메모·펜 is allowed (app.css)
+  document.body.toggleAttribute('data-no-annotate', !permissions.allows('annotate'));
   // copying a part of a page as a picture is copying it too
   captureItem.setAttribute('aria-disabled', String(!permissions.allows('copy')));
   // printing keeps its icon, with a small lock (S15), and its menu row goes grey

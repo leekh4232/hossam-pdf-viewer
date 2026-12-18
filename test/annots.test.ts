@@ -340,6 +340,29 @@ test('a drawing another program saved is moved, thickened, added to and erased',
   assert.equal(annots().length, 0);
 });
 
+test('a drawing turns about its middle as one undo step and stays turned in the saved file; a text box does not turn', () => {
+  engine.open(bookletPdf(3));
+  // from the top left to the bottom right of a box 150 by 100 points about (375, 650)
+  draw([[[300, 600], [450, 700]]]);
+  const { ref, lines } = only('Ink');
+  // what lies on the page gives its lines, near which a press in 보기 picks it, and the list of annotations goes without them
+  assert.deepEqual(lines, [[[300, 600], [450, 700]]]);
+  assert.equal(engine.list()[0][0].lines, undefined);
+  // a quarter turn clockwise: from the top right to the bottom left of a box 100 by 150 points about the same middle
+  engine.change({ op: 'turn', page: 0, ref, angle: 90 });
+  const turned = () => only('Ink').lines!.flat(2);
+  assert.ok(near(turned(), [425, 575, 325, 725], 0.5), `turned ${turned()}`);
+  assert.ok(count([412, 575, 440, 595], red) > 30);
+  assert.equal(count([295, 595, 330, 620], red), 0);
+  engine.undo(false);
+  assert.ok(near(turned(), [300, 600, 450, 700], 0.5), `undone ${turned()}`);
+  engine.undo(true);
+  engine.open(engine.save(null, false));
+  assert.ok(near(turned(), [425, 575, 325, 725], 0.5), `reopened ${turned()}`);
+  engine.change({ op: 'text', page: 0, rect: [72, 300, 200, 320], color: BLUE, size: 12, contents: 'box' });
+  assert.throws(() => engine.change({ op: 'turn', page: 0, ref: only('FreeText').ref, angle: 90 }), /not a picture or a drawing/);
+});
+
 test('a drawing of 연필 from an earlier version gets its grain again with every change', () => {
   engine.open(pencilPdf());
   const { ref, rect } = only('Ink');
@@ -348,6 +371,7 @@ test('a drawing of 연필 from an earlier version gets its grain again with ever
     { op: 'move', page: 0, ref, rect: [rect[0] + 50, rect[1], rect[2] + 50, rect[3]] },
     { op: 'color', page: 0, ref, color: BLUE },
     { op: 'width', page: 0, ref, width: 4 },
+    { op: 'turn', page: 0, ref, angle: 30 },
     { op: 'erase', page: 0, path: [[250, 690], [250, 710]], radius: 6, part: true },
   ];
   for (const change of changes) {
@@ -420,6 +444,7 @@ test('a document that denies annotating refuses marks until the owner password l
   engine.password('user');
   const mark: Change = { op: 'mark', page: 0, kind: 'Underline', rects: [[72, 140, 300, 152]], color: RED };
   assert.throws(() => engine.change(mark), /not allowed/);
+  assert.throws(() => engine.change({ op: 'turn', page: 0, ref: 1, angle: 90 }), /not allowed/);
   assert.equal(annots().length, 0);
   engine.unlock('owner');
   engine.change(mark);
