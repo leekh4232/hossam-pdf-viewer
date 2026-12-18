@@ -313,6 +313,7 @@ body:has(> .sheet[open]) .empty{visibility:hidden}
 .sheet .inp input{text-align:left}
 .inp.err{border-color:var(--red);box-shadow:0 0 0 3px rgba(215,0,21,.18)}
 .sheet .errtxt{margin:6px 0 0;color:var(--red);font-size:12px}
+.sheet progress{display:block;width:100%;accent-color:var(--accent)}
 .sheet .appicon{width:48px;height:48px;margin:0 auto 10px;border-radius:12px;display:grid;place-items:center;background:var(--fill2);color:var(--accent-text)}
 .sheet .appicon.warn{color:var(--orange)}
 .sheet .appicon .ic{width:26px;height:26px}

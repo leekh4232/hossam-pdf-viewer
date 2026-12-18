@@ -28,10 +28,13 @@ export type Target = {
 };
 
 /** What a save the document now goes by did. `id` is the fingerprint of what it wrote; `inPlace`, that it wrote over the document's own file. */
-export type Saved = Omit<Target, 'size'> & { lock: FileLock; id: string; inPlace: boolean };
+export type Saved = Target & { lock: FileLock; id: string; inPlace: boolean };
 
 /** What 다른 이름으로 저장 was filled with, kept while 암호와 권한 opens from it. */
 type AsForm = { name: string; place: Settings['saveTo']; flatten: boolean };
+
+/** The copy 파일 크기 줄이기 made, which 다른 이름으로 저장 writes as it is: its bytes, and what the sheet says of it. */
+export type Smaller = { bytes: Uint8Array<ArrayBuffer>; text: string };
 
 /** What a new lock grants first (S24): printing at high resolution, notes and forms. */
 const FIRST_GRANTS: Grant[] = ['print', 'print-hq', 'annotate', 'form'];
@@ -138,15 +141,20 @@ export class Saver {
     );
   }
 
-  /** 다른 이름으로 저장 (S20). Settles true once the document goes by the new file, or a flattened copy is written. */
-  async saveAs(form?: AsForm): Promise<boolean> {
+  /**
+   * 다른 이름으로 저장 (S20). Settles true once the document goes by the new
+   * file, or a copy it does not go by is written: a flattened one, or
+   * `smaller`, whose passwords and notes stay as 파일 크기 줄이기 made them.
+   */
+  async saveAs(form?: AsForm, smaller?: Smaller): Promise<boolean> {
     const target = this.target();
     const doc = this.doc;
     const locks = await this.worker.request('locks', doc, {}).catch(() => null);
     if (!target || !locks || doc !== this.doc) return false;
-    // 「-메모」 once: a copy saved as one before keeps its name
+    // 「-메모」 or 「-압축」 once: a copy saved as one before keeps its name
+    const mark = smaller ? '-압축' : '-메모';
     const stem = target.name.replace(/\.pdf$/i, '');
-    const [nameBox, name] = textBox('text', form?.name ?? (stem.endsWith('-메모') ? target.name : `${stem}-메모.pdf`));
+    const [nameBox, name] = textBox('text', form?.name ?? (stem.endsWith(mark) ? target.name : `${stem}${mark}.pdf`));
     const [placeBox, place] = choice(
       [
         ['downloads', '내려받기'],
@@ -155,8 +163,8 @@ export class Saver {
       form?.place ?? this.settings().saveTo,
     );
     const [lockBox, security] = choice(lockChoices(locks), 'next');
-    security.disabled = !locks.changeable;
-    const mayFlatten = this.permissions.allows('annotate');
+    security.disabled = !locks.changeable || !!smaller;
+    const mayFlatten = this.permissions.allows('annotate') && !smaller;
     const [notesBox, notes] = choice(
       [
         ['keep', '함께 저장'],
@@ -175,7 +183,8 @@ export class Saver {
         if (security.value === 'new') this.secureSheet(() => resolve(this.saveAs(filled())));
       });
       showSheet({
-        title: '다른 이름으로 저장',
+        title: smaller ? '파일 크기 줄이기' : '다른 이름으로 저장',
+        text: smaller?.text,
         content: [formRow('파일 이름', nameBox), formRow('위치', placeBox), formRow('암호와 권한', lockBox), formRow('메모·판서', notesBox), error],
         actions: [
           { label: '취소', run: () => resolve(false) },
@@ -196,8 +205,12 @@ export class Saver {
                 if (!handle) return false;
                 file = handle.name;
               }
-              const bytes = await this.bytes(security.value === 'next' ? null : (security.value as Security), flatten);
+              const bytes = smaller?.bytes ?? (await this.bytes(security.value === 'next' ? null : (security.value as Security), flatten));
               if (!bytes || !(handle ? await this.write(handle, bytes) : download(bytes, file))) return resolve(false);
+              if (smaller) {
+                showToast(`크기를 줄여 「${file}」에 저장했습니다`);
+                return resolve(true);
+              }
               if (flatten) {
                 showToast(`메모·판서를 쪽에 굳혀 「${file}」에 저장했습니다`);
                 return resolve(true);
@@ -344,13 +357,14 @@ export class Saver {
   }
 
   /** Has the worker take the bytes just written as the document's file; they are handed over, so nothing uses them after. */
-  private async commit(bytes: Uint8Array<ArrayBuffer>, where: Omit<Saved, 'lock' | 'id'>): Promise<boolean> {
+  private async commit(bytes: Uint8Array<ArrayBuffer>, where: Omit<Saved, 'lock' | 'id' | 'size'>): Promise<boolean> {
     const doc = this.doc;
     const id = await fingerprint(bytes);
+    const size = bytes.byteLength; // before they are handed over
     const committed = await this.worker.request('commit', doc, { data: bytes.buffer }, [bytes.buffer]).catch(() => null);
     if (!committed || doc !== this.doc) return false;
     this.edits.set(committed.history);
-    this.onSaved({ ...where, lock: committed.lock, id });
+    this.onSaved({ ...where, size, lock: committed.lock, id });
     showToast(`「${where.name}」에 저장했습니다`);
     return true;
   }

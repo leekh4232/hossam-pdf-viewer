@@ -38,6 +38,7 @@ const handlers: { [K in CallName]: Handler<K> } = {
   pageRefs: () => engine.pageRefs(),
   list: () => engine.list(),
   save: ({ security, flatten }) => engine.save(security, flatten),
+  compress: () => engine.compress(),
   commit: ({ data }) => engine.commit(data),
   secure: ({ security }) => engine.secure(security),
   locks: () => engine.locks(),

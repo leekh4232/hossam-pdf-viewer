@@ -216,6 +216,8 @@ export type Calls = {
    * them. `flatten` draws the annotations into the pages, for a copy only.
    */
   save: { args: { security: Security | null; flatten: boolean }; result: Uint8Array<ArrayBuffer> };
+  /** The bytes of a smaller copy of the document as it is now, lossless, with the passwords the next save puts on (파일 크기 줄이기); not one to commit. */
+  compress: { args: Record<string, never>; result: Uint8Array<ArrayBuffer> };
   /** Once the bytes of the last save that was not flattened are written: they are the file now, which the history and the passwords go by. */
   commit: { args: { data: ArrayBuffer }; result: Committed };
   /** The passwords the next save puts on, 'keep' for the file's own. Refused unless the owner. */

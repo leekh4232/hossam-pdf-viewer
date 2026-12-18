@@ -654,13 +654,14 @@ function mayLock(security: Security): void {
 
 /**
  * Saves the document as it is now into a copy of the file it came from, the
- * whole file anew with `security` done to its passwords, once `ready` readied
- * the copy. Saving the open document itself would change it in place and
- * leave its undo unable to take back the steps before the save (DESIGN
- * 「저장」); the open document and its history stay as they are.
+ * whole file anew with `security` done to its passwords and the save options
+ * `write`, once `ready` readied the copy. Saving the open document itself
+ * would change it in place and leave its undo unable to take back the steps
+ * before the save (DESIGN 「저장」); the open document and its history stay
+ * as they are.
  */
-function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void): Uint8Array<ArrayBuffer> {
-  const options = `garbage,${encryption(security)}`;
+function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void, write = 'garbage'): Uint8Array<ArrayBuffer> {
+  const options = `${write},${encryption(security)}`;
   const copy = mupdf.Document.openDocument(original!, 'application/pdf').asPDF()!;
   try {
     copy.authenticatePassword(opening);
@@ -730,6 +731,24 @@ export function save(security: Security | null, flatten: boolean): Uint8Array<Ar
   const bytes = saveAs(chosen, flatten);
   saving = flatten ? null : { position: opened().getJournal().position, security: chosen };
   return bytes;
+}
+
+/**
+ * The save options of 파일 크기 줄이기, lossless only: objects nothing uses
+ * go, objects and streams of the same bytes become one, every stream kept
+ * unfiltered is deflated as hard as it goes (a picture of one bit per pixel
+ * with CCITT G4), and the other objects are packed into object streams.
+ * Streams filtered already, as JPEG pictures, are copied as they are.
+ */
+const SMALLER = 'garbage=4,compress,compression-effort=100,objstms';
+
+/**
+ * A smaller copy of the document as it is now, with the passwords the next
+ * save puts on (파일 크기 줄이기). Like a flattened copy, it is not taken as
+ * the file: later saves start from the file, as the document goes by it.
+ */
+export function compress(): Uint8Array<ArrayBuffer> {
+  return saveCopy(pending ?? 'keep', dropDeadDests, SMALLER);
 }
 
 /**

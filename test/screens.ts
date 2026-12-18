@@ -14,6 +14,9 @@ import { pathToFileURL } from 'node:url';
 import * as mupdf from 'mupdf';
 import { chromium, type BrowserContext, type Dialog, type Locator, type Page } from 'playwright-core';
 import { originPattern, viewerHref } from '../src/shared/source.ts';
+import { reduction } from '../src/viewer/compress.ts';
+import { sizeLabel } from '../src/viewer/save.ts';
+import * as engine from '../src/worker/engine.ts';
 import { bookletPdf, formPdf, lockedPdf, notPdf, redOverBluePng, scanPdf } from './fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -1626,6 +1629,54 @@ try {
     assert.equal(await text(viewer, '#doc-name'), MEMO);
   });
 
+  await check('파일 크기 줄이기', async () => {
+    const smaller = MEMO.replace('.pdf', '-압축.pdf');
+    // the sheets as they come: the first shows the copy being made
+    await viewer.evaluate(() => {
+      const seen: string[] = [];
+      const watch = new MutationObserver(() => {
+        const title = document.querySelector('.sheet #sheet-title')?.textContent;
+        const shown = title && (document.querySelector('.sheet progress') ? `${title} (막대)` : title);
+        if (shown && seen.at(-1) !== shown) seen.push(shown);
+        document.body.dataset.sheets = seen.join(', ');
+        if (title === '파일 크기 줄이기') watch.disconnect();
+      });
+      watch.observe(document.body, { childList: true });
+    });
+    await viewer.click('#more-btn');
+    await viewer.click('#more-menu [data-act=compress]');
+    await viewer.waitForFunction(() => document.getElementById('sheet-title')?.textContent === '파일 크기 줄이기');
+    assert.equal(await viewer.evaluate(() => document.body.dataset.sheets), '파일 크기를 줄이는 중 (막대), 파일 크기 줄이기');
+    const says = await text(viewer, '#sheet-title + p');
+    assert.equal(await sheetField('파일 이름').inputValue(), smaller);
+    assert.equal(await sheetField('암호와 권한').inputValue(), 'next');
+    assert.ok(await sheetField('암호와 권한').isDisabled());
+    assert.equal(await sheetField('메모·판서').inputValue(), 'keep');
+    assert.ok(await sheetField('메모·판서').isDisabled());
+    await shot(viewer, 'compress');
+    const [download] = await Promise.all([viewer.waitForEvent('download'), sheetButton('저장').click()]);
+    await toastSays(`크기를 줄여 「${smaller}」에 저장했습니다`);
+    assert.equal(download.suggestedFilename(), smaller);
+    const file = path.join(await temp('hpv-download-'), smaller);
+    await download.saveAs(file);
+    const bytes = await readFile(file);
+    // the sizes it said: of the file the last save wrote, and of the copy
+    const memo = await privateFile(viewer, MEMO);
+    assert.equal(says, reduction(memo.length, bytes.length));
+    withPdf(bytes, (doc) => {
+      assert.ok(doc.needsPassword());
+      assert.equal(doc.authenticatePassword('garden'), 2);
+      assert.deepEqual((['print', 'print-hq', 'copy', 'annotate'] as const).map((grant) => doc.hasPermission(grant)), [true, false, false, true]);
+      const kinds = (doc.loadPage(0) as mupdf.PDFPage).getAnnotations().map((annot) => annot.getType());
+      assert.ok(kinds.includes('Highlight') && kinds.includes('Text'), kinds.join());
+      assert.equal(doc.authenticatePassword('boss') & 4, 4);
+    });
+    // the document goes on by its own file
+    assert.equal(await text(viewer, '#doc-name'), MEMO);
+    assert.ok(await viewer.locator('#doc-dirty').isHidden());
+    return `${memo.length} → ${bytes.length} bytes`;
+  });
+
   await check('환경 설정', async () => {
     await viewer.click('#more-btn');
     const [options] = await Promise.all([context.waitForEvent('page'), viewer.click('#more-menu [data-act=settings]')]);
@@ -1827,6 +1878,27 @@ try {
     assert.deepEqual(await privateFile(scan, SCAN), scanBytes);
     await scan.close();
     await viewer.bringToFront();
+  });
+
+  await check('더 줄일 수 없는 파일', async () => {
+    // a booklet made smaller once, as the viewer makes it: made smaller again, it is just as big
+    engine.open(bookletPdf(3));
+    const once = engine.compress();
+    engine.close();
+    await viewer.goto(viewerUrl);
+    await stubPicker(viewer, '한 번 줄인 안내서.pdf', once);
+    await viewer.click('#open-btn');
+    await firstPicture(viewer);
+    await viewer.click('#more-btn');
+    await viewer.click('#more-menu [data-act=compress]');
+    await viewer.waitForFunction(() => document.getElementById('sheet-title')?.textContent === '파일 크기를 더 줄일 수 없습니다');
+    assert.equal(
+      await text(viewer, '#sheet-title + p'),
+      `화질을 그대로 두고 다시 압축해도 지금 크기(${sizeLabel(once.length)})보다 작아지지 않아 저장하지 않았습니다. 이미 압축된 파일이나 사진·스캔이 대부분인 파일은 줄지 않을 수 있습니다.`,
+    );
+    await shot(viewer, 'compress-not-smaller');
+    await sheetButton('닫기').click();
+    await sheet.waitFor({ state: 'detached' });
   });
 
   // A booklet with an open password whose maker allows filling forms only (S15).

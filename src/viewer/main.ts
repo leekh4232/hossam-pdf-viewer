@@ -19,6 +19,7 @@ import { extensionSettingsUrl, fileNameFromUrl, originPattern, sourceKind } from
 import { Permissions, type Feature } from './access.ts';
 import { Bookmarks } from './bookmarks.ts';
 import { Capture } from './capture.ts';
+import { compress } from './compress.ts';
 import { askPassword, byId, closeSheet, isTyping, PDF_TYPES, perFrame, recentRow, showSheet } from './dom.ts';
 import { Edits } from './edits.ts';
 import { Find } from './find.ts';
@@ -509,9 +510,9 @@ function askOpenPassword(doc: number, ticket: number, file: Shown): void {
  * After a save the document now goes by: its name and lock, and the file a
  * later save writes over; its bookmarks and kept changes go with it.
  */
-function saved({ name, handle, url, lock, id, inPlace }: Saved): void {
+function saved({ name, handle, url, size, lock, id, inPlace }: Saved): void {
   if (!current) return;
-  Object.assign(current, { name, handle, url });
+  Object.assign(current, { name, handle, url, size });
   nameEl.textContent = document.title = name;
   lockEl.toggleAttribute('hidden', !lock.encrypted);
   keeper.moved(id, name);
@@ -791,6 +792,7 @@ moreMenu.addEventListener('click', (event) => {
   if (!act) return;
   moreMenu.hidePopover();
   if (act === 'save-as') void saver.saveAs();
+  else if (act === 'compress' && current) void compress(worker, saver, view.doc, current);
   else if (act === 'secure') void saver.secureSheet();
   else if (act === 'print') print();
   else if (act === 'capture') startCapture();
