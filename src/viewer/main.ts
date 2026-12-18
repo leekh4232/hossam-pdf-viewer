@@ -908,8 +908,13 @@ document.addEventListener('fullscreenchange', () => {
     navigator.keyboard?.unlock();
     // as when Esc is held: 발표 모드 is on the whole screen. The news of a full
     // screen left just before may come after another 발표 모드 has started,
-    // which goes on until a full screen of its own ends.
-    if (presenting?.inFull) stopPresenting();
+    // which goes on until a full screen of its own ends. A tool of the 메모·펜
+    // mode goes first, as with Esc (주인 요청 2026-12-19): where the browser
+    // takes Esc itself, without Keyboard Lock, 발표 모드 stays in the window
+    // with the 보기 mode, and the next Esc, which comes to the page, ends it.
+    if (!presenting?.inFull) return;
+    if (shownMode === 'markup') setMode('view');
+    else stopPresenting();
   }
 });
 

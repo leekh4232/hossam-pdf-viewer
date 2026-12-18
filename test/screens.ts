@@ -707,6 +707,20 @@ try {
       await presenting.waitFor({ state: 'detached' });
       if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
     }
+    // where the browser takes Esc itself, without Keyboard Lock, full screen ends before the page hears of it:
+    // the tool goes, 발표 모드 stays in the window, and the next Esc ends it
+    if (full) {
+      await viewer.keyboard.press('p');
+      await viewer.keyboard.press('f');
+      await presenting.waitFor();
+      // the viewer hears of the full screen a frame after fullscreenElement is set, and its button shows it
+      await viewer.locator('#full-btn[aria-pressed=true]').waitFor({ state: 'attached' });
+      await viewer.evaluate(() => document.exitFullscreen());
+      await viewer.locator('#strip').waitFor({ state: 'hidden' });
+      assert.equal(await presenting.count(), 1);
+      await viewer.keyboard.press('Escape');
+      await presenting.waitFor({ state: 'detached' });
+    }
     return `전체 화면 ${full ? '들어감' : '되지 않음'}`;
   });
 
@@ -1900,12 +1914,19 @@ try {
     await scan.locator('#strip').waitFor({ state: 'hidden' });
     await scan.waitForTimeout(500);
     const stayed = await scan.evaluate(() => document.fullscreenElement !== null);
+    // and whether this browser leaves full screen on Esc itself once the lock is let go, as a window does without it
+    let unlocked = '';
     if (stayed) {
-      await full.click();
+      await scan.evaluate(() => navigator.keyboard?.unlock());
+      await scan.keyboard.press('Escape');
+      await scan.waitForTimeout(500);
+      const left = await scan.evaluate(() => document.fullscreenElement === null);
+      unlocked = `, 잠금을 푼 뒤 Esc에 전체 화면 ${left ? '끝남' : '그대로'}`;
+      if (!left) await full.click();
       await scan.waitForFunction(() => document.fullscreenElement === null);
     }
     await scan.locator('#full-btn[aria-pressed=false]').waitFor();
-    return `Keyboard Lock 요청 ${lock}, Esc 뒤 전체 화면 ${stayed ? '그대로' : '끝남'}`;
+    return `Keyboard Lock 요청 ${lock}, Esc 뒤 전체 화면 ${stayed ? '그대로' : '끝남'}${unlocked}`;
   });
 
   await check('저장하지 않고 닫기', async () => {
