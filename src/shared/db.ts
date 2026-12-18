@@ -1,10 +1,11 @@
-// The extension's IndexedDB, in this browser only: the recent documents and
-// the saved signatures. Every page of the extension opens it through here, so
-// all of them ask for the same version.
+// The extension's IndexedDB, in this browser only: the recent documents, the
+// saved signatures, the changes kept until they are saved, the bookmarks and
+// the settings. Every page of the extension opens it through here, so all of
+// them ask for the same version.
 
-/** 2 added the signatures. */
-const VERSION = 2;
-const STORES = ['recent', 'signatures'] as const;
+/** 2 added the signatures; 3 the kept changes, the bookmarks and the settings. */
+const VERSION = 3;
+const STORES = ['recent', 'signatures', 'drafts', 'bookmarks', 'settings'] as const;
 type Store = (typeof STORES)[number];
 
 let db: Promise<IDBDatabase> | undefined;

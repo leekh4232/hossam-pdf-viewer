@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as mupdf from 'mupdf';
-import { chromium, type BrowserContext, type Locator, type Page } from 'playwright-core';
+import { chromium, type BrowserContext, type Dialog, type Locator, type Page } from 'playwright-core';
 import { originPattern, viewerHref } from '../src/shared/source.ts';
 import { bookletPdf, formPdf, lockedPdf, notPdf } from './fixtures.ts';
 
@@ -61,13 +61,17 @@ async function launch(extension: string): Promise<{ context: BrowserContext; id:
 
 const shot = (page: Page, name: string) => page.screenshot({ path: path.join(out, `${name}.png`) });
 
-async function newPage(context: BrowserContext, label: string): Promise<Page> {
-  const page = await context.newPage();
+/** Notes the page's errors, which the result reports with the checks. */
+function watch(page: Page, label: string): Page {
   page.on('pageerror', (error) => errors.push(`${label}: ${error.message}`));
   page.on('console', (message) => {
     if (message.type() === 'error') errors.push(`${label}: ${message.text()}`);
   });
   return page;
+}
+
+async function newPage(context: BrowserContext, label: string): Promise<Page> {
+  return watch(await context.newPage(), label);
 }
 
 /** Opens an address the extension sends elsewhere; the first navigation is cut short on purpose. */
@@ -117,6 +121,65 @@ function dragFile(page: Page, name: string, bytes: Uint8Array, index: number, dr
       if (drop) cell.dispatchEvent(new DragEvent('drop', init));
     },
     { name, data: [...bytes], index, drop },
+  );
+}
+
+/** Drops a file named `name` holding `bytes` on the viewer, as a file dragged in from the computer would be. */
+function dropOnWindow(page: Page, name: string, bytes: Uint8Array): Promise<void> {
+  return page.evaluate(
+    ({ name, data }) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([new Uint8Array(data)], name, { type: 'application/pdf' }));
+      document.getElementById('main')!.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    },
+    { name, data: [...bytes] },
+  );
+}
+
+/** Makes the viewer's save picker hand over a file in the page's private file system, named as the viewer suggests or `name`. */
+function stubSavePicker(page: Page, name?: string): Promise<void> {
+  return page.evaluate((name) => {
+    window.showSaveFilePicker = async (options) => (await navigator.storage.getDirectory()).getFileHandle(name ?? options!.suggestedName!, { create: true });
+  }, name);
+}
+
+/** The bytes of the file `name` in the page's private file system, where the stubbed pickers keep files. */
+async function privateFile(page: Page, name: string): Promise<Uint8Array> {
+  const bytes = await page.evaluate(async (name) => {
+    const file = await (await (await navigator.storage.getDirectory()).getFileHandle(name)).getFile();
+    return [...new Uint8Array(await file.arrayBuffer())];
+  }, name);
+  return new Uint8Array(bytes);
+}
+
+/** Opens `bytes` with mupdf for `look`, and lets go of the document after. */
+function withPdf<T>(bytes: Uint8Array, look: (doc: mupdf.Document) => T): T {
+  const doc = mupdf.Document.openDocument(bytes, 'application/pdf');
+  try {
+    return look(doc);
+  } finally {
+    doc.destroy();
+  }
+}
+
+/** The first line of each page's text: a booklet page's title, '' for a blank page. */
+const firstLines = (doc: mupdf.Document) => Array.from({ length: doc.countPages() }, (_, i) => doc.loadPage(i).toStructuredText('').asText().split('\n')[0]);
+
+/** The names of the documents whose changes the viewer keeps in this browser (임시 보관), read from its database. */
+function draftNames(page: Page): Promise<string[]> {
+  return page.evaluate(
+    () =>
+      new Promise<string[]>((resolve, reject) => {
+        const open = indexedDB.open('hpv');
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => {
+          const db = open.result;
+          const all = db.transaction('drafts').objectStore('drafts').getAll();
+          all.onsuccess = () => resolve(all.result.map((draft: { name: string }) => draft.name));
+          all.onerror = () => reject(all.error);
+          db.close(); // once the reading is done
+        };
+      }),
   );
 }
 
@@ -263,6 +326,8 @@ async function popupCheck(context: BrowserContext, id: string, name: string, war
     await popup.locator('#open-file').waitFor();
     await popup.locator('#open-file ~ .lrow').first().waitFor(); // a recent document, opened by the checks before
     await popup.locator('#access-sec').waitFor({ state: warned ? 'visible' : 'hidden' });
+    // 웹 PDF 자동으로 열기 shows only while files can be opened by their address
+    await popup.locator('#web-sec').waitFor({ state: warned ? 'hidden' : 'visible' });
     await popup.locator('.popup').screenshot({ path: path.join(out, `${name}.png`) });
   } finally {
     await popup.close();
@@ -793,26 +858,13 @@ try {
 
   await check('새 PDF로 추출', async () => {
     const name = GUIDE.replace('.pdf', '-추출.pdf');
-    await viewer.evaluate(async () => {
-      const dir = await navigator.storage.getDirectory();
-      window.showSaveFilePicker = async (options) => dir.getFileHandle(options!.suggestedName!, { create: true });
-    });
+    await stubSavePicker(viewer);
     await cells.nth(1).click();
     await cells.nth(2).click({ modifiers: ['Shift'] });
     await viewer.click('#gbar [data-act=extract]');
     await toastSays(`2쪽을 「${name}」에 저장했습니다`);
-    const bytes = await viewer.evaluate(async (name) => {
-      const file = await (await (await navigator.storage.getDirectory()).getFileHandle(name)).getFile();
-      return [...new Uint8Array(await file.arrayBuffer())];
-    }, name);
-    const doc = mupdf.Document.openDocument(new Uint8Array(bytes), 'application/pdf');
-    try {
-      // the guide's third page, then its first, which the drag before put there
-      const titles = Array.from({ length: doc.countPages() }, (_, i) => doc.loadPage(i).toStructuredText('').asText().split('\n')[0]);
-      assert.deepEqual(titles, ['Watering', 'Urban Garden Guide']);
-    } finally {
-      doc.destroy();
-    }
+    // the guide's third page, then its first, which the drag before put there
+    assert.deepEqual(withPdf(await privateFile(viewer, name), firstLines), ['Watering', 'Urban Garden Guide']);
   });
 
   await check('쪽 모드 나가기', async () => {
@@ -822,6 +874,268 @@ try {
     assert.ok(await viewer.locator('#strip').isHidden());
     await firstPicture(viewer);
     assert.match(await text(viewer, '#doc-sub'), / \/ 12쪽$/);
+  });
+
+  // ---------- saving (S18, S20, S24), bookmarks (S4), the notes list (S5), printing (S23), 환경 설정 (S31) ----------
+  const MEMO = GUIDE.replace('.pdf', '-메모.pdf');
+  const sheet = viewer.locator('.sheet');
+  /** A box or a list of the open sheet, by the name screen readers call it. */
+  const sheetField = (name: string) => sheet.getByLabel(name, { exact: true });
+  const sheetButton = (name: string) => sheet.getByRole('button', { name, exact: true });
+
+  await check('저장하지 않은 변경', async () => {
+    assert.equal(await viewer.locator('#save-btn').getAttribute('class'), 'btn main');
+    // another PDF dropped on the window would take the place of the changed one
+    await dropOnWindow(viewer, ADDED, bookletPdf(3));
+    await sheet.waitFor();
+    assert.equal(await text(viewer, '#sheet-title'), '저장하지 않은 변경이 있습니다');
+    assert.match(await text(viewer, '#sheet-title + p'), /^쪽 변경 3번을 「도시 텃밭 안내서\.pdf」에 저장할까요\?/);
+    await shot(viewer, 'unsaved');
+    await sheetButton('취소').click();
+    await sheet.waitFor({ state: 'detached' });
+    assert.equal(await text(viewer, '#doc-name'), GUIDE);
+  });
+
+  await check('쪽을 바꾼 문서의 제자리 저장', async () => {
+    await viewer.keyboard.press('Control+s');
+    await toastSays(`「${GUIDE}」에 저장했습니다`);
+    await viewer.locator('#doc-dirty').waitFor({ state: 'hidden' });
+    assert.equal(await viewer.locator('#save-btn').getAttribute('class'), 'ibtn');
+    withPdf(await privateFile(viewer, GUIDE), (doc) => {
+      // the guide's second and third pages, its first, the blank page, then the rest
+      assert.deepEqual(firstLines(doc), ['Soil and compost', 'Watering', 'Urban Garden Guide', '', 'Crops by season', 'Tools', 'Pests', 'Harvest', 'Notes', 'Getting started', 'Soil and compost', 'Watering']);
+      const [x0, y0, x1, y1] = doc.loadPage(8).getBounds();
+      assert.ok(x1 - x0 > y1 - y0, 'page 9 is not turned');
+      assert.equal(doc.loadOutline()?.[0].page, 2);
+    });
+  });
+
+  await check('주석 목록', async () => {
+    const rows = viewer.locator('#note-list li');
+    await scrollFirstPageTo(viewer, 0);
+    await markup.click();
+    await viewer.locator('#strip').waitFor();
+    await selectFirstLine(viewer);
+    await bar.getByRole('button', { name: '강조' }).click();
+    await viewer.locator('#doc-dirty').waitFor();
+    await viewer.click('#strip [data-tool=note]');
+    await viewer.mouse.click(...(await firstPageAt(viewer))(530, 300));
+    await viewer.locator('.note-pop textarea').waitFor();
+    await viewer.keyboard.type('물 주기 표 붙이기');
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('.hit.note').waitFor();
+    await viewer.click('#tab-notes');
+    await waitForCount(rows, 2);
+    assert.deepEqual(await viewer.locator('#note-list h4').allInnerTexts(), ['1쪽 · 2개']);
+    const said = await viewer.locator('#note-list small').allInnerTexts();
+    assert.match(said[0], /^Look for a spot/);
+    assert.equal(said[1], '물 주기 표 붙이기');
+    // a chip leaves the annotations of one color
+    const chips = viewer.locator('#note-chips');
+    await chips.getByRole('button', { name: '초록' }).click();
+    await viewer.locator('#notes-none').waitFor();
+    assert.equal(await text(viewer, '#notes-none'), '이 색의 주석이 없습니다.');
+    assert.equal(await rows.count(), 0);
+    await chips.getByRole('button', { name: '모든 색' }).click();
+    await waitForCount(rows, 2);
+    await rows.nth(1).locator('.go').click();
+    assert.equal(await viewer.locator('#note-list li.on').count(), 1);
+    await shot(viewer, 'notes');
+    await viewer.keyboard.press('Escape');
+    await viewer.keyboard.press('Escape');
+    await viewer.click('#modes [data-mode=view]');
+  });
+
+  await check('북마크', async () => {
+    const marks = viewer.locator('#bookmark-list li[data-i]');
+    await viewer.click('#tab-thumbs');
+    await viewer.locator('#thumbs .thumb').nth(4).click();
+    await pageShown(viewer, '5 / 12쪽');
+    await viewer.click('#tab-bookmarks');
+    assert.equal(await marks.count(), 0);
+    await viewer.locator('#bookmark-list li.add button').click();
+    await waitForCount(marks, 1);
+    // named after the part of the outline the page is in
+    assert.equal(await text(viewer, '#bookmark-list li[data-i] .t'), 'Crops by season');
+    assert.equal(await text(viewer, '#bookmark-list li[data-i] small'), '5쪽');
+    assert.deepEqual(await viewer.locator('#thumbs .thumb').evaluateAll((items) => items.flatMap((item, i) => (item.classList.contains('marked') ? [i] : []))), [4]);
+    await marks.first().dblclick();
+    await viewer.locator('#bookmark-list input.rename').fill('모종 심는 때');
+    await viewer.keyboard.press('Enter');
+    await viewer.waitForFunction(() => document.querySelector('#bookmark-list li[data-i] .t')?.textContent === '모종 심는 때');
+    await shot(viewer, 'bookmarks');
+    await scrollFirstPageTo(viewer, 0);
+    await pageShown(viewer, '1 / 12쪽');
+    await viewer.locator('#bookmark-list li[data-i] .go').click();
+    await pageShown(viewer, '5 / 12쪽');
+  });
+
+  await check('임시 보관', async () => {
+    // ten seconds after the last change, the note of the check before last
+    for (let i = 0; i < 40 && !(await draftNames(viewer)).includes(GUIDE); i++) await viewer.waitForTimeout(500);
+    assert.ok((await draftNames(viewer)).includes(GUIDE), 'nothing kept');
+  });
+
+  await check('닫기 전 알림', async () => {
+    let asked = '';
+    const answer = (dialog: Dialog) => {
+      asked = dialog.type();
+      void dialog.accept();
+    };
+    viewer.on('dialog', answer);
+    try {
+      await viewer.goto(viewerUrl);
+    } finally {
+      viewer.off('dialog', answer);
+    }
+    assert.equal(asked, 'beforeunload');
+  });
+
+  await check('임시 보관한 변경 되살리기', async () => {
+    const recent = viewer.locator('#recent .lrow').first();
+    await recent.waitFor();
+    assert.equal(await recent.locator('.n').innerText(), GUIDE);
+    await recent.click();
+    await sheet.waitFor();
+    assert.equal(await text(viewer, '#sheet-title'), '저장하지 않은 변경이 남아 있습니다');
+    assert.match(await text(viewer, '#sheet-title + p'), /^「도시 텃밭 안내서\.pdf」를 고친 내용이 이 브라우저에 임시로 보관돼 있습니다\((방금|\d+분 전)\)\. 되살릴까요\?$/);
+    await shot(viewer, 'restore');
+    await sheetButton('되살리기').click();
+    await firstPicture(viewer);
+    await viewer.locator('#doc-dirty').waitFor();
+    assert.ok(await viewer.locator('#undo-btn').isDisabled());
+    await viewer.click('#tab-notes');
+    await waitForCount(viewer.locator('#note-list li'), 2);
+    // the bookmark stays with the file
+    await viewer.waitForFunction(() => document.querySelector('#bookmark-list li[data-i] .t')?.textContent === '모종 심는 때');
+  });
+
+  await check('암호와 권한', async () => {
+    await viewer.click('#more-btn');
+    await viewer.locator('#more-menu').waitFor();
+    await shot(viewer, 'more-menu');
+    await viewer.click('#more-menu [data-act=secure]');
+    await sheet.waitFor();
+    assert.equal(await text(viewer, '#sheet-title'), '암호와 권한');
+    // what a new lock allows first: printing, notes and forms
+    assert.deepEqual(await sheet.getByRole('switch').evaluateAll((switches) => switches.map((s) => s.getAttribute('aria-checked'))), ['false', 'true', 'true', 'false', 'false']);
+    await sheetField('열기 암호').fill('garden');
+    await sheetButton('적용').click();
+    await viewer.locator('.sheet .errtxt').waitFor();
+    assert.equal(await text(viewer, '.sheet .errtxt'), '소유자 암호를 넣어 주세요');
+    await sheetField('소유자 암호').fill('boss');
+    await sheetField('인쇄').selectOption('low');
+    await shot(viewer, 'secure');
+    await sheetButton('적용').click();
+    await toastSays('저장하면 새 암호와 권한이 걸립니다');
+    await sheet.waitFor({ state: 'detached' });
+  });
+
+  await check('다른 이름으로 저장', async () => {
+    await stubSavePicker(viewer);
+    await viewer.keyboard.press('Control+Shift+s');
+    await sheet.waitFor();
+    assert.equal(await text(viewer, '#sheet-title'), '다른 이름으로 저장');
+    assert.equal(await sheetField('파일 이름').inputValue(), MEMO);
+    assert.equal(await sheetField('위치').inputValue(), 'downloads');
+    assert.deepEqual(await sheetField('암호와 권한').locator('option').allTextContents(), ['정한 새 암호 걸기', '원래대로 유지', '새 암호 걸기…']);
+    assert.equal(await sheetField('메모·판서').inputValue(), 'keep');
+    await shot(viewer, 'save-as');
+    await sheetField('위치').selectOption('pick');
+    await sheetButton('저장').click();
+    await toastSays(`「${MEMO}」에 저장했습니다`);
+    assert.equal(await text(viewer, '#doc-name'), MEMO);
+    assert.ok(await viewer.locator('#doc-lock').isVisible());
+    assert.ok(await viewer.locator('#doc-dirty').isHidden());
+    // the one who set the passwords keeps every permission
+    assert.ok(await viewer.locator('#banner').isHidden());
+    withPdf(await privateFile(viewer, MEMO), (doc) => {
+      assert.ok(doc.needsPassword());
+      assert.equal(doc.authenticatePassword('garden'), 2);
+      assert.deepEqual((['print', 'print-hq', 'copy', 'annotate'] as const).map((grant) => doc.hasPermission(grant)), [true, false, false, true]);
+      const kinds = (doc.loadPage(0) as mupdf.PDFPage).getAnnotations().map((annot) => annot.getType());
+      assert.ok(kinds.includes('Highlight') && kinds.includes('Text'), kinds.join());
+    });
+  });
+
+  await check('인쇄', async () => {
+    // the browser's print window cannot be worked here, so what it would print is noted instead
+    await viewer.evaluate(() => {
+      window.print = () => {
+        const out = document.getElementById('print-out')!;
+        const sizes = [...out.querySelectorAll('img')].map((img) => `${img.style.width} ${img.style.height}`);
+        document.body.dataset.printed = JSON.stringify({ printing: document.body.classList.contains('printing'), page: out.querySelector('style')?.textContent, sizes });
+      };
+    });
+    await viewer.click('#print-btn');
+    await sheet.waitFor();
+    assert.equal(await text(viewer, '#sheet-title'), '인쇄');
+    await sheetButton('고른 쪽').click();
+    await sheetField('쪽 번호').fill('0-3');
+    await sheetButton('인쇄 창 열기').click();
+    await viewer.locator('.sheet .errtxt').waitFor();
+    assert.equal(await text(viewer, '.sheet .errtxt'), '1부터 12까지의 쪽 번호를 넣어 주세요. 예: 1-3, 5');
+    await sheetField('쪽 번호').fill('1, 9');
+    await shot(viewer, 'print');
+    await sheetButton('인쇄 창 열기').click();
+    const printed = await (await viewer.waitForFunction(() => document.body.dataset.printed)).jsonValue();
+    // a sheet of paper the size of the first page, and each page at its own size, the turned one too
+    assert.deepEqual(JSON.parse(printed!), { printing: true, page: '@page{size:595pt 842pt;margin:0}', sizes: ['595pt 842pt', '842pt 595pt'] });
+  });
+
+  await check('쪽에 굳혀 내려받기', async () => {
+    await viewer.keyboard.press('Control+Shift+s');
+    await sheet.waitFor();
+    // a copy saved as one before keeps its name
+    assert.equal(await sheetField('파일 이름').inputValue(), MEMO);
+    assert.deepEqual(await sheetField('암호와 권한').locator('option').allTextContents(), ['원래대로 유지', '새 암호 걸기…', '암호 없애기']);
+    await sheetField('암호와 권한').selectOption('none');
+    await sheetField('메모·판서').selectOption('flat');
+    const [download] = await Promise.all([viewer.waitForEvent('download'), sheetButton('저장').click()]);
+    await toastSays(`메모·판서를 쪽에 굳혀 「${MEMO}」에 저장했습니다`);
+    assert.equal(download.suggestedFilename(), MEMO);
+    const file = path.join(await temp('hpv-download-'), MEMO);
+    await download.saveAs(file);
+    withPdf(await readFile(file), (doc) => {
+      assert.ok(!doc.needsPassword());
+      const kinds = (doc.loadPage(0) as mupdf.PDFPage).getAnnotations().map((annot) => annot.getType());
+      assert.deepEqual(kinds.filter((kind) => kind === 'Highlight' || kind === 'Text'), []);
+    });
+    // the document itself keeps its notes, and goes by the file it went by
+    assert.ok(await viewer.locator('#doc-dirty').isHidden());
+    assert.equal(await text(viewer, '#doc-name'), MEMO);
+  });
+
+  await check('환경 설정', async () => {
+    await viewer.click('#more-btn');
+    const [options] = await Promise.all([context.waitForEvent('page'), viewer.click('#more-menu [data-act=settings]')]);
+    watch(options, 'options');
+    try {
+      await options.waitForLoadState();
+      assert.match(options.url(), /\/options\.html$/);
+      await options.locator('#web-icon[aria-checked]').waitFor();
+      assert.equal(await options.locator('#file-redirect').getAttribute('aria-checked'), 'true');
+      assert.equal(await options.locator('#web-auto').getAttribute('aria-checked'), 'false');
+      assert.equal(await options.locator('#web-icon').getAttribute('aria-checked'), 'true');
+      assert.match(await text(options, '#file-access'), /^파일 URL 접근이 켜져 있어야 합니다 · 지금 (켜짐|꺼짐)$/);
+      await shot(options, 'settings');
+      await options.getByRole('tab', { name: '북마크와 보관 자료' }).click();
+      const docs = options.locator('#bookmark-docs .lrow');
+      await waitForCount(docs, 2);
+      // the bookmark went with the copy, and stays with the file it was made on
+      assert.deepEqual((await docs.locator('.n').allInnerTexts()).sort(), [GUIDE, MEMO].sort());
+      assert.deepEqual(await docs.locator('small').allInnerTexts(), ['북마크 1개', '북마크 1개']);
+      // changes kept from the checks before go, so no later check is asked to bring them back
+      const drafts = options.locator('#draft-docs .lrow');
+      for (let n = await drafts.count(); n > 0; n--) {
+        await drafts.first().getByRole('button').click();
+        await waitForCount(drafts, n - 1);
+      }
+      await options.locator('#drafts-none').waitFor();
+      await shot(options, 'settings-kept');
+    } finally {
+      await options.close();
+    }
   });
 
   // A booklet with an open password whose maker allows filling forms only (S15).
@@ -963,6 +1277,33 @@ try {
     }
   });
 
+  await check('주소창으로 연 파일의 첫 저장', async () => {
+    if (!access) throw new Skip('file URL access is off in the test profile');
+    const tab = await newPage(context, 'file-save');
+    try {
+      await tab.goto(viewerHref(viewerUrl, bookletUrl));
+      await firstPicture(tab);
+      // a change to save: the first page turned in the 「쪽」 mode
+      await tab.click('#modes [data-mode=pages]');
+      await tab.locator('#grid .thumb').first().click();
+      await tab.click('#strip [data-act=rotate]');
+      await tab.locator('#doc-dirty').waitFor();
+      await tab.click('#modes [data-mode=view]');
+      await tab.keyboard.press('Control+s');
+      await tab.locator('.sheet').waitFor();
+      assert.equal(await text(tab, '#sheet-title'), '원본 파일에 저장하려면 한 번 골라 주세요');
+      assert.match(await text(tab, '.sheet .lrow small'), /^hpv-files-\w+ 폴더 · \d+KB$/);
+      await shot(tab, 'save-pick');
+      await stubSavePicker(tab, 'picked.pdf');
+      await tab.locator('.sheet').getByRole('button', { name: '파일 고르기' }).click();
+      await tab.waitForFunction(() => document.querySelector('#toast span')?.textContent === '「picked.pdf」에 저장했습니다');
+      assert.equal(await text(tab, '#doc-name'), 'picked.pdf');
+      assert.ok(await tab.locator('#doc-dirty').isHidden());
+    } finally {
+      await tab.close();
+    }
+  });
+
   await check('확장 팝업', async () => {
     await popupCheck(context, id, 'popup', !access);
     return `파일 주소 접근 ${access ? '켜짐' : '꺼짐'}`;
@@ -972,7 +1313,8 @@ try {
     const mockup = await newPage(context, 'mockup');
     await mockup.setViewportSize({ width: 1120, height: 800 });
     await mockup.goto(pathToFileURL(path.join(root, 'mockup', 'index.html')).href);
-    for (const board of ['S1', 'S2', 'S3', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16', 'S17', 'S21', 'S22', 'S25', 'S26', 'S27', 'S28', 'S30']) {
+    // every board but S29, the opening of a large PDF
+    for (const board of ['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16', 'S17', 'S18', 'S19', 'S20', 'S21', 'S22', 'S23', 'S24', 'S25', 'S26', 'S27', 'S28', 'S30', 'S31']) {
       await mockup.locator(`#${board}`).screenshot({ path: path.join(out, `mockup-${board}.png`) });
     }
     await mockup.close();

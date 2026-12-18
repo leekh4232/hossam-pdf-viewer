@@ -3,6 +3,7 @@
 // permissions, and a sheet for the owner password, which lifts them all until
 // the document is closed; the file's own passwords stay as they are. A locked
 // tool only says why (S17).
+import { objectMark } from '../shared/korean.ts';
 import { allows, type Access, type Permission } from '../shared/protocol.ts';
 import { askPassword, icon, showToast } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
@@ -68,6 +69,11 @@ export class Permissions {
     return allows(this.access.denied, feature);
   }
 
+  /** Whether the document lets itself be printed at low resolution only. */
+  get lowPrint(): boolean {
+    return this.state('print') === 'low';
+  }
+
   private state(feature: Feature): State {
     if (!this.allows(feature)) return 'no';
     return feature === 'print' && this.access.denied.includes('print-hq') ? 'low' : 'ok';
@@ -108,7 +114,7 @@ export class Permissions {
   }
 
   /** The owner password sheet (S16). */
-  private askOwner(): void {
+  askOwner(): void {
     const doc = this.doc;
     if (!doc) return;
     askPassword({
@@ -126,10 +132,4 @@ export class Permissions {
       },
     });
   }
-}
-
-/** 을 after a word that ends in a final consonant, else 를. */
-function objectMark(word: string): string {
-  const syllable = word.charCodeAt(word.length - 1) - 0xac00;
-  return syllable >= 0 && syllable < 11172 && syllable % 28 !== 0 ? '을' : '를';
 }

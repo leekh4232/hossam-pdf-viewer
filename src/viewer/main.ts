@@ -3,24 +3,32 @@
 // picked in the popup), from the 「파일 열기」 button, a drop or the recent list,
 // asks for its password when it has one, and shows it with the sidebar, find,
 // text selection, the view menu, the modes, the undo history of its changes and
-// what its permissions allow.
+// what its permissions allow. It saves and prints the document, keeps its
+// changes in this browser until they are saved, and asks what to do with them
+// before another document takes its place (S18).
+import { draftOf, fingerprint, type Draft } from '../shared/kept.ts';
 import type { Opened, PageSize } from '../shared/protocol.ts';
 import { recentById, recentList, remember, type Recent } from '../shared/recent.ts';
+import { DEFAULTS, loadSettings, saveSetting, type Settings } from '../shared/settings.ts';
 import { extensionSettingsUrl, fileNameFromUrl, originPattern, sourceKind } from '../shared/source.ts';
 import { Permissions, type Feature } from './access.ts';
-import { askPassword, closeSheet, perFrame, recentRow, showSheet } from './dom.ts';
+import { Bookmarks } from './bookmarks.ts';
+import { askPassword, byId, closeSheet, isTyping, PDF_TYPES, perFrame, recentRow, showSheet } from './dom.ts';
 import { Edits } from './edits.ts';
 import { Find } from './find.ts';
 import { stepZoom } from './geometry.ts';
+import { askRestore, Keeper } from './keeper.ts';
 import { Markup } from './markup.ts';
+import { Notes } from './notes.ts';
 import { Organizer } from './organizer.ts';
 import { Outline } from './outline.ts';
 import { PageView, type Layout } from './pages.ts';
+import { Printer } from './print.ts';
+import { Saver, type Saved, type Target } from './save.ts';
 import { TextSelection } from './select.ts';
 import { Thumbs } from './thumbs.ts';
 import { PdfWorker } from './worker-client.ts';
 
-const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const nameEl = byId('doc-name');
 const subEl = byId('doc-sub');
 /** An <svg>, which has no hidden property, so its attribute is set instead. */
@@ -34,6 +42,10 @@ const side = byId('side');
 const tools = byId('tools');
 const strip = byId('strip');
 const menu = byId('view-menu');
+const moreMenu = byId('more-menu');
+const saveBtn = byId('save-btn');
+const printBtn = byId('print-btn');
+const printLock = document.getElementById('print-lock')!;
 
 /** Whether a document is shown; the toolbar tools and the sidebar are for it. */
 let docOpen = false;
@@ -44,6 +56,12 @@ let sideOpen = true;
 let sideBefore = true;
 /** Whether the sidebar was open before the 「쪽」 mode, whose grid shows the pages in its place (S10). */
 let sideBeforePages = true;
+/** The document's file: the fingerprint of its bytes, and when the changes it was brought back with were kept, 0 for none. */
+type Shown = Target & { id: string; keptAt: number };
+/** The file of the document shown, null for none. */
+let current: Target | null = null;
+/** 환경 설정 (S31), read at the start and whenever this tab shows again. */
+let settings: Settings = DEFAULTS;
 
 const worker = new PdfWorker();
 const view = new PageView(
@@ -54,6 +72,7 @@ const view = new PageView(
     subEl.textContent = `${page + 1} / ${count}쪽`;
     thumbs.mark(page);
     outline.mark(page);
+    bookmarks.mark(page);
   },
   (page) => markup.load(page),
 );
@@ -80,13 +99,23 @@ const selection = new TextSelection(
   () => permissions.permit('copy'),
   () => markup.textChanged(),
 );
-const edits = new Edits(worker, { undo: byId<HTMLButtonElement>('undo-btn'), redo: byId<HTMLButtonElement>('redo-btn'), dirty: byId('doc-dirty') }, (pages, sizes) => {
-  if (sizes) return repaginate(sizes);
-  view.refresh(pages);
-  thumbs.refresh(pages);
-  organizer.refresh(pages); // an undo in the 「쪽」 mode may take back a note
-  markup.reload(pages);
-});
+const edits = new Edits(
+  worker,
+  { undo: byId<HTMLButtonElement>('undo-btn'), redo: byId<HTMLButtonElement>('redo-btn'), dirty: byId('doc-dirty') },
+  (pages, sizes) => {
+    if (sizes) return repaginate(sizes);
+    view.refresh(pages);
+    thumbs.refresh(pages);
+    organizer.refresh(pages); // an undo in the 「쪽」 mode may take back a note
+    markup.reload(pages);
+    notes.changed();
+  },
+  ({ dirty }) => {
+    // the 저장 button stands out while there is something to save (S18)
+    saveBtn.className = dirty ? 'btn main' : 'ibtn';
+    keeper.changed(dirty);
+  },
+);
 const markup = new Markup(view, worker, edits, selection, main, { strip, shapes: byId('shape-menu'), penPop: byId('pen-pop'), widthPop: byId('width-pop') });
 const organizer = new Organizer(
   worker,
@@ -113,6 +142,23 @@ const find = new Find(
     layoutSide();
   },
 );
+const keeper = new Keeper(worker, () => settings.drafts);
+const saver = new Saver(worker, edits, permissions, () => current, saved, () => settings);
+const printer = new Printer(worker, byId('print-out'), (page) => view.sizeOf(page));
+const bookmarks = new Bookmarks(
+  worker,
+  byId('bookmark-list'),
+  (page) => view.goTo({ page, y: null }),
+  (page) => outline.titleAt(page),
+  (pages) => {
+    thumbs.setBookmarks(pages);
+    organizer.setBookmarks(pages);
+  },
+);
+const notes = new Notes(worker, { chips: byId('note-chips'), list: byId('note-list'), none: byId('notes-none') }, (page, { ref, rect }) => {
+  view.reveal(page, rect);
+  markup.reveal(page, ref);
+});
 /** Bumped by every open, so an earlier open that finishes late cannot replace a later one. */
 let openCount = 0;
 
@@ -124,17 +170,24 @@ function setTitle(name: string, sub: string, locked = false): void {
   document.title = name;
 }
 
-/** Shows an opened document with its small pages, outline and permissions. */
-function showDocument(doc: number, { pages, access }: Opened): void {
+/** Shows an opened document with its small pages, outline, bookmarks and permissions. */
+function showDocument(doc: number, { pages, access }: Opened, file: Shown): void {
   find.close();
   selection.clear();
+  keeper.clear(); // before the history, which would have it keep or drop the changes of the document before
+  current = file;
   markup.show(doc); // before the pages, which ask it for their annotations as they are drawn
-  edits.show(doc);
+  edits.show(doc, file.keptAt > 0);
+  keeper.show(doc, file.id, file.name, file.keptAt);
+  saver.show(doc);
+  printer.show(doc);
   setMode('view');
   empty.hidden = true;
   docOpen = true;
   lockEl.toggleAttribute('hidden', !access.encrypted);
   permissions.show(doc, access); // the banner goes in before the pages fit the room left
+  void bookmarks.show(doc, file.id, file.name);
+  notes.show(doc);
   layoutSide();
   thumbs.show(doc, pages);
   organizer.show(doc, pages);
@@ -158,6 +211,8 @@ function repaginate(sizes: PageSize[]): void {
   if (fit === 'none') view.setZoom(zoom);
   view.goTo({ page, y: null });
   loadOutline(doc); // its entries lead to the pages where they are now
+  void bookmarks.repaged();
+  notes.changed();
 }
 
 function loadOutline(doc: number): void {
@@ -172,14 +227,21 @@ function showEmpty(name = 'Hossam PDF Viewer', sub = '열린 문서 없음', loc
   find.close();
   selection.clear();
   markup.clear();
+  keeper.clear(); // before the history, which would have it drop what it kept
   edits.clear();
+  saver.show(0);
+  printer.show(0);
+  current = null;
   setMode('view');
   view.clear();
   thumbs.clear();
   organizer.clear();
   outline.clear();
+  bookmarks.clear();
+  notes.clear();
   permissions.clear();
   menu.togglePopover(false);
+  moreMenu.togglePopover(false);
   empty.hidden = false;
   docOpen = false;
   layoutSide();
@@ -202,6 +264,7 @@ function layoutSide(): void {
     byId(panel).hidden = finding || panel !== tab;
   }
   byId('finds').hidden = !finding;
+  notes.setShown(!side.hidden && !finding && tab === 'notes');
 }
 
 sideBtn.addEventListener('click', () => {
@@ -265,6 +328,11 @@ function accessChanged(): void {
     button.querySelector('use')!.setAttribute('href', locked ? '#i-lock' : icon);
   }
   document.body.toggleAttribute('data-no-forms', !permissions.allows('form'));
+  // printing keeps its icon, with a small lock (S15)
+  const printable = permissions.allows('print');
+  printBtn.setAttribute('aria-disabled', String(!printable));
+  printBtn.title = printable ? '인쇄' : '인쇄 (권한 없음)';
+  printLock.toggleAttribute('hidden', printable);
 }
 
 // ---------- opening ----------
@@ -275,8 +343,13 @@ const WEB_UNREADABLE = '주소가 바뀌었거나 연결이 끊겼을 수 있습
 /** Where a document came from, kept in the recent list so it can be opened again. */
 type Source = Pick<Recent, 'url' | 'handle'>;
 
-/** Reads the bytes with `read`, opens them in the worker and shows the pages. */
+/**
+ * Reads the bytes with `read`, offers the changes kept for them in this
+ * browser, opens them in the worker and shows the pages. A document shown
+ * with changes not saved asks first what to do with them (S18).
+ */
 async function open(name: string, read: () => Promise<ArrayBuffer>, source: Source = {}, unreadable = LOCAL_UNREADABLE): Promise<void> {
+  if (!(await leave())) return;
   const ticket = ++openCount;
   closeSheet();
   menu.togglePopover(false);
@@ -286,23 +359,53 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
   // and it has to be the one the latest open asked for
   if (ticket !== openCount) return;
   if (!data) return cannotOpen(name, `「${name}」를 읽지 못했습니다`, unreadable);
-  const opened = await worker.open(data).catch(() => null);
+  // read before the bytes go to the worker, which takes them
+  const id = await fingerprint(data);
+  const draft = await draftOf(id).catch(() => undefined);
+  if (ticket !== openCount) return;
+  let kept: Draft | undefined;
+  if (draft) {
+    showEmpty(name, '임시 보관된 변경 있음');
+    const choice = await askRestore(name, draft);
+    if (ticket !== openCount) return;
+    if (!choice) return showEmpty();
+    if (choice === 'restore') kept = draft;
+  }
+  const file: Shown = { name, handle: source.handle ?? null, url: source.url ?? null, size: data.byteLength, id, keptAt: kept?.keptAt ?? 0 };
+  const opened = await (kept ? worker.open(kept.data, data) : worker.open(data)).catch(() => null);
   if (ticket !== openCount) return;
   if (!opened) return engineFailed();
   const { doc, result } = opened;
-  if (result.ok) shown(name, doc, result, source, false);
-  else if (result.reason === 'password') askOpenPassword(name, doc, ticket, source);
+  if (result.ok) shown(doc, result, file, false);
+  else if (result.reason === 'password') askOpenPassword(doc, ticket, file);
   else showBroken(name);
 }
 
-function shown(name: string, doc: number, result: Opened, source: Source, locked: boolean): void {
-  showDocument(doc, result);
-  // the list only helps; a document opens even when it cannot be kept there
-  if (source.url || source.handle) void remember({ name, ...source, locked }).catch(() => {});
+/** Before another document takes the place of this one: true when it may, its changes saved or let go (S18). */
+const leave = () => saver.leave(keeper.keptAt, () => keeper.drop());
+
+function shown(doc: number, result: Opened, file: Shown, locked: boolean): void {
+  showDocument(doc, result, file);
+  rememberFile(file, locked);
+}
+
+/**
+ * Puts the document first in the recent list, which finds its file again by
+ * its address, its handle, or both. The list only helps; a document opens and
+ * saves even when it cannot be kept there.
+ */
+function rememberFile({ name, url, handle }: Target, locked: boolean): void {
+  if (!url && !handle) return;
+  // left out rather than undefined, so the entry keeps what it had
+  const source: Source = {};
+  if (url) source.url = url;
+  if (handle) source.handle = handle;
+  void remember({ name, ...source, locked }).catch(() => {});
 }
 
 /** A PDF with an open password (S13, S14). The worker keeps it open, locked, while the sheet asks. */
-function askOpenPassword(name: string, doc: number, ticket: number, source: Source): void {
+function askOpenPassword(doc: number, ticket: number, file: Shown): void {
+  const { name } = file;
   showEmpty(name, '암호가 걸린 문서', true);
   askPassword({
     icon: 'lock',
@@ -313,7 +416,7 @@ function askOpenPassword(name: string, doc: number, ticket: number, source: Sour
     check: async (password) => {
       const result = await worker.request('password', doc, { password }).catch(() => null);
       if (ticket !== openCount) return true; // another document is opening in its place
-      if (result?.ok) shown(name, doc, result, source, true);
+      if (result?.ok) shown(doc, result, file, true);
       else if (result?.reason === 'password') return false;
       else showBroken(name);
       return true;
@@ -322,12 +425,26 @@ function askOpenPassword(name: string, doc: number, ticket: number, source: Sour
   });
 }
 
+/**
+ * After a save the document now goes by: its name and lock, and the file a
+ * later save writes over; its bookmarks and kept changes go with it.
+ */
+function saved({ name, handle, url, lock, id, inPlace }: Saved): void {
+  if (!current) return;
+  Object.assign(current, { name, handle, url });
+  nameEl.textContent = document.title = name;
+  lockEl.toggleAttribute('hidden', !lock.encrypted);
+  keeper.moved(id, name);
+  bookmarks.moved(id, name, inPlace);
+  rememberFile(current, lock.open);
+}
+
 const openFile = (file: File) => open(file.name, () => file.arrayBuffer());
 const openHandle = (handle: FileSystemFileHandle) => open(handle.name, async () => (await handle.getFile()).arrayBuffer(), { handle });
 
 /** The 「파일 열기」 button. Unlike a file input, the picker gives a handle the recent list can open again. */
 async function pickFile(): Promise<void> {
-  const [handle] = await window.showOpenFilePicker({ types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }] }).catch(() => []);
+  const [handle] = await window.showOpenFilePicker({ types: PDF_TYPES }).catch(() => []);
   if (handle) await openHandle(handle);
 }
 
@@ -336,7 +453,9 @@ async function openUrl(url: string): Promise<void> {
   if (!kind) return showEmpty();
   const name = fileNameFromUrl(url);
   if (kind === 'file') {
-    if (await chrome.extension.isAllowedFileSchemeAccess()) await open(name, () => readFileUrl(url), { url });
+    // the file picked once to save over it (S19) is saved over again
+    const handle = (await recentList().catch((): Recent[] => [])).find((entry) => entry.url === url)?.handle;
+    if (await chrome.extension.isAllowedFileSchemeAccess()) await open(name, () => readFileUrl(url), { url, handle });
     else askFileAccess(name);
   } else if (await chrome.permissions.contains({ origins: [originPattern(url)] })) {
     await open(name, () => fetchBytes(url), { url }, WEB_UNREADABLE);
@@ -525,7 +644,6 @@ menu.addEventListener('click', (event) => {
   menu.hidePopover();
   main.focus();
 });
-byId('actual-key').textContent = navigator.userAgent.includes('Mac') ? '⌘0' : 'Ctrl+0';
 
 // ⌘+ / ⌘- / ⌘0 (Ctrl on Windows) zoom the document instead of the browser
 // page, and ⌘F finds in the document instead of in the page around it.
@@ -538,6 +656,56 @@ document.addEventListener('keydown', (event) => {
   else return;
   event.preventDefault();
 });
+
+// ---------- saving and printing ----------
+
+saveBtn.addEventListener('click', () => void saver.save());
+printBtn.addEventListener('click', print);
+moreMenu.addEventListener('click', (event) => {
+  const act = (event.target as Element).closest<HTMLElement>('[data-act]')?.dataset.act;
+  if (!act) return;
+  moreMenu.hidePopover();
+  if (act === 'save-as') void saver.saveAs();
+  else if (act === 'secure') void saver.secureSheet();
+  else if (act === 'print') print();
+  else if (act === 'settings') void chrome.runtime.openOptionsPage();
+});
+for (const key of document.querySelectorAll('.menu .kbd')) key.textContent = shortcut(key.textContent!);
+
+/** The print sheet (S23), for a document that allows printing; one that allows low resolution only is printed at that. */
+function print(): void {
+  if (permissions.permit('print')) printer.ask(view.count, view.page, organizer.pages, permissions.lowPrint);
+}
+
+/** A shortcut as the menus show it: with ⌘ on a Mac, with Ctrl elsewhere. */
+function shortcut(keys: string): string {
+  return navigator.userAgent.includes('Mac') ? keys : keys.replace('⇧⌘', 'Ctrl+Shift+').replace('⌘', 'Ctrl+');
+}
+
+// ⌘S saves, ⇧⌘S saves as another file and ⌘P prints, in place of what the
+// browser does with the viewer page itself (Ctrl on Windows).
+document.addEventListener('keydown', (event) => {
+  const key = event.key.toLowerCase();
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || !docOpen || (key !== 's' && key !== 'p')) return;
+  event.preventDefault();
+  if (document.querySelector('.sheet[open]')) return; // a sheet asks something already
+  if (key === 'p') return print();
+  // a note or a text box being typed in keeps what it holds as it closes
+  if (isTyping(event.target)) (event.target as HTMLElement).blur();
+  void (event.shiftKey ? saver.saveAs() : saver.save());
+});
+
+// Leaving the page with changes not saved asks first, in the browser's own words.
+window.addEventListener('beforeunload', (event) => {
+  if (edits.dirty) event.preventDefault();
+});
+
+// The tools keep their colors and widths for the next document while 환경 설정 says so (S31).
+let toolsTimer = 0;
+markup.onTools = () => {
+  clearTimeout(toolsTimer);
+  if (settings.rememberTools) toolsTimer = setTimeout(() => void saveSetting('tools', markup.tools).catch(() => {}), 500);
+};
 
 // A trackpad pinch, or the wheel with Ctrl held, arrives as wheel events with
 // ctrlKey. They are gathered and applied once per frame; one mouse wheel notch
@@ -559,6 +727,19 @@ main.addEventListener(
 );
 
 // ---------- start ----------
+
+settings = await loadSettings();
+view.setLayout(settings.layout);
+if (settings.side === 'none') sideOpen = false;
+else tab = settings.side;
+if (settings.rememberTools && settings.tools) markup.useTools(settings.tools);
+// 환경 설정 may change in its own tab meanwhile; what it says about opening waits for the next document
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  void loadSettings().then((loaded) => {
+    settings = loaded;
+  });
+});
 
 const params = new URLSearchParams(location.search);
 const file = params.get('file');

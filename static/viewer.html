@@ -46,6 +46,10 @@
   <symbol id="i-marker" viewBox="0 0 24 24"><path d="M9 14l7-10 4 3-7 10z"/><path d="M9 14l-1 4 5-1M4 21h7"/></symbol>
   <symbol id="i-eraser" viewBox="0 0 24 24"><path d="M15 4l6 6-9 9H7l-3-3z"/><path d="M10 9l6 6M12 19h8"/></symbol>
   <symbol id="i-sign" viewBox="0 0 24 24"><path d="M3 17c3-1 4-8 6-8s-1 9 2 9 3-5 5-5 1 4 5 3"/><path d="M3 21h18"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 15v4h14v-4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></symbol>
+  <symbol id="i-notes" viewBox="0 0 24 24"><path d="M5 5h14v10H10l-4 4v-4H5z"/><path d="M9 9h6M9 12h4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
   <!-- the sepia reading theme: white paper becomes #f4ecd8 and black ink #4a3b28, as in the mockup -->
   <filter id="sepia" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".6667 0 0 0 .2902 0 .6941 0 0 .2314 0 0 .6902 0 .1569 0 0 0 1 0"/></filter>
 </svg>
@@ -64,6 +68,9 @@
       <button type="button" class="ibtn" id="find-btn" aria-label="찾기" title="찾기"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
       <label class="inp" id="find-box" hidden><svg class="ic sm" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="find-input" aria-label="문서에서 찾기" placeholder="찾기" autocomplete="off" spellcheck="false"></label>
       <button type="button" class="ibtn" id="view-btn" aria-label="보기 설정" title="보기 설정" aria-haspopup="menu" popovertarget="view-menu"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg></button>
+      <button type="button" class="ibtn hide-n" id="print-btn" aria-label="인쇄" title="인쇄"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg><svg class="ic lockb" id="print-lock" aria-hidden="true" hidden><use href="#i-lock"/></svg></button>
+      <button type="button" class="ibtn" id="save-btn" aria-label="저장" title="저장"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lbl">저장</span></button>
+      <button type="button" class="ibtn" id="more-btn" aria-label="더 보기" title="더 보기" aria-haspopup="menu" popovertarget="more-menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
     </div>
   </header>
   <div class="banner" id="banner" hidden>
@@ -106,6 +113,8 @@
       <div class="seg" id="side-tabs" role="tablist" aria-label="사이드바">
         <button type="button" role="tab" id="tab-outline" aria-controls="outline" aria-selected="false" aria-label="목차" title="목차"><svg class="ic sm" aria-hidden="true"><use href="#i-outline"/></svg></button>
         <button type="button" role="tab" id="tab-thumbs" aria-controls="thumbs" aria-selected="true" aria-label="작은 쪽" title="작은 쪽"><svg class="ic sm" aria-hidden="true"><use href="#i-thumbs"/></svg></button>
+        <button type="button" role="tab" id="tab-bookmarks" aria-controls="bookmarks" aria-selected="false" aria-label="북마크" title="북마크"><svg class="ic sm" aria-hidden="true"><use href="#i-bookmark"/></svg></button>
+        <button type="button" role="tab" id="tab-notes" aria-controls="notes" aria-selected="false" aria-label="주석" title="주석"><svg class="ic sm" aria-hidden="true"><use href="#i-notes"/></svg></button>
       </div>
       <div class="panel" id="outline" role="tabpanel" aria-labelledby="tab-outline" hidden>
         <h4>문서 목차</h4>
@@ -113,6 +122,16 @@
         <ul class="slist outline" id="outline-list"></ul>
       </div>
       <div class="thumbs" id="thumbs" role="tabpanel" aria-labelledby="tab-thumbs"></div>
+      <div class="panel" id="bookmarks" role="tabpanel" aria-labelledby="tab-bookmarks" hidden>
+        <h4>내 북마크</h4>
+        <ul class="slist marks" id="bookmark-list"></ul>
+        <div class="foot">북마크는 이 브라우저에 저장됩니다. 끌어서 순서를 바꿀 수 있습니다.</div>
+      </div>
+      <div class="panel" id="notes" role="tabpanel" aria-labelledby="tab-notes" hidden>
+        <div class="chips" id="note-chips" role="group" aria-label="색으로 거르기"></div>
+        <p class="none" id="notes-none" hidden></p>
+        <div class="notes" id="note-list"></div>
+      </div>
       <div class="panel" id="finds" hidden>
         <h4 id="find-status"></h4>
         <ul class="slist" id="find-list"></ul>
@@ -189,12 +208,22 @@
   <div class="hd">확대</div>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-fit="width"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">폭 맞춤</span></button>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-fit="page"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">쪽 맞춤</span></button>
-  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-fit="actual"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">100%</span><span class="kbd" id="actual-key">⌘0</span></button>
+  <button type="button" class="r" role="menuitemradio" aria-checked="false" data-fit="actual"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">100%</span><span class="kbd">⌘0</span></button>
   <hr>
   <div class="hd">읽기 테마</div>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-theme="light"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">밝게</span></button>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-theme="sepia"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">세피아</span></button>
   <button type="button" class="r" role="menuitemradio" aria-checked="false" data-theme="dark"><span class="ck"><svg class="ic sm" aria-hidden="true"><use href="#i-check"/></svg></span><span class="l">어둡게</span></button>
 </div>
+
+<div class="pop menu" id="more-menu" role="menu" aria-label="더 보기" popover>
+  <button type="button" class="r" role="menuitem" data-act="save-as"><span class="l">다른 이름으로 저장…</span><span class="kbd">⇧⌘S</span></button>
+  <button type="button" class="r" role="menuitem" data-act="secure"><span class="l">암호와 권한…</span></button>
+  <button type="button" class="r" role="menuitem" data-act="print"><span class="l">인쇄…</span><span class="kbd">⌘P</span></button>
+  <hr>
+  <button type="button" class="r" role="menuitem" data-act="settings"><span class="l">환경 설정</span></button>
+</div>
+
+<div id="print-out"></div>
 </body>
 </html>

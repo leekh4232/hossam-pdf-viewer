@@ -13,6 +13,10 @@
     "service_worker": "background.js",
     "type": "module"
   },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
   "permissions": ["activeTab", "webNavigation"],
   "host_permissions": ["file:///*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],

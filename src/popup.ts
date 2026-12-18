@@ -1,13 +1,13 @@
 // Toolbar popup (mockup S30): opens the PDF in this tab in the viewer, opens an
-// empty viewer for a file on this computer or a recent document, and says when
-// file URL access is off. Clicking the icon grants activeTab, which lets the
-// popup read this tab's address.
+// empty viewer for a file on this computer or a recent document, says when
+// file URL access is off, and else turns 웹 PDF 자동으로 열기 on or off; 설정
+// opens 환경 설정. Clicking the icon grants activeTab, which lets the popup
+// read this tab's address.
 import { recentList } from './shared/recent.ts';
-import { extensionSettingsUrl, isPdfUrl, sourceKind, viewerHref } from './shared/source.ts';
-import { recentRow } from './viewer/dom.ts';
+import { extensionSettingsUrl, isPdfUrl, setWebAuto, sourceKind, viewerHref, webAutoOn } from './shared/source.ts';
+import { byId, isOn, recentRow, setOn } from './viewer/dom.ts';
 
 const VIEWER = chrome.runtime.getURL('viewer.html');
-const byId = (id: string) => document.getElementById(id) as HTMLElement;
 
 const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
 const tabId = tab?.id;
@@ -49,4 +49,16 @@ if (!fileAccess) {
     void chrome.tabs.create({ url: extensionSettingsUrl(chrome.runtime.id) });
     window.close();
   });
+} else {
+  // on while the extension may read every site; the browser asks first, so the request goes out right in the click
+  const web = byId('web-auto');
+  const showWeb = async () => setOn(web, await webAutoOn());
+  web.addEventListener('click', () => void setWebAuto(!isOn(web)).finally(showWeb));
+  await showWeb();
+  byId('web-sec').hidden = false;
 }
+
+byId('open-options').addEventListener('click', () => {
+  void chrome.runtime.openOptionsPage();
+  window.close();
+});

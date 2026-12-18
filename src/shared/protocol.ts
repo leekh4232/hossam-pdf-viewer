@@ -152,13 +152,33 @@ export type PageEdit =
  */
 export type Inserted = (Edited & { ok: true; count: number }) | { ok: false; reason: 'password' | 'denied' | 'broken' };
 
+/** What a new lock lets someone without the owner password do: a permission, or changing the content itself. */
+export type Grant = Permission | 'edit';
+export const GRANTS: Grant[] = ['print', 'print-hq', 'copy', 'annotate', 'form', 'assemble', 'edit'];
+/** New passwords, put on with AES-256: the open password ('' for none), the owner password, and what is granted without it. */
+export type Lock = { user: string; owner: string; allow: Grant[] };
+/** What a save does to the file's passwords: keeps them, takes them off, or puts a new lock on. */
+export type Security = 'keep' | 'none' | Lock;
+/** The passwords of a file, never the passwords themselves: whether it has any, whether it asks for one to open, and what it grants without the owner password. */
+export type FileLock = { encrypted: boolean; open: boolean; allow: Grant[] };
+/** The file's passwords; those the next save puts on in their place, null for none set; and whether they may be changed: by the owner of a locked file only. */
+export type Locks = { file: FileLock; next: FileLock | null; changeable: boolean };
+/** What writing a save did: the history, which now counts from it, and the file's passwords. */
+export type Committed = { history: History; lock: FileLock };
+/** The changes since the last save: the names of their steps in order, when none of them was undone past it; and whether new passwords wait for the next save. */
+export type Unsaved = { steps: string[] | null; passwords: boolean };
+/** An annotation as the 주석 list shows it (S5), with the text it holds or marks. */
+export type Listed = Annot & { text: string };
+
 /** Every request the worker answers: what it is sent with and what it answers with. */
 export type Calls = {
-  open: { args: { data: ArrayBuffer }; result: OpenResult };
+  /** `base` is the file a document kept in this browser (임시 보관) was made from, which saves start from. */
+  open: { args: { data: ArrayBuffer; base?: ArrayBuffer }; result: OpenResult };
   password: { args: { password: string }; result: OpenResult };
   /** Lifts every permission with the owner password; any other password leaves `owner` false. */
   unlock: { args: { password: string }; result: Access };
-  render: { args: { page: number; scale: number }; result: ImageBitmap };
+  /** With `annots` false, the page without its annotations, for printing without them. */
+  render: { args: { page: number; scale: number; annots?: boolean }; result: ImageBitmap };
   outline: { args: Record<string, never>; result: OutlineNode[] };
   links: { args: { page: number }; result: PageLink[] };
   find: { args: { page: number; needle: string; options: FindOptions }; result: FindHit[] };
@@ -172,6 +192,23 @@ export type Calls = {
   /** Refused when the document's permissions do not allow the change. */
   change: { args: { change: Change }; result: Edited };
   undo: { args: { redo: boolean }; result: Edited };
+  /** Each page's object number, in page order; a page keeps its own through every change of the pages. */
+  pageRefs: { args: Record<string, never>; result: number[] };
+  list: { args: Record<string, never>; result: Listed[][] };
+  /**
+   * The bytes of the document as it is now. `security` null puts on the
+   * passwords set with secure(), else keeps the file's; only the owner changes
+   * them. `flatten` draws the annotations into the pages, for a copy only.
+   */
+  save: { args: { security: Security | null; flatten: boolean }; result: Uint8Array<ArrayBuffer> };
+  /** Once the bytes of the last save that was not flattened are written: they are the file now, which the history and the passwords go by. */
+  commit: { args: { data: ArrayBuffer }; result: Committed };
+  /** The passwords the next save puts on, 'keep' for the file's own. Refused unless the owner. */
+  secure: { args: { security: Security }; result: History };
+  locks: { args: Record<string, never>; result: Locks };
+  /** The document as it is now with the file's passwords, kept in this browser until it is saved (임시 보관). */
+  snapshot: { args: Record<string, never>; result: Uint8Array<ArrayBuffer> };
+  unsaved: { args: Record<string, never>; result: Unsaved };
 };
 export type CallName = keyof Calls;
 

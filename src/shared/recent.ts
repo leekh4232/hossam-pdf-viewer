@@ -22,7 +22,11 @@ export async function recentById(id: string): Promise<Recent | undefined> {
   return read('recent', (recent) => recent.get(id));
 }
 
-/** Puts a document first in the list; the same address or file moves up instead of coming twice. */
+/**
+ * Puts a document first in the list; the same address or file moves up
+ * instead of coming twice, keeping what it had: the file a document opened
+ * by its address was saved to (S19) stays with it.
+ */
 export async function remember(doc: Pick<Recent, 'name' | 'url' | 'handle' | 'locked'>): Promise<void> {
   const list = await recentList();
   const { url, handle } = doc;
@@ -30,7 +34,7 @@ export async function remember(doc: Pick<Recent, 'name' | 'url' | 'handle' | 'lo
   if (url) same = list.find((old) => old.url === url);
   else if (handle) same = list[(await Promise.all(list.map((old) => old.handle?.isSameEntry(handle).catch(() => false)))).indexOf(true)];
   await write('recent', (recent) => {
-    recent.put({ ...doc, id: same?.id ?? crypto.randomUUID(), openedAt: Date.now() } satisfies Recent);
+    recent.put({ ...same, ...doc, id: same?.id ?? crypto.randomUUID(), openedAt: Date.now() } satisfies Recent);
     for (const old of list.filter((r) => r !== same).slice(KEEP - 1)) recent.delete(old.id);
   });
 }

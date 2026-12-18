@@ -5,7 +5,7 @@
 // the pages of another PDF go in after the picked pages, or where a PDF from
 // the computer is dropped. Each change is one step of the undo history.
 import type { Calls, Inserted, PageEdit, PageSize } from '../shared/protocol.ts';
-import { askPassword, showSheet, showToast } from './dom.ts';
+import { askPassword, PDF_TYPES, showSheet, showToast } from './dom.ts';
 import type { Edits } from './edits.ts';
 import { Thumbs } from './thumbs.ts';
 import type { PdfWorker } from './worker-client.ts';
@@ -16,7 +16,6 @@ const WIDTH = 100;
 const NEW_MS = 6000;
 /** What a drag of pages inside the grid carries. */
 const PAGES_TYPE = 'application/x-hossam-pdf-pages';
-const PDF_TYPES = [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }];
 /** The tools that work on the picked pages. */
 const ON_PICKED = ['rotate', 'extract', 'delete'];
 
@@ -104,6 +103,11 @@ export class Organizer {
     this.thumbs.refresh(pages);
   }
 
+  /** Puts a ribbon on the pages with a bookmark, as the sidebar does (S10). */
+  setBookmarks(pages: number[]): void {
+    this.thumbs.setBookmarks(pages);
+  }
+
   private fill(): void {
     this.thumbs.show(this.doc, this.sizes);
     for (const item of this.items) item.draggable = true;
@@ -139,8 +143,8 @@ export class Organizer {
     }
   }
 
-  /** The picked pages, in order. */
-  private get pages(): number[] {
+  /** The picked pages, in order; the print sheet starts with them (S23). */
+  get pages(): number[] {
     return [...this.picked].sort((a, b) => a - b);
   }
 

@@ -34,15 +34,19 @@ export class PdfWorker {
     this.ready.catch(() => {}); // every request awaits it and sees the rejection itself
   }
 
-  /** Opens a document in place of the current one. Later requests about it go with `doc`. */
-  async open(data: ArrayBuffer): Promise<{ doc: number; result: OpenResult }> {
+  /**
+   * Opens a document in place of the current one, handing the bytes over.
+   * Later requests about it go with `doc`. `base` is the file a document kept
+   * in this browser was made from.
+   */
+  async open(data: ArrayBuffer, base?: ArrayBuffer): Promise<{ doc: number; result: OpenResult }> {
     const doc = ++this.lastDoc;
-    return { doc, result: await this.send('open', doc, { data }, [data]) };
+    return { doc, result: await this.send('open', doc, { data, base }, base ? [data, base] : [data]) };
   }
 
-  /** Asks about document `doc`; rejects if the worker has opened another one since. */
-  request<K extends Exclude<CallName, 'open'>>(type: K, doc: number, args: Calls[K]['args']): Promise<Calls[K]['result']> {
-    return this.send(type, doc, args);
+  /** Asks about document `doc`, handing `transfer` over; rejects if the worker has opened another one since. */
+  request<K extends Exclude<CallName, 'open'>>(type: K, doc: number, args: Calls[K]['args'], transfer: Transferable[] = []): Promise<Calls[K]['result']> {
+    return this.send(type, doc, args, transfer);
   }
 
   private async send<K extends CallName>(type: K, doc: number, args: Calls[K]['args'], transfer: Transferable[] = []): Promise<Calls[K]['result']> {

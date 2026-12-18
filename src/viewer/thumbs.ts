@@ -27,6 +27,8 @@ export class Thumbs {
   private current = -1;
   /** How many times each page changed, so a picture asked for before a change is drawn again. */
   private edits: number[] = [];
+  /** The pages with a bookmark, which show a ribbon (S1, S10); they stay through clear(), as the bookmarks set them. */
+  private bookmarked = new Set<number>();
 
   constructor(list: HTMLElement, worker: PdfWorker, go: (page: number, event: MouseEvent) => void, width = WIDTH) {
     this.list = list;
@@ -47,6 +49,7 @@ export class Thumbs {
     this.sizes = sizes;
     this.items = sizes.map(({ width, height }, i) => {
       const item = Object.assign(document.createElement('button'), { type: 'button', className: 'thumb' });
+      item.classList.toggle('marked', this.bookmarked.has(i));
       item.dataset.page = String(i);
       item.setAttribute('aria-label', `${i + 1}쪽`);
       const mini = Object.assign(document.createElement('span'), { className: 'mini' });
@@ -77,6 +80,12 @@ export class Thumbs {
       this.drawn.delete(page);
     }
     this.drawNext();
+  }
+
+  /** Puts a ribbon on the pages with a bookmark. */
+  setBookmarks(pages: number[]): void {
+    this.bookmarked = new Set(pages);
+    for (const [i, item] of this.items.entries()) item.classList.toggle('marked', this.bookmarked.has(i));
   }
 
   /** Marks the page being read. */

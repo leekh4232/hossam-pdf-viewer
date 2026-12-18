@@ -81,9 +81,19 @@ export class Outline {
     this.paint();
   }
 
-  /** The last entry that starts at or before the page being read, or its closest shown parent. */
+  /** The title of the part page `page` is in, which a new bookmark of it is named after; '' for none. */
+  titleAt(page: number): string {
+    return this.entryAt(page)?.node.title ?? '';
+  }
+
+  /** The last entry that starts at or before page `page`. */
+  private entryAt(page: number): Row | undefined {
+    return this.rows.findLast((r) => r.node.target !== null && r.node.target.page <= page);
+  }
+
+  /** The entry of the page being read, or its closest shown parent. */
   private paint(): void {
-    let row = this.rows.findLast((r) => r.node.target !== null && r.node.target.page <= this.page) ?? null;
+    let row = this.entryAt(this.page) ?? null;
     while (row?.li.hidden) row = row.parent;
     if (row === this.marked) return;
     this.marked?.li.classList.remove('on');

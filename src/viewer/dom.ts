@@ -1,13 +1,24 @@
 // Small DOM parts of the viewer: the sheets the mockup uses for prompts and
-// errors (S13, S16, S28), the note at the bottom of the window (S12), icons,
-// page pictures, rows of the recent list (the popup has them too), a
-// once-per-frame wrapper and a test for keys that go into text.
+// errors (S13, S16, S28) and the parts of their forms (S20, S23, S24), the
+// note at the bottom of the window (S12), icons, page pictures, rows of the
+// recent list (the popup has them too), a once-per-frame wrapper and a test
+// for keys that go into text.
 import { whenLabel, type Recent } from '../shared/recent.ts';
+
+/** What the file pickers offer. */
+export const PDF_TYPES = [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }];
+
+/** An element of the page by its id, which the page has. */
+export const byId = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 export type SheetAction = {
   label: string;
   /** The button Enter presses. */
   main?: boolean;
+  /** A button of text only, or one in red for what throws something away. */
+  look?: 'plain' | 'danger';
+  /** Stands at the left end, apart from the others (S19, S24). */
+  apart?: boolean;
   /**
    * Runs on a press, then the sheet closes. A promise keeps the buttons off
    * until it settles; an answer of false keeps the sheet open.
@@ -50,7 +61,7 @@ export function showSheet(o: Sheet): void {
   const buttons = o.actions.map((action) => {
     const button = Object.assign(document.createElement('button'), {
       type: action.main ? 'submit' : 'button',
-      className: action.main ? 'btn main' : 'btn',
+      className: ['btn', action.main ? 'main' : action.look, action.apart && 'apart'].filter(Boolean).join(' '),
       textContent: action.label,
     });
     if (!action.main) button.addEventListener('click', () => void press(action));
@@ -119,8 +130,7 @@ export function askPassword(o: {
   const input = Object.assign(document.createElement('input'), { type: 'password', autocomplete: 'off', spellcheck: false });
   input.setAttribute('aria-label', o.label);
   box.append(input);
-  const error = Object.assign(document.createElement('p'), { className: 'errtxt', hidden: true });
-  error.setAttribute('role', 'alert');
+  const error = errorLine();
   input.addEventListener('input', () => {
     box.classList.remove('err');
     error.hidden = true;
@@ -131,8 +141,7 @@ export function askPassword(o: {
     run: async () => {
       if (await o.check(input.value)) return;
       box.classList.add('err');
-      error.textContent = WRONG_PASSWORD;
-      error.hidden = false;
+      sayError(error, WRONG_PASSWORD);
       input.focus();
       input.select();
       return false;
@@ -140,6 +149,57 @@ export function askPassword(o: {
   };
   const cancel: SheetAction = { label: '취소', run: o.cancel };
   showSheet({ icon: o.icon, title: o.title, text: o.text, content: [box, error], actions: o.icon ? [submit, cancel] : [cancel, submit] });
+}
+
+/** A row of a sheet's form: its name on the left, then what it holds. The name is also what screen readers call the first control. */
+export function formRow(label: string, ...content: Node[]): HTMLElement {
+  const row = Object.assign(document.createElement('div'), { className: 'form-row' });
+  row.append(Object.assign(document.createElement('span'), { className: 'k', textContent: label }), ...content);
+  row.querySelector('input, select, button')?.setAttribute('aria-label', label);
+  return row;
+}
+
+/** A text or password box of a form; `hint` shows while it is empty. */
+export function textBox(type: 'text' | 'password', value: string, hint = ''): [box: HTMLElement, input: HTMLInputElement] {
+  const box = Object.assign(document.createElement('label'), { className: 'inp' });
+  const input = Object.assign(document.createElement('input'), { type, value, placeholder: hint, autocomplete: 'off', spellcheck: false });
+  box.append(input);
+  return [box, input];
+}
+
+/** A drop-down list in a box with its arrow. */
+export function choice(options: [value: string, label: string][], value: string): [box: HTMLElement, select: HTMLSelectElement] {
+  const box = Object.assign(document.createElement('label'), { className: 'inp pick' });
+  const select = document.createElement('select');
+  select.append(...options.map(([v, label]) => Object.assign(document.createElement('option'), { value: v, textContent: label })));
+  select.value = value;
+  box.append(select, icon('down', 'sm'));
+  return [box, select];
+}
+
+/** An on-off switch. */
+export function toggle(on: boolean, label: string): HTMLButtonElement {
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'tog' });
+  button.setAttribute('role', 'switch');
+  button.setAttribute('aria-label', label);
+  setOn(button, on);
+  button.addEventListener('click', () => setOn(button, !isOn(button)));
+  return button;
+}
+
+export const isOn = (button: Element) => button.getAttribute('aria-checked') === 'true';
+export const setOn = (button: Element, on: boolean) => button.setAttribute('aria-checked', String(on));
+
+/** A line under a form that says what is wrong with it; empty, it hides. */
+export function errorLine(): HTMLElement {
+  const line = Object.assign(document.createElement('p'), { className: 'errtxt', hidden: true });
+  line.setAttribute('role', 'alert');
+  return line;
+}
+
+export function sayError(line: HTMLElement, text: string): void {
+  line.textContent = text;
+  line.hidden = !text;
 }
 
 let toastTimer = 0;

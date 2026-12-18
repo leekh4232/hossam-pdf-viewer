@@ -11,12 +11,19 @@ import {
   type Annot,
   type Change,
   type Color,
+  type Committed,
   type Destination,
   type Edited,
   type Field,
+  type FileLock,
   type FindHit,
   type FindOptions,
+  type Grant,
+  GRANTS,
+  type History,
   type Inserted,
+  type Listed,
+  type Locks,
   NOTE_SIZE,
   type OpenResult,
   type OutlineNode,
@@ -27,8 +34,10 @@ import {
   type Permission,
   type Point,
   type Rect,
+  type Security,
   type SelectMode,
   type Selection,
+  type Unsaved,
 } from '../shared/protocol.ts';
 
 let doc: mupdf.PDFDocument | null = null;
@@ -38,10 +47,20 @@ let doc: mupdf.PDFDocument | null = null;
  * document is unlocked with it again.
  */
 let opening = '';
-/** The file the document was opened from, which extract() copies pages into. */
+/** The file the document was opened from or last saved to, which saves and extract() copy it into. */
 let original: ArrayBuffer | Uint8Array | null = null;
 /** Whether the owner password was given, which lifts every permission. */
 let owner = false;
+/** The journal position the file was saved at: 0 as opened, -1 once no undo or redo leads back to it. */
+let savedAt = 0;
+/** The passwords the next save puts on, set with secure(); null keeps the file's own. */
+let pending: Exclude<Security, 'keep'> | null = null;
+/** The last save that was not flattened, until commit(): the journal position it saved and the passwords it put on. */
+let saving: { position: number; security: Security } | null = null;
+/** What a file without passwords is: open to everything. */
+const UNLOCKED: FileLock = { encrypted: false, open: false, allow: GRANTS };
+/** The file's passwords, without the passwords themselves. */
+let lock = UNLOCKED;
 export const PERMISSIONS: Permission[] = ['print', 'print-hq', 'copy', 'annotate', 'form', 'assemble'];
 /** Each page's box in mupdf's page space. */
 let boxes: mupdf.Rect[] = [];
@@ -77,13 +96,16 @@ export function useKoreanFont(data: ArrayBuffer | Uint8Array): void {
 /**
  * Opens a PDF in place of the current one. A locked PDF stays open, waiting
  * for password(); a file mupdf reads as something other than a PDF is broken.
+ * `base` is the file a document kept in this browser was saved from: later
+ * saves start from it, and the document differs from it from the start.
  */
-export function open(data: ArrayBuffer | Uint8Array): OpenResult {
+export function open(data: ArrayBuffer | Uint8Array, base?: ArrayBuffer | Uint8Array): OpenResult {
   close();
   try {
     const file = mupdf.Document.openDocument(data, 'application/pdf');
     doc = file.asPDF();
-    original = data;
+    original = base ?? data;
+    savedAt = base ? -1 : 0;
     if (!doc) file.destroy();
     else if (doc.needsPassword()) return { ok: false, reason: 'password' };
     else return password(''); // a document without an open password lets '' in
@@ -112,6 +134,7 @@ function unlocked(password: string, level: number): OpenResult {
     // outside an operation then throws, so each one runs in change()
     opened().enableJournal();
     boxes = readBoxes();
+    lock = readLock();
     if (boxes.length) return { ok: true, pages: sizes(), access: access() };
   } catch {
     // a page tree that mupdf cannot read counts as broken
@@ -154,6 +177,10 @@ export function close(): void {
   opening = '';
   original = null;
   owner = false;
+  savedAt = 0;
+  pending = null;
+  saving = null;
+  lock = UNLOCKED;
 }
 
 function opened(): mupdf.PDFDocument {
@@ -172,8 +199,8 @@ function withPage<T>(index: number, use: (page: mupdf.PDFPage) => T): T {
   }
 }
 
-/** Draws page `index` at `scale` device pixels per point, with its annotations, as opaque RGBA. */
-export function render(index: number, scale: number): { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> } {
+/** Draws page `index` at `scale` device pixels per point, with its annotations unless `annots` is false, as opaque RGBA. */
+export function render(index: number, scale: number, annots = true): { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> } {
   return withPage(index, (page) => {
     const matrix = mupdf.Matrix.scale(scale, scale);
     let pixmap: mupdf.Pixmap | undefined;
@@ -184,7 +211,12 @@ export function render(index: number, scale: number): { width: number; height: n
       pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, mupdf.Rect.transform(page.getBounds(), matrix), true);
       pixmap.clear(255);
       device = new mupdf.DrawDevice(mupdf.Matrix.identity, pixmap);
-      page.run(device, matrix);
+      if (annots) {
+        page.run(device, matrix);
+      } else {
+        page.runPageContents(device, matrix);
+        page.runPageWidgets(device, matrix);
+      }
       device.close();
       // getPixels() is a view into WASM memory, so it is copied before the pixmap goes
       return { width: pixmap.getWidth(), height: pixmap.getHeight(), pixels: pixmap.getPixels().slice() };
@@ -527,24 +559,7 @@ export function insert(at: number, data: ArrayBuffer | Uint8Array, password: str
  */
 export function extract(pages: number[]): Uint8Array<ArrayBuffer> {
   mayAssemble('extract');
-  // saving the open document would leave its undo unable to take back the steps before, so the document
-  // as it is now goes into the file it came from, whose encryption encrypt=keep keeps
-  const copy = mupdf.Document.openDocument(original!, 'application/pdf').asPDF()!;
-  try {
-    copy.authenticatePassword(opening);
-    const root = copy.graftObject(opened().getTrailer().get('Root'));
-    // the trailer is asked for after the graft: the copy's first change gives it a new one
-    copy.getTrailer().put('Root', root);
-    copy.rearrangePages(pages);
-    const buffer = copy.saveToBuffer('garbage,encrypt=keep');
-    try {
-      return buffer.asUint8Array().slice();
-    } finally {
-      buffer.destroy();
-    }
-  } finally {
-    copy.destroy();
-  }
+  return saveCopy('keep', (copy) => copy.rearrangePages(pages));
 }
 
 /** Refuses a change of the pages when the document's permissions do not allow assembling. */
@@ -554,16 +569,27 @@ function mayAssemble(name: string): void {
 
 /** Runs `run` as one step of the undo history. */
 function pageStep(name: string, run: (pdf: mupdf.PDFDocument) => void): Edited {
+  journaled(`${PAGES} ${name}`, run);
+  return repaged();
+}
+
+/** Runs `run` as one step of the undo history named `name`, which leaves no step when it changes nothing. */
+function journaled<T>(name: string, run: (pdf: mupdf.PDFDocument) => T): T {
   const pdf = opened();
-  pdf.beginOperation(`${PAGES} ${name}`);
+  // only a step after an undo drops steps, so the journal, which reads every step's name, is read only then
+  const before = pdf.canRedo() ? pdf.getJournal().position : -1;
+  pdf.beginOperation(name);
+  let result: T;
   try {
-    run(pdf);
+    result = run(pdf);
   } catch (error) {
     pdf.abandonOperation();
+    dropSaves(before);
     throw error;
   }
   pdf.endOperation();
-  return repaged();
+  dropSaves(before);
+  return result;
 }
 
 /** Reads every page's box again after the pages changed, and forgets their text. */
@@ -577,6 +603,185 @@ function repaged(): Edited {
   plain = [];
   boxes = readBoxes();
   return { ...edited([]), sizes: sizes() };
+}
+
+// ---------- saving ----------
+
+/** The bit of each grant in a file's permissions (/P). */
+const BITS: Record<Grant, number> = { print: 4, edit: 8, copy: 16, annotate: 32, form: 256, assemble: 1024, 'print-hq': 2048 };
+/** Reading the text out loud, which a new lock always grants. */
+const ACCESSIBILITY = 512;
+
+/** The passwords of the open file, read from its encryption dictionary. */
+function readLock(): FileLock {
+  if (!access().encrypted) return UNLOCKED;
+  const bits = opened().getTrailer().get('Encrypt', 'P').asNumber();
+  // a file that asks for no password to open is opened with ''
+  return { encrypted: true, open: opening !== '', allow: GRANTS.filter((grant) => bits & BITS[grant]) };
+}
+
+/** The file's passwords after a save that does `security` to them. */
+function lockAfter(security: Security): FileLock {
+  if (security === 'keep') return lock;
+  if (security === 'none') return UNLOCKED;
+  return { encrypted: true, open: security.user !== '', allow: security.allow };
+}
+
+/** The save options that do `security` to the file's passwords. */
+function encryption(security: Security): string {
+  if (security === 'keep' || security === 'none') return `encrypt=${security}`;
+  const { user, owner, allow } = security;
+  // an empty owner password would let anyone lift the limits, and a comma ends an option
+  if (!owner || `${user}${owner}`.includes(',')) throw new Error('the passwords cannot be put on');
+  const bits = allow.reduce((sum, grant) => sum | BITS[grant], ACCESSIBILITY);
+  return `encrypt=aes-256,user-password=${user},owner-password=${owner},permissions=${bits}`;
+}
+
+/** Refuses to change the passwords of a locked file to anyone but its owner. */
+function mayLock(security: Security): void {
+  if (security !== 'keep' && !locks().changeable) throw new Error('only the owner changes the passwords');
+}
+
+/**
+ * Saves the document as it is now into a copy of the file it came from, the
+ * whole file anew with `security` done to its passwords, once `ready` readied
+ * the copy. Saving the open document itself would change it in place and
+ * leave its undo unable to take back the steps before the save (DESIGN
+ * 「저장」); the open document and its history stay as they are.
+ */
+function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void): Uint8Array<ArrayBuffer> {
+  const options = `garbage,${encryption(security)}`;
+  const copy = mupdf.Document.openDocument(original!, 'application/pdf').asPDF()!;
+  try {
+    copy.authenticatePassword(opening);
+    const root = copy.graftObject(opened().getTrailer().get('Root'));
+    // the trailer is asked for after the graft: the copy's first change gives it a new one
+    copy.getTrailer().put('Root', root);
+    ready(copy);
+    const buffer = copy.saveToBuffer(options);
+    try {
+      return buffer.asUint8Array().slice();
+    } finally {
+      buffer.destroy();
+    }
+  } finally {
+    copy.destroy();
+  }
+}
+
+/** Saves the document with `security` done to its passwords; `flatten` draws the annotations into the pages. */
+function saveAs(security: Security, flatten: boolean): Uint8Array<ArrayBuffer> {
+  return saveCopy(security, (copy) => {
+    dropDeadDests(copy);
+    if (flatten) copy.bake(true, false);
+  });
+}
+
+/**
+ * Takes out the named destinations that lead to a page the document no longer
+ * has: while one leads there, the deleted page stays in the file (DESIGN
+ * 「목차와 지운 쪽」).
+ */
+function dropDeadDests(copy: mupdf.PDFDocument): void {
+  const pages = new Set(pageRefsOf(copy));
+  const dead = (dest: mupdf.PDFObject): boolean => {
+    const page = (dest.isDictionary() ? dest.get('D') : dest).get(0);
+    return page.isIndirect() && !pages.has(page.asIndirect());
+  };
+  // the dictionary of names of PDF 1.1
+  const dests = copy.getTrailer().get('Root', 'Dests');
+  const gone: (string | number)[] = [];
+  dests.forEach((dest, name) => dead(dest) && gone.push(name));
+  for (const name of gone) dests.delete(name);
+  // the name tree, a node once each, as a damaged file may loop
+  const seen = new Set<number>();
+  const stack = [copy.getTrailer().get('Root', 'Names', 'Dests')];
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (!node.isDictionary() || seen.has(node.asIndirect())) continue;
+    if (node.isIndirect()) seen.add(node.asIndirect());
+    node.get('Kids').forEach((kid) => stack.push(kid));
+    const names = node.get('Names');
+    const kept: mupdf.PDFObject[] = [];
+    for (let i = 0; i + 1 < names.length; i += 2) if (!dead(names.get(i + 1))) kept.push(names.get(i), names.get(i + 1));
+    if (kept.length < names.length) node.put('Names', kept);
+  }
+}
+
+/**
+ * The bytes of the document as it is now. `security` null puts on the
+ * passwords set with secure(), else keeps the file's. `flatten` draws the
+ * annotations into the pages, for a copy only: commit() then has nothing to take.
+ */
+export function save(security: Security | null, flatten: boolean): Uint8Array<ArrayBuffer> {
+  const chosen = security ?? pending ?? 'keep';
+  mayLock(chosen);
+  if (flatten && !allows(access().denied, 'annotate')) throw new Error('flattening is not allowed');
+  const bytes = saveAs(chosen, flatten);
+  saving = flatten ? null : { position: opened().getJournal().position, security: chosen };
+  return bytes;
+}
+
+/**
+ * Takes the bytes of the last save, once written, as the file: later saves
+ * start from them, the history counts from the step they saved, and the
+ * passwords they put on are the file's.
+ */
+export function commit(data: ArrayBuffer | Uint8Array): Committed {
+  if (!saving) throw new Error('nothing was saved');
+  const { position, security } = saving;
+  saving = null;
+  original = data;
+  savedAt = position;
+  pending = null;
+  lock = lockAfter(security);
+  if (security === 'none') opening = '';
+  if (typeof security === 'object') {
+    opening = security.user;
+    owner = true; // who put the passwords on knows the owner password
+  }
+  return { history: history(), lock };
+}
+
+/** Sets the passwords the next save puts on; 'keep' keeps the file's own. */
+export function secure(security: Security): History {
+  mayLock(security);
+  encryption(security); // refuses passwords the save could not put on
+  pending = security === 'keep' ? null : security;
+  return history();
+}
+
+export function locks(): Locks {
+  return { file: lock, next: pending && lockAfter(pending), changeable: !lock.encrypted || owner };
+}
+
+/** The document as it is now with the file's passwords, to keep in this browser until it is saved. */
+export function snapshot(): Uint8Array<ArrayBuffer> {
+  return saveAs('keep', false);
+}
+
+/** The steps since the last save, when none of them was undone past it, and whether new passwords wait for the next save. */
+export function unsaved(): Unsaved {
+  const { position, steps } = opened().getJournal();
+  return { steps: savedAt >= 0 && savedAt <= position ? steps.slice(savedAt, position) : null, passwords: pending !== null };
+}
+
+/**
+ * After a change begun at journal position `before`, -1 when there was
+ * nothing to redo: a change after an undo drops the steps the undo took back,
+ * and a save among them can no longer be gone back to.
+ */
+function dropSaves(before: number): void {
+  if (before < 0) return;
+  const { position, steps } = opened().getJournal();
+  if (position === before && steps.length > before) return; // the steps after are still there
+  if (savedAt > before) savedAt = -1;
+  if (saving && saving.position > before) saving.position = -1;
+}
+
+function history(): History {
+  const pdf = opened();
+  return { undo: pdf.canUndo(), redo: pdf.canRedo(), dirty: pdf.getJournal().position !== savedAt || pending !== null };
 }
 
 // ---------- annotations and form fields ----------
@@ -599,6 +804,42 @@ export function overlay(index: number): Overlay {
     annots: page.getAnnotations().flatMap((annot) => annotOf(index, annot)),
     fields: page.getWidgets().flatMap((widget) => fieldOf(index, widget)),
   }));
+}
+
+/** The annotations of every page for the list of annotations, each with its note or the text it marks. */
+export function list(): Listed[][] {
+  return boxes.map((_, index) =>
+    withPage(index, (page) =>
+      page.getAnnotations().flatMap((annot) =>
+        annotOf(index, annot).map((item) => ({ ...item, text: item.contents || (annot.hasQuadPoints() ? marked(index, annot.getQuadPoints()) : '') })),
+      ),
+    ),
+  );
+}
+
+/** The text under a mark, its lines joined with spaces: each quad read from the middle of its left edge to the middle of its right. */
+function marked(index: number, quads: mupdf.Quad[]): string {
+  const page = text(index);
+  return quads
+    .map((q) => page.copy([(q[0] + q[4]) / 2, (q[1] + q[5]) / 2], [(q[2] + q[6]) / 2, (q[3] + q[7]) / 2]).trim())
+    .filter(Boolean)
+    .join(' ');
+}
+
+/** The object number of each page, which stays with the page when pages move, for the bookmarks. */
+export function pageRefs(): number[] {
+  return pageRefsOf(opened());
+}
+
+function pageRefsOf(pdf: mupdf.PDFDocument): number[] {
+  return Array.from({ length: pdf.countPages() }, (_, index) => {
+    const page = pdf.findPage(index);
+    try {
+      return page.asIndirect();
+    } finally {
+      page.destroy();
+    }
+  });
 }
 
 function annotOf(index: number, annot: mupdf.PDFAnnotation): Annot[] {
@@ -699,22 +940,15 @@ function rgb(color: mupdf.AnnotColor): Color | null {
  */
 export function change(change: Change): Edited {
   if (!allows(access().denied, change.op === 'field' || change.op === 'toggle' ? 'form' : 'annotate')) throw new Error(`${change.op} is not allowed`);
-  const pdf = opened();
   // the step is named with its page, which an undo or a redo draws again: "mark 3";
   // a change that changes nothing leaves no step, and one after an undo drops the steps it undid
-  pdf.beginOperation(`${change.op} ${change.page}`);
-  let ref: number | undefined;
-  try {
-    ref = withPage(change.page, (page) => {
+  const ref = journaled(`${change.op} ${change.page}`, () =>
+    withPage(change.page, (page) => {
       const result = apply(page, change);
       addKoreanWidths(page);
       return result;
-    });
-  } catch (error) {
-    pdf.abandonOperation();
-    throw error;
-  }
-  pdf.endOperation();
+    }),
+  );
   return edited([change.page], ref);
 }
 
@@ -731,8 +965,7 @@ export function undo(redo: boolean): Edited {
 
 function edited(pages: number[], ref?: number): Edited {
   pages.forEach(forget);
-  const pdf = opened();
-  const result: Edited = { pages, history: { undo: pdf.canUndo(), redo: pdf.canRedo(), dirty: pdf.getJournal().position > 0 } };
+  const result: Edited = { pages, history: history() };
   if (ref) result.ref = ref;
   return result;
 }

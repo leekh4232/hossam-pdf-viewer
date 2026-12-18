@@ -17,11 +17,11 @@ engine.useKoreanFont(await fontFile.arrayBuffer());
 type Handler<K extends CallName> = (args: Calls[K]['args']) => Calls[K]['result'] | Promise<Calls[K]['result']>;
 
 const handlers: { [K in CallName]: Handler<K> } = {
-  open: ({ data }) => engine.open(data),
+  open: ({ data, base }) => engine.open(data, base),
   password: ({ password }) => engine.password(password),
   unlock: ({ password }) => engine.unlock(password),
-  render: ({ page, scale }) => {
-    const { width, height, pixels } = engine.render(page, scale);
+  render: ({ page, scale, annots }) => {
+    const { width, height, pixels } = engine.render(page, scale, annots);
     return createImageBitmap(new ImageData(pixels, width, height));
   },
   outline: () => engine.outline(),
@@ -34,6 +34,14 @@ const handlers: { [K in CallName]: Handler<K> } = {
   overlay: ({ page }) => engine.overlay(page),
   change: ({ change }) => engine.change(change),
   undo: ({ redo }) => engine.undo(redo),
+  pageRefs: () => engine.pageRefs(),
+  list: () => engine.list(),
+  save: ({ security, flatten }) => engine.save(security, flatten),
+  commit: ({ data }) => engine.commit(data),
+  secure: ({ security }) => engine.secure(security),
+  locks: () => engine.locks(),
+  snapshot: () => engine.snapshot(),
+  unsaved: () => engine.unsaved(),
 };
 
 /** The document the viewer opened last. */
@@ -43,12 +51,19 @@ function reply(message: WorkerReply, transfer: Transferable[] = []): void {
   postMessage(message, { transfer });
 }
 
+/** What a result hands over instead of copying: a picture, or the bytes of a file, which the engine made for it alone. */
+function handed(result: unknown): Transferable[] {
+  if (result instanceof ImageBitmap) return [result];
+  if (result instanceof Uint8Array) return [result.buffer];
+  return [];
+}
+
 addEventListener('message', async ({ data: request }: MessageEvent<WorkerRequest>) => {
   try {
     if (request.type === 'open') current = request.doc;
     else if (request.doc !== current) throw new Error('the document was replaced');
     const result = await (handlers[request.type] as Handler<CallName>)(request);
-    reply({ type: 'reply', id: request.id, result }, result instanceof ImageBitmap ? [result] : []);
+    reply({ type: 'reply', id: request.id, result }, handed(result));
   } catch (error) {
     reply({ type: 'reply', id: request.id, error: String(error) });
   }

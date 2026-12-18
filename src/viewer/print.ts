@@ -1,0 +1,158 @@
+// 인쇄 (mockup S23): which pages, and whether their notes and pen lines go
+// too. The worker then draws the pages as pictures, which go into a part of
+// the page that only printing shows, one to a sheet of paper the size of the
+// first page, and the browser's print window opens. A document that allows
+// printing at low resolution only is drawn at LOW_DPI (DESIGN 「인쇄」).
+import type { PageSize } from '../shared/protocol.ts';
+import { drawBitmap, errorLine, formRow, freeCanvas, icon, isOn, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
+import type { PdfWorker } from './worker-client.ts';
+
+/** Pixels per inch the pages are drawn at for printing, as pdf.js does; and for a document that allows low resolution only. */
+const DPI = 150;
+const LOW_DPI = 72;
+const RANGES = [
+  ['all', '전체'],
+  ['page', '지금 쪽'],
+  ['picked', '고른 쪽'],
+] as const;
+
+export class Printer {
+  private readonly worker: PdfWorker;
+  /** Where the pictures of the pages go, which only printing shows. */
+  private readonly out: HTMLElement;
+  private readonly sizeOf: (page: number) => PageSize;
+  /** The worker's number for the document, 0 for none. */
+  private doc = 0;
+  private busy = false;
+
+  /** `sizeOf` gives the size of a page in points. */
+  constructor(worker: PdfWorker, out: HTMLElement, sizeOf: (page: number) => PageSize) {
+    this.worker = worker;
+    this.out = out;
+    this.sizeOf = sizeOf;
+  }
+
+  show(doc: number): void {
+    this.doc = doc;
+  }
+
+  /**
+   * The print sheet. `page` is the page being read, and `picked` the pages
+   * picked in the 「쪽」 mode, which 「고른 쪽」 starts with; `low` is for a
+   * document that allows low resolution only.
+   */
+  ask(count: number, page: number, picked: number[], low: boolean): void {
+    let range: (typeof RANGES)[number][0] = 'all';
+    const seg = Object.assign(document.createElement('div'), { className: 'seg' });
+    seg.setAttribute('role', 'group');
+    const [pagesBox, pagesInput] = textBox('text', rangeText(picked.length ? picked : [page]), '예: 1-3, 5');
+    const pagesRow = formRow('쪽 번호', pagesBox);
+    pagesRow.hidden = true;
+    seg.append(
+      ...RANGES.map(([value, label]) => {
+        const button = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
+        button.setAttribute('aria-pressed', String(value === range));
+        button.addEventListener('click', () => {
+          range = value;
+          for (const other of seg.children) other.setAttribute('aria-pressed', String(other === button));
+          pagesRow.hidden = value !== 'picked';
+          if (value === 'picked') pagesInput.select();
+        });
+        return button;
+      }),
+    );
+    const annots = toggle(true, '메모·판서');
+    const content = [formRow('범위', seg), pagesRow, formRow('메모·판서', annots, Object.assign(document.createElement('span'), { className: 'sub', textContent: '함께 인쇄' }))];
+    if (low) {
+      const info = Object.assign(document.createElement('div'), { className: 'lrow box' });
+      info.append(icon('info'), Object.assign(document.createElement('span'), { className: 'l', textContent: '이 문서는 저해상도 인쇄만 허용됩니다.' }));
+      content.push(info);
+    }
+    const error = errorLine();
+    showSheet({
+      title: '인쇄',
+      content: [...content, error],
+      actions: [
+        { label: '취소' },
+        {
+          label: '인쇄 창 열기',
+          main: true,
+          run: () => {
+            const pages = range === 'all' ? Array.from({ length: count }, (_, i) => i) : range === 'page' ? [page] : pageRange(pagesInput.value, count);
+            if (!pages?.length) {
+              sayError(error, `1부터 ${count}까지의 쪽 번호를 넣어 주세요. 예: 1-3, 5`);
+              return Promise.resolve(false);
+            }
+            void this.print(pages, isOn(annots), low ? LOW_DPI : DPI);
+          },
+        },
+      ],
+    });
+  }
+
+  private async print(pages: number[], annots: boolean, dpi: number): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    const doc = this.doc;
+    const urls: string[] = [];
+    const first = this.sizeOf(pages[0]);
+    this.out.append(Object.assign(document.createElement('style'), { textContent: `@page{size:${first.width}pt ${first.height}pt;margin:0}` }));
+    try {
+      for (const [k, page] of pages.entries()) {
+        showToast(`인쇄할 쪽을 준비하는 중 · ${k + 1} / ${pages.length}`);
+        const bitmap = await this.worker.request('render', doc, { page, scale: dpi / 72, annots });
+        const canvas = document.createElement('canvas');
+        drawBitmap(canvas, bitmap);
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+        freeCanvas(canvas);
+        if (!blob) throw new Error('no picture');
+        if (doc !== this.doc) return;
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        const picture = Object.assign(new Image(), { src: url, alt: '' });
+        // the page's own size on paper: by its pixels alone, a page drawn at 72 dpi would print at 72/96 of it
+        const { width, height } = this.sizeOf(page);
+        Object.assign(picture.style, { width: `${width}pt`, height: `${height}pt` });
+        await picture.decode();
+        const sheet = document.createElement('div');
+        sheet.append(picture);
+        this.out.append(sheet);
+      }
+      document.body.classList.add('printing');
+      window.print(); // returns once the print window closes
+    } catch {
+      if (doc === this.doc) showToast('인쇄할 쪽을 만들지 못했습니다');
+    } finally {
+      document.body.classList.remove('printing');
+      this.out.replaceChildren();
+      for (const url of urls) URL.revokeObjectURL(url);
+      this.busy = false;
+    }
+  }
+}
+
+/** Pages, counted from 0, from text such as 「1-3, 5」 or 「2~4」 counted from 1, in order and once each; null for anything else or a page the document lacks. */
+export function pageRange(text: string, count: number): number[] | null {
+  const pages = new Set<number>();
+  for (const part of text.replace(/\s*[-~]\s*/g, '-').split(/[\s,]+/).filter(Boolean)) {
+    const match = /^(\d+)(?:-(\d+))?$/.exec(part);
+    if (!match) return null;
+    const from = Number(match[1]);
+    const to = Number(match[2] ?? match[1]);
+    if (from < 1 || from > to || to > count) return null;
+    for (let p = from; p <= to; p++) pages.add(p - 1);
+  }
+  return [...pages].sort((a, b) => a - b);
+}
+
+/** Pages in order, counted from 0, as text such as 「1-3, 5」. */
+export function rangeText(pages: number[]): string {
+  const parts: string[] = [];
+  for (let i = 0; i < pages.length; ) {
+    let j = i;
+    while (pages[j + 1] === pages[j] + 1) j++;
+    parts.push(i === j ? `${pages[i] + 1}` : `${pages[i] + 1}-${pages[j] + 1}`);
+    i = j + 1;
+  }
+  return parts.join(', ');
+}

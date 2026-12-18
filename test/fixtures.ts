@@ -31,7 +31,7 @@ function makePdf(
   }
 }
 
-function saved(doc: mupdf.PDFDocument, options = ''): Uint8Array<ArrayBuffer> {
+export function saved(doc: mupdf.PDFDocument, options = ''): Uint8Array<ArrayBuffer> {
   const buffer = doc.saveToBuffer(options);
   try {
     return buffer.asUint8Array().slice();

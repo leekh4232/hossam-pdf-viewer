@@ -2,12 +2,15 @@
 // viewer makes goes through change(): the worker makes it as one step of
 // mupdf's journal, and the pages it touched are drawn and read again. The
 // undo and redo buttons, ⌘Z, ⇧⌘Z and Ctrl+Y step through the history, and
-// the dot by the document's name shows that it differs from the file.
+// the dot by the document's name shows that it differs from its file, as it
+// was opened or last saved.
 import type { Change, Edited, History, PageSize } from '../shared/protocol.ts';
 import { isTyping } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 const NONE: History = { undo: false, redo: false, dirty: false };
+/** A document kept in this browser and brought back, which differs from its file before any change. */
+const RESTORED: History = { ...NONE, dirty: true };
 
 type Parts = { undo: HTMLButtonElement; redo: HTMLButtonElement; dirty: HTMLElement };
 
@@ -15,23 +18,30 @@ export class Edits {
   private readonly worker: PdfWorker;
   private readonly parts: Parts;
   private readonly onEdited: (pages: number[], sizes?: PageSize[]) => void;
+  private readonly onHistory: (history: History) => void;
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
   private history = NONE;
 
-  /** `onEdited` hears of the pages a change, an undo or a redo changed, or of every page's size after a change of the pages themselves. */
-  constructor(worker: PdfWorker, parts: Parts, onEdited: (pages: number[], sizes?: PageSize[]) => void) {
+  /**
+   * `onEdited` hears of the pages a change, an undo or a redo changed, or of
+   * every page's size after a change of the pages themselves; `onHistory` of
+   * every new history, a save's too.
+   */
+  constructor(worker: PdfWorker, parts: Parts, onEdited: (pages: number[], sizes?: PageSize[]) => void, onHistory: (history: History) => void) {
     this.worker = worker;
     this.parts = parts;
     this.onEdited = onEdited;
+    this.onHistory = onHistory;
     parts.undo.addEventListener('click', () => void this.undo(false));
     parts.redo.addEventListener('click', () => void this.undo(true));
     document.addEventListener('keydown', (event) => this.key(event));
   }
 
-  show(doc: number): void {
+  /** `restored` for a document brought back from this browser, which differs from its file from the start. */
+  show(doc: number, restored = false): void {
     this.doc = doc;
-    this.set(NONE);
+    this.set(restored ? RESTORED : NONE);
   }
 
   clear(): void {
@@ -60,11 +70,18 @@ export class Edits {
     this.onEdited(pages, sizes);
   }
 
-  private set(history: History): void {
+  /** Whether the document differs from its file. */
+  get dirty(): boolean {
+    return this.history.dirty;
+  }
+
+  /** Takes in the history the worker gave, as after a save or new passwords, which change no page. */
+  set(history: History): void {
     this.history = history;
     this.parts.undo.disabled = !history.undo;
     this.parts.redo.disabled = !history.redo;
     this.parts.dirty.hidden = !history.dirty;
+    this.onHistory(history);
   }
 
   /** ⌘Z takes the last change back, and ⇧⌘Z or Ctrl+Y makes it again; in a text box they undo its typing. */

@@ -16,5 +16,5 @@ type FilePickerTypes = { description?: string; accept: Record<string, string[]> 
 
 interface Window {
   showOpenFilePicker(options?: { types?: FilePickerTypes }): Promise<FileSystemFileHandle[]>;
-  showSaveFilePicker(options?: { suggestedName?: string; types?: FilePickerTypes }): Promise<FileSystemFileHandle>;
+  showSaveFilePicker(options?: { suggestedName?: string; types?: FilePickerTypes; startIn?: 'desktop' | 'documents' | 'downloads' }): Promise<FileSystemFileHandle>;
 }

@@ -18,6 +18,16 @@ export function fileNameFromUrl(url: string): string {
   return decode(pathname).split('/').filter(Boolean).pop() || hostname || url;
 }
 
+/** The optional host permissions for every site, which 웹 PDF 자동으로 열기 asks for. */
+const ALL_SITES = ['http://*/*', 'https://*/*'];
+
+/** Whether 웹 PDF 자동으로 열기 is on: while the extension may read every site. */
+export const webAutoOn = (): Promise<boolean> => chrome.permissions.contains({ origins: ALL_SITES });
+
+/** Asks for every site, or gives it back; the browser asks first, so it is called right in a click. */
+export const setWebAuto = (on: boolean): Promise<boolean> =>
+  on ? chrome.permissions.request({ origins: ALL_SITES }) : chrome.permissions.remove({ origins: ALL_SITES });
+
 /** The optional host permission that lets the viewer read this site, e.g. `https://example.org/*`. */
 export function originPattern(url: string): string {
   return `${new URL(url).origin}/*`;

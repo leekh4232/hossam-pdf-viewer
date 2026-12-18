@@ -9,6 +9,7 @@
 import { smooth } from '../shared/ink.ts';
 import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type MarkKind, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
+import type { Tools } from '../shared/settings.ts';
 import { closeSheet, icon, isTyping, showSheet } from './dom.ts';
 import type { Edits } from './edits.ts';
 import { showFields } from './forms.ts';
@@ -22,8 +23,8 @@ type TextTool = 'hl' | 'ul' | 'st';
 type PenTool = 'pen' | 'marker' | 'eraser';
 type Tool = TextTool | 'note' | 'text' | 'shape' | PenTool;
 
-/** The colors of the strip, as in the mockup; the bar of a picked annotation shows the first four. */
-const SWATCHES = [
+/** The colors of the strip, as in the mockup; the bar of a picked annotation and the chips of the 주석 list show the first four. */
+export const SWATCHES = [
   ['노랑', '#ffd60a'],
   ['초록', '#34c759'],
   ['빨강', '#ff6b6b'],
@@ -31,6 +32,11 @@ const SWATCHES = [
   ['검정', '#1d1d1f'],
 ] as const;
 const COLORS = SWATCHES.map(([, hex]) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Color);
+
+/** The swatch a color is, each part within 0.05 of it; -1 for none. */
+export function swatchOf(color: Color | null): number {
+  return color ? COLORS.findIndex((swatch) => swatch.every((v, i) => Math.abs(v - color[i]) < 0.05)) : -1;
+}
 /**
  * The swatch each tool starts with: yellow highlights and notes, red lines on
  * text and red pen lines, blue text boxes and shapes, and a green marker, as
@@ -51,8 +57,8 @@ const PENS: Record<PenTool, { name: string; width: number; opacity: number; rang
 };
 const isPen = (tool: Tool): tool is PenTool => tool in PENS;
 
-/** The kinds of annotation the viewer edits, as its bar names them; a pen drawing it names by its lines (획 3개). */
-const NAMES: Record<string, string> = {
+/** The kinds of annotation the viewer edits, as its bar and the 주석 list name them; a pen drawing they name by its lines (획 3개). */
+export const NAMES: Record<string, string> = {
   Text: '메모',
   FreeText: '글 상자',
   Highlight: '강조',
@@ -119,6 +125,8 @@ export class Markup {
   private editor: (() => void) | null = null;
   /** The bar over selected text (S6). */
   private textBar: HTMLElement | null = null;
+  /** Hears of every change of the tools' colors, widths, shape or eraser, which 환경 설정 may keep (S31). */
+  onTools: () => void = () => {};
 
   constructor(view: PageView, worker: PdfWorker, edits: Edits, selection: TextSelection, scroller: HTMLElement, parts: Parts) {
     this.view = view;
@@ -144,17 +152,17 @@ export class Markup {
     parts.shapes.addEventListener('click', (event) => {
       const item = (event.target as Element).closest<HTMLElement>('[data-shape]');
       if (!item) return;
-      this.shape = item.dataset.shape as ShapeKind;
-      for (const el of parts.shapes.querySelectorAll('[data-shape]')) el.setAttribute('aria-checked', String(el === item));
+      this.setShape(item.dataset.shape as ShapeKind);
       parts.shapes.hidePopover();
+      this.onTools();
     });
     // the sliders of the strip and of a pen's card (S8) set the same width and opacity
     for (const el of [pens, parts.penPop]) el.addEventListener('input', (event) => this.setPen(event.target as HTMLInputElement));
     parts.penPop.addEventListener('click', (event) => {
       const choice = (event.target as Element).closest<HTMLElement>('[data-part]');
       if (!choice) return;
-      this.part = choice.dataset.part === 'true';
-      for (const el of parts.penPop.querySelectorAll('[data-part]')) el.setAttribute('aria-pressed', String(el === choice));
+      this.setPart(choice.dataset.part === 'true');
+      this.onTools();
     });
     const width = parts.widthPop.querySelector('input')!;
     width.addEventListener('input', () => setSlider(width, width.valueAsNumber));
@@ -204,6 +212,14 @@ export class Markup {
     for (const page of pages) if (this.annots.has(page)) void this.read(page);
   }
 
+  /** Picks annotation `ref` of page `page` in this mode, once the page is read, as when the 주석 list goes to it (S5). */
+  reveal(page: number, ref: number): void {
+    if (!this.on) return;
+    const annot = this.annots.get(page)?.find((a) => a.ref === ref);
+    if (!annot) this.toPick = { page, ref };
+    else if (annot.editable) this.pick(page, annot);
+  }
+
   /** Shows the bar over selected text in this mode, or takes it away. */
   textChanged(): void {
     this.textBar?.remove();
@@ -246,8 +262,42 @@ export class Markup {
     this.textChanged();
   }
 
+  private setShape(shape: ShapeKind): void {
+    this.shape = shape;
+    for (const el of this.parts.shapes.querySelectorAll<HTMLElement>('[data-shape]')) el.setAttribute('aria-checked', String(el.dataset.shape === shape));
+  }
+
+  private setPart(part: boolean): void {
+    this.part = part;
+    for (const el of this.parts.penPop.querySelectorAll<HTMLElement>('[data-part]')) el.setAttribute('aria-pressed', String(el.dataset.part === String(part)));
+  }
+
+  /** The tools as set now, which 환경 설정 keeps for the next document (S31). */
+  get tools(): Tools {
+    const pens = Object.fromEntries(Object.entries(this.pens).map(([tool, { width, opacity }]) => [tool, { width, opacity }]));
+    return { colors: { ...this.colors }, shape: this.shape, pens, part: this.part };
+  }
+
+  /** Takes the tools kept from before; a value that does not fit the tool stays as it is. */
+  useTools({ colors, shape, pens, part }: Tools): void {
+    for (const tool of Object.keys(this.colors) as Tool[]) if (COLORS[colors[tool]]) this.colors[tool] = colors[tool];
+    for (const tool of Object.keys(this.pens) as PenTool[]) {
+      const pen = this.pens[tool];
+      const [min, max] = pen.range;
+      // a tool kept from an older version may be missing
+      const { width, opacity } = pens[tool] ?? { width: NaN, opacity: NaN };
+      if (width >= min && width <= max) pen.width = width;
+      if (opacity > 0 && opacity <= 1) pen.opacity = opacity;
+    }
+    if (shape === 'Square' || shape === 'Circle' || shape === 'Line') this.setShape(shape);
+    this.setPart(part === true);
+    this.setTool(this.tool);
+  }
+
   private setColor(index: number): void {
+    const changed = this.colors[this.tool] !== index;
     this.colors[this.tool] = index;
+    if (changed) this.onTools();
     for (const button of this.parts.strip.querySelectorAll<HTMLElement>('.sw')) button.setAttribute('aria-pressed', String(Number(button.dataset.color) === index));
   }
 
@@ -260,6 +310,7 @@ export class Markup {
     const pen = this.pens[this.tool as PenTool];
     if (input.name === 'width') pen.width = input.valueAsNumber;
     else pen.opacity = input.valueAsNumber / 100;
+    this.onTools();
     this.showPen();
   }
 
@@ -310,7 +361,7 @@ export class Markup {
     if (this.toPick?.page === page) [ref, this.toPick] = [this.toPick.ref, null];
     if (!ref) return;
     const annot = annots.find((a) => a.ref === ref);
-    if (annot) this.pick(page, annot);
+    if (annot?.editable) this.pick(page, annot);
     else this.unpick();
   }
 
@@ -481,7 +532,7 @@ export class Markup {
     // a note opens under its icon, so its bar goes above
     const bar = this.float(page, 'minibar', annot.rect, annot.kind === 'Text');
     const name = Object.assign(document.createElement('span'), { className: 'what', textContent: annot.kind === 'Ink' ? `획 ${annot.strokes}개` : NAMES[annot.kind] });
-    const near = COLORS.findIndex((color) => annot.color && color.every((v, i) => Math.abs(v - annot.color![i]) < 0.05));
+    const near = swatchOf(annot.color);
     const swatches = COLORS.slice(0, 4).map((color, i) => {
       const button = swatch(i);
       button.setAttribute('aria-pressed', String(i === near));
@@ -849,7 +900,7 @@ function signatureSvg({ strokes, width, height }: Signature): SVGSVGElement {
 
 const separator = () => Object.assign(document.createElement('span'), { className: 'tsep' });
 
-const css = ([r, g, b]: Color) => `rgb(${r * 255} ${g * 255} ${b * 255})`;
+export const css = ([r, g, b]: Color) => `rgb(${r * 255} ${g * 255} ${b * 255})`;
 
 /** The SVG path of a line through `points`. */
 const pathOf = (points: Point[]) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join('');
