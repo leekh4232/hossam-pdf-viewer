@@ -46,7 +46,10 @@ export class TextSelection {
       onChange();
     });
     scroller.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') this.clear();
+      if (event.key !== 'Escape') return;
+      // taking a selection away takes the press, so it does not also leave the mode (단축키)
+      if (this.rects.length) event.preventDefault();
+      this.clear();
     });
     document.addEventListener('copy', (event) => {
       // text chosen in a text box is copied by the browser as usual

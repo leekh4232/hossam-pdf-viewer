@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, LINKS, notPdf, squaresPdf } from './fixtures.ts';
+import { bookletPdf, LINKS, notPdf, scanPdf, squaresPdf } from './fixtures.ts';
 
 after(() => engine.close());
 
@@ -106,6 +106,13 @@ test('select gives the text and boxes between two points, or the word or line un
   assert.ok(drag.text.startsWith('A single planter') && line.startsWith(drag.text), drag.text);
   assert.equal(engine.select(0, [95, 146], [95, 146], 'words').text, 'single');
   assert.equal(engine.select(0, [95, 146], [95, 146], 'lines').text.trim(), line);
+});
+
+test('hasText tells a page with text from one drawn only, as a scanned page is', () => {
+  engine.open(bookletPdf(1));
+  assert.equal(engine.hasText(0), true);
+  engine.open(scanPdf());
+  assert.equal(engine.hasText(0), false);
 });
 
 test('render without an open document throws', () => {

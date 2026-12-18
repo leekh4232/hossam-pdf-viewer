@@ -22,7 +22,7 @@ export class Keeper {
   private id = '';
   private name = '';
   private dirty = false;
-  private timer = 0;
+  private timer: ReturnType<typeof setTimeout> | 0 = 0;
   /** When the document was last kept, 0 for not since it was last saved. */
   keptAt = 0;
 

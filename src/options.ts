@@ -1,12 +1,12 @@
 // 환경 설정 (mockup S31), the extension's options page: how PDFs open, the
-// markup tools, saving, what this browser keeps for documents (bookmarks and
-// changes not saved yet), and the parts the extension is made with. Each
-// setting is kept as soon as it changes; a viewer open meanwhile takes them
-// when it shows again.
+// markup tools and their colors, the keys (단축키), saving, what this browser
+// keeps for documents (bookmarks and changes not saved yet), and the parts the
+// extension is made with. Each setting is kept as soon as it changes; a viewer
+// open meanwhile takes them when it shows again.
 import { bookmarkList, draftList, dropDraft, keepBookmarks } from './shared/kept.ts';
-import { loadSettings, saveSetting, type Settings } from './shared/settings.ts';
+import { DEFAULTS, KEY_ACTIONS, keyName, loadSettings, MAX_COLORS, saveSetting, SHORTCUT_KEYS, SWATCHES, type Settings } from './shared/settings.ts';
 import { setWebAuto, webAutoOn } from './shared/source.ts';
-import { byId, icon, isOn, setOn } from './viewer/dom.ts';
+import { byId, icon, isOn, sayError, setOn } from './viewer/dom.ts';
 import { ago, sizeLabel } from './viewer/save.ts';
 
 const { version } = chrome.runtime.getManifest();
@@ -48,6 +48,102 @@ choiceFor(byId<HTMLSelectElement>('layout'), 'layout');
 choiceFor(byId<HTMLSelectElement>('side'), 'side');
 choiceFor(byId<HTMLSelectElement>('save-to'), 'saveTo');
 byId('reset-tools').addEventListener('click', () => void saveSetting('tools', null));
+
+// ---------- the colors of the pen and the marker ----------
+
+/** The colors a list takes as one is added, each once: the mockup's, then others. */
+const MORE_COLORS = [...SWATCHES.map(([, hex]) => hex), '#ff9500', '#af52de', '#5ac8fa', '#ff2d55', '#a2845e', '#8e8e93'];
+
+/** The color list of setting `id` in `box`, whose colors are changed, taken out and added to; gives what sets it back to the first list. */
+function colorList(box: HTMLElement, id: 'penColors' | 'markerColors', name: string): () => void {
+  let colors = settings[id];
+  const keep = (next: string[]) => {
+    colors = next;
+    void saveSetting(id, colors);
+    show();
+  };
+  const show = () => {
+    box.replaceChildren(
+      ...colors.map((hex, i) => {
+        const chip = Object.assign(document.createElement('span'), { className: 'chip' });
+        const input = Object.assign(document.createElement('input'), { type: 'color', value: hex });
+        input.setAttribute('aria-label', `${name} ${i + 1}`);
+        input.addEventListener('change', () => keep(colors.with(i, input.value)));
+        // a list keeps one color at least
+        const out = Object.assign(document.createElement('button'), { type: 'button', className: 'x', title: '빼기', hidden: colors.length === 1 });
+        out.setAttribute('aria-label', `${name} ${i + 1} 빼기`);
+        out.append(icon('x'));
+        out.addEventListener('click', () => keep(colors.toSpliced(i, 1)));
+        chip.append(input, out);
+        return chip;
+      }),
+    );
+    const add = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: '색 더하기', disabled: colors.length >= MAX_COLORS });
+    add.addEventListener('click', () => keep([...colors, MORE_COLORS.find((hex) => !colors.includes(hex))!]));
+    box.append(add);
+  };
+  show();
+  return () => keep(DEFAULTS[id]);
+}
+
+const resets = [colorList(byId('pen-colors'), 'penColors', '펜 색'), colorList(byId('marker-colors'), 'markerColors', '형광펜 색')];
+byId('reset-colors').addEventListener('click', () => resets.forEach((reset) => reset()));
+
+// ---------- 단축키 ----------
+
+// A key's button waits for the new key while pressed: Backspace or Delete
+// takes the key away, a key another action has is refused, and a key that
+// cannot be a shortcut is passed over.
+const keys = { ...settings.keys };
+/** What is wrong with the key last pressed, under the name of its action. */
+const keyError = Object.assign(document.createElement('small'), { className: 'errtxt', hidden: true });
+keyError.setAttribute('role', 'alert');
+/** Shows each button's key again. */
+const showKeys: (() => void)[] = [];
+
+for (const [action, name] of KEY_ACTIONS) {
+  const row = Object.assign(document.createElement('div'), { className: 'lrow' });
+  const label = Object.assign(document.createElement('span'), { className: 'l', textContent: name });
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'btn key' });
+  button.setAttribute('aria-label', `${name} 단축키`);
+  const waiting = () => button.getAttribute('aria-pressed') === 'true';
+  const show = () => {
+    button.setAttribute('aria-pressed', 'false');
+    button.textContent = keyName(keys[action]);
+  };
+  button.addEventListener('click', () => {
+    if (waiting()) return show();
+    sayError(keyError, '');
+    button.setAttribute('aria-pressed', 'true');
+    button.textContent = '키를 누르세요';
+  });
+  button.addEventListener('blur', show);
+  button.addEventListener('keydown', (event) => {
+    if (!waiting() || event.code === 'Tab' || event.metaKey || event.ctrlKey || event.altKey) return;
+    event.preventDefault();
+    const code = event.code === 'Backspace' || event.code === 'Delete' ? '' : event.code;
+    if (code && !SHORTCUT_KEYS.test(code)) return;
+    const other = code ? KEY_ACTIONS.find(([a]) => a !== action && keys[a] === code) : undefined;
+    if (other) {
+      label.append(keyError);
+      sayError(keyError, `${keyName(code)} 키는 이미 「${other[1]}」에 쓰고 있습니다`);
+    } else {
+      keys[action] = code;
+      void saveSetting('keys', { ...keys });
+    }
+    show();
+  });
+  show();
+  showKeys.push(show);
+  row.append(label, button);
+  byId(action.startsWith('color') ? 'color-keys' : 'tool-keys').append(row);
+}
+byId('reset-keys').addEventListener('click', () => {
+  Object.assign(keys, DEFAULTS.keys);
+  void saveSetting('keys', { ...keys });
+  sayError(keyError, '');
+  for (const show of showKeys) show();
+});
 
 const fileAccess = await chrome.extension.isAllowedFileSchemeAccess();
 byId('file-access').textContent = `파일 URL 접근이 켜져 있어야 합니다 · 지금 ${fileAccess ? '켜짐' : '꺼짐'}`;

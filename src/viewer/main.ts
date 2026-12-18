@@ -5,7 +5,8 @@
 // text selection, the view menu, the modes, the undo history of its changes and
 // what its permissions allow. It saves and prints the document, keeps its
 // changes in this browser until they are saved, and asks what to do with them
-// before another document takes its place (S18).
+// before another document takes its place or it is closed (S18). Keys switch
+// the modes, tools and colors (단축키), and the window can go full screen.
 import { draftOf, fingerprint, type Draft } from '../shared/kept.ts';
 import type { Opened, PageSize } from '../shared/protocol.ts';
 import { recentById, recentList, remember, type Recent } from '../shared/recent.ts';
@@ -281,6 +282,7 @@ byId('side-tabs').addEventListener('click', (event) => {
 // ---------- modes ----------
 
 type Mode = 'view' | 'markup' | 'pages';
+let shownMode: Mode = 'view';
 /** What a mode needs the document to allow. A mode it denies shows a lock, and pressed only says why (S17). */
 const NEEDS: Partial<Record<Mode, Feature>> = { markup: 'annotate', pages: 'assemble' };
 const modes = byId('modes');
@@ -293,6 +295,7 @@ const modeButtons = [...modes.querySelectorAll<HTMLElement>('[data-mode]')].map(
 }));
 
 function setMode(mode: Mode): void {
+  shownMode = mode;
   const pages = mode === 'pages';
   if (pages !== document.body.hasAttribute('data-pages')) {
     // the grid of the 「쪽」 mode takes the place of the sidebar and of find; leaving it, the sidebar comes back as it was
@@ -311,11 +314,15 @@ function setMode(mode: Mode): void {
   strip.ariaLabel = pages ? '쪽 도구' : '메모·펜 도구';
 }
 
+/** Whether the document allows `mode`; when it does not, says why. */
+function allowsMode(mode: Mode): boolean {
+  const needs = NEEDS[mode];
+  return !needs || permissions.permit(needs);
+}
+
 modes.addEventListener('click', (event) => {
   const mode = (event.target as Element).closest('button')?.dataset.mode as Mode | undefined;
-  if (!mode) return;
-  const needs = NEEDS[mode];
-  if (!needs || permissions.permit(needs)) setMode(mode);
+  if (mode && allowsMode(mode)) setMode(mode);
 });
 
 /** What the document allows changed: the modes it denies get a lock, and its form fields show only when it lets them be filled. */
@@ -668,9 +675,15 @@ moreMenu.addEventListener('click', (event) => {
   if (act === 'save-as') void saver.saveAs();
   else if (act === 'secure') void saver.secureSheet();
   else if (act === 'print') print();
+  else if (act === 'close') void closeDocument();
   else if (act === 'settings') void chrome.runtime.openOptionsPage();
 });
 for (const key of document.querySelectorAll('.menu .kbd')) key.textContent = shortcut(key.textContent!);
+
+/** 문서 닫기: back to the empty viewer once the changes are saved or let go of (S18); the file stays as it was. */
+async function closeDocument(): Promise<void> {
+  if (await leave()) showEmpty();
+}
 
 /** The print sheet (S23), for a document that allows printing; one that allows low resolution only is printed at that. */
 function print(): void {
@@ -700,8 +713,48 @@ window.addEventListener('beforeunload', (event) => {
   if (edits.dirty) event.preventDefault();
 });
 
+// ---------- keys of the modes, tools and colors (단축키) ----------
+
+// A key goes by its place on the keyboard (event.code), so P is P with a
+// Korean layout too. Keys that go into text or an input method, keys held
+// with others or held down, and keys while a sheet or a card is open are left
+// alone, as is the Escape that closed a note, let go of an annotation or took
+// a selection away.
+document.addEventListener('keydown', (event) => {
+  if (!docOpen || event.defaultPrevented || event.isComposing || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  const action = Object.keys(settings.keys).find((name) => settings.keys[name] === event.code);
+  if (!action || isTyping(event.target) || document.querySelector('.sheet[open], :popover-open')) return;
+  if (action === 'view') {
+    if (shownMode === 'view') return;
+    setMode('view');
+  } else if (action.startsWith('color')) {
+    // only the 메모·펜 mode has colors to pick
+    if (!markup.pickColor(Number(action.slice(5)) - 1)) return;
+  } else if (allowsMode('markup')) {
+    if (shownMode !== 'markup') setMode('markup');
+    markup.pickTool(action as 'pen' | 'marker' | 'text');
+  }
+  event.preventDefault();
+});
+
+// ---------- full screen ----------
+
+// The button at the right end of the toolbar. In full screen, Esc stays the
+// key of the 보기 mode as Keyboard Lock takes it from the browser, which then
+// leaves full screen when Esc is held; without it, Esc leaves full screen.
+const fullBtn = byId('full-btn');
+fullBtn.addEventListener('click', () => void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}));
+document.addEventListener('fullscreenchange', () => {
+  const full = document.fullscreenElement !== null;
+  fullBtn.setAttribute('aria-pressed', String(full));
+  fullBtn.title = full ? '전체 화면 끝내기' : '전체 화면';
+  fullBtn.querySelector('use')!.setAttribute('href', full ? '#i-unfull' : '#i-full');
+  if (full) void navigator.keyboard?.lock(['Escape']).catch(() => {});
+  else navigator.keyboard?.unlock();
+});
+
 // The tools keep their colors and widths for the next document while 환경 설정 says so (S31).
-let toolsTimer = 0;
+let toolsTimer: ReturnType<typeof setTimeout> | 0 = 0;
 markup.onTools = () => {
   clearTimeout(toolsTimer);
   if (settings.rememberTools) toolsTimer = setTimeout(() => void saveSetting('tools', markup.tools).catch(() => {}), 500);
@@ -732,12 +785,14 @@ settings = await loadSettings();
 view.setLayout(settings.layout);
 if (settings.side === 'none') sideOpen = false;
 else tab = settings.side;
+markup.setColors(settings.penColors, settings.markerColors);
 if (settings.rememberTools && settings.tools) markup.useTools(settings.tools);
-// 환경 설정 may change in its own tab meanwhile; what it says about opening waits for the next document
+// 환경 설정 may change in its own tab meanwhile: its keys and colors count at once, what it says about opening from the next document
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   void loadSettings().then((loaded) => {
     settings = loaded;
+    markup.setColors(settings.penColors, settings.markerColors);
   });
 });
 

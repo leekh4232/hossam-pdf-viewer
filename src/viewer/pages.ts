@@ -71,7 +71,7 @@ export class PageView {
   private single = 0;
   private rendering = false;
   /** Timer that holds back new pictures while the zoom keeps changing. */
-  private settling = 0;
+  private settling: ReturnType<typeof setTimeout> | 0 = 0;
   private lastWheel = -GESTURE_MS;
   private readonly queueUpdate = perFrame(() => this.update());
 

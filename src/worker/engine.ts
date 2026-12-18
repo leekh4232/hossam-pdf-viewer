@@ -67,7 +67,7 @@ let boxes: mupdf.Rect[] = [];
 /** The text of the pages used last, kept for selection and find; the oldest is first. */
 const texts = new Map<number, mupdf.StructuredText>();
 const KEEP_TEXTS = 4;
-/** Each page's plain text once find has read it, kept while the document is open. */
+/** Each page's plain text once find or hasText has read it, kept while the document is open. */
 let plain: (string | undefined)[] = [];
 /** Characters of the line shown before and after a match in the find results. */
 const BEFORE = 12;
@@ -341,6 +341,11 @@ export function find(index: number, needle: string, { matchCase, wholeWord }: Fi
     }
   }
   return hits;
+}
+
+/** Whether page `index` has text to select and mark, unlike a page scanned as a picture. */
+export function hasText(index: number): boolean {
+  return (plain[index] ??= text(index).asText()).trim() !== '';
 }
 
 /**

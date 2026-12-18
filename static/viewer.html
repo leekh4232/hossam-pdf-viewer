@@ -50,6 +50,8 @@
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></symbol>
   <symbol id="i-notes" viewBox="0 0 24 24"><path d="M5 5h14v10H10l-4 4v-4H5z"/><path d="M9 9h6M9 12h4"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></symbol>
+  <symbol id="i-unfull" viewBox="0 0 24 24"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></symbol>
   <!-- the sepia reading theme: white paper becomes #f4ecd8 and black ink #4a3b28, as in the mockup -->
   <filter id="sepia" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".6667 0 0 0 .2902 0 .6941 0 0 .2314 0 0 .6902 0 .1569 0 0 0 1 0"/></filter>
 </svg>
@@ -72,6 +74,7 @@
       <button type="button" class="ibtn" id="save-btn" aria-label="저장" title="저장"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lbl">저장</span></button>
       <button type="button" class="ibtn" id="more-btn" aria-label="더 보기" title="더 보기" aria-haspopup="menu" popovertarget="more-menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
     </div>
+    <button type="button" class="ibtn" id="full-btn" aria-label="전체 화면" title="전체 화면" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg></button>
   </header>
   <div class="banner" id="banner" hidden>
     <svg class="ic" aria-hidden="true"><use href="#i-lock"/></svg>
@@ -101,6 +104,10 @@
     <span class="tsep"></span>
     <span id="pens" hidden>
       <span class="tsep"></span>
+      <span class="seg marker-only" role="group" aria-label="형광펜 칠하는 방식">
+        <button type="button" data-free="false" aria-pressed="true" title="끌어서 고른 글자에 맞춰 칠합니다">글자 맞춤</button>
+        <button type="button" data-free="true" aria-pressed="false" title="그린 대로 칠합니다">자유</button>
+      </span>
       <label class="slider">굵기<input type="range" name="width"></label>
       <label class="slider hide-n pen-only">투명도<input type="range" name="opacity" min="10" max="100" step="5"></label>
     </span>
@@ -220,6 +227,7 @@
   <button type="button" class="r" role="menuitem" data-act="save-as"><span class="l">다른 이름으로 저장…</span><span class="kbd">⇧⌘S</span></button>
   <button type="button" class="r" role="menuitem" data-act="secure"><span class="l">암호와 권한…</span></button>
   <button type="button" class="r" role="menuitem" data-act="print"><span class="l">인쇄…</span><span class="kbd">⌘P</span></button>
+  <button type="button" class="r" role="menuitem" data-act="close"><span class="l">문서 닫기</span></button>
   <hr>
   <button type="button" class="r" role="menuitem" data-act="settings"><span class="l">환경 설정</span></button>
 </div>

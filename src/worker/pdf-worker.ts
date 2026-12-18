@@ -28,6 +28,7 @@ const handlers: { [K in CallName]: Handler<K> } = {
   links: ({ page }) => engine.links(page),
   find: ({ page, needle, options }) => engine.find(page, needle, options),
   select: ({ page, from, to, mode }) => engine.select(page, from, to, mode),
+  hasText: ({ page }) => engine.hasText(page),
   assemble: ({ edit }) => engine.assemble(edit),
   insert: ({ at, data, password }) => engine.insert(at, data, password),
   extract: ({ pages }) => engine.extract(pages),

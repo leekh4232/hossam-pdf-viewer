@@ -16,6 +16,8 @@
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v.01M11 10v.01M15 10v.01M17 10v.01M8 14h8"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
 </svg>
 
 <div class="app">
@@ -24,6 +26,7 @@
     <nav id="nav" role="tablist" aria-label="설정" aria-orientation="vertical">
       <button type="button" role="tab" aria-controls="sec-open" aria-selected="true"><svg class="ic sm" aria-hidden="true"><use href="#i-open"/></svg>여는 방식</button>
       <button type="button" role="tab" aria-controls="sec-pen" aria-selected="false"><svg class="ic sm" aria-hidden="true"><use href="#i-pen"/></svg>펜과 메모</button>
+      <button type="button" role="tab" aria-controls="sec-keys" aria-selected="false"><svg class="ic sm" aria-hidden="true"><use href="#i-keys"/></svg>단축키</button>
       <button type="button" role="tab" aria-controls="sec-save" aria-selected="false"><svg class="ic sm" aria-hidden="true"><use href="#i-save"/></svg>저장</button>
       <button type="button" role="tab" aria-controls="sec-kept" aria-selected="false"><svg class="ic sm" aria-hidden="true"><use href="#i-bookmark"/></svg>북마크와 보관 자료</button>
       <button type="button" role="tab" aria-controls="sec-about" aria-selected="false"><svg class="ic sm" aria-hidden="true"><use href="#i-info"/></svg>정보와 라이선스</button>
@@ -58,6 +61,26 @@
       <div class="group">
         <div class="lrow"><span class="l">도구의 색과 굵기 기억하기<small>마지막에 쓴 색, 굵기, 도형을 다음 문서에서도 씁니다</small></span><button type="button" class="tog" role="switch" id="remember-tools" aria-label="도구의 색과 굵기 기억하기"></button></div>
         <div class="lrow"><span class="l">처음 값으로 되돌리기<small>기억한 색과 굵기를 지웁니다</small></span><button type="button" class="btn" id="reset-tools">되돌리기</button></div>
+      </div>
+      <p>도구 줄에 이 순서로 보이는 색입니다. 숫자 키 1~9와 0으로 고르고, 10개까지 둘 수 있습니다. 동그라미를 누르면 색을 바꿉니다. 형광펜 색은 형광펜과 강조에, 펜 색은 그 밖의 도구에 씁니다.</p>
+      <div class="group-h">펜 색</div>
+      <div class="group colors" id="pen-colors"></div>
+      <div class="group-h">형광펜 색</div>
+      <div class="group colors" id="marker-colors"></div>
+      <div class="group">
+        <div class="lrow"><span class="l">처음 색으로 되돌리기<small>펜 색과 형광펜 색을 처음 목록으로 돌립니다</small></span><button type="button" class="btn" id="reset-colors">되돌리기</button></div>
+      </div>
+    </section>
+
+    <section id="sec-keys" role="tabpanel" hidden>
+      <h3>단축키</h3>
+      <p>문서를 볼 때 누르는 키입니다. 메모나 글 상자, 입력 칸에 글을 쓰는 중에는 키가 글자로 들어갑니다. 키 단추를 누른 뒤 새 키를 누르면 바뀌고, Backspace를 누르면 키를 뺍니다. 색 키는 메모·펜 모드에서 쓰는 도구의 색을 도구 줄의 순서대로 고릅니다.</p>
+      <div class="group-h">모드와 도구</div>
+      <div class="group" id="tool-keys"></div>
+      <div class="group-h">색</div>
+      <div class="group" id="color-keys"></div>
+      <div class="group">
+        <div class="lrow"><span class="l">처음 키로 되돌리기</span><button type="button" class="btn" id="reset-keys">되돌리기</button></div>
       </div>
     </section>
 

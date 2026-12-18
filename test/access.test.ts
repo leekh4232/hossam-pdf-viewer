@@ -85,7 +85,7 @@ for (const { method, user } of CASES) {
     for (const options of ['encrypt=keep', 'incremental,encrypt=keep']) {
       const doc = mupdf.Document.openDocument(source, 'application/pdf').asPDF()!;
       assert.equal(doc.authenticatePassword(user), 2, options);
-      const page = doc.loadPage(0);
+      const page = doc.loadPage(0) as mupdf.PDFPage;
       const note = page.createAnnotation('Text');
       note.setRect([300, 300, 320, 320]);
       note.setContents('saved without the owner password');
@@ -103,7 +103,7 @@ for (const { method, user } of CASES) {
       assert.equal(again.authenticatePassword(user), 2, options);
       assert.deepEqual(engine.PERMISSIONS.filter((p) => !again.hasPermission(p)), DENIED, options);
       assert.match(pageText(again, 0), /Urban Garden Guide/, options);
-      const reopened = again.loadPage(0);
+      const reopened = again.loadPage(0) as mupdf.PDFPage;
       assert.deepEqual(reopened.getAnnotations().map((a) => a.getContents()), ['saved without the owner password'], options);
       reopened.destroy();
       assert.equal(again.authenticatePassword('owner') & 4, 4, `${options}: the owner password`);

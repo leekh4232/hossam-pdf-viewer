@@ -183,6 +183,8 @@ export type Calls = {
   links: { args: { page: number }; result: PageLink[] };
   find: { args: { page: number; needle: string; options: FindOptions }; result: FindHit[] };
   select: { args: { page: number; from: Point; to: Point; mode: SelectMode }; result: Selection };
+  /** Whether the page has text to select and mark, unlike a page scanned as a picture. */
+  hasText: { args: { page: number }; result: boolean };
   /** The changes of the pages are refused when the document's permissions do not allow assembling. */
   assemble: { args: { edit: PageEdit }; result: Edited };
   insert: { args: { at: number; data: ArrayBuffer; password: string }; result: Inserted };

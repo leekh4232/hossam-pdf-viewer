@@ -86,6 +86,11 @@ function addEntries(doc: mupdf.PDFDocument, parent: mupdf.PDFObject, entries: Ou
   return shown;
 }
 
+/** A4 pages with no text, only bars drawn where lines would be, as a page scanned into a picture has no text to select. */
+export function scanPdf(count = 1): Uint8Array<ArrayBuffer> {
+  return makePdf(Array.from({ length: count }, () => A4), (_, { height }) => Array.from({ length: 30 }, (_, k) => `0.35 g 72 ${height - 150 - k * 16} 420 7 re f`).join('\n'));
+}
+
 /**
  * A text document of `count` A4 pages that looks like a short guide. Its
  * outline has the first page's title with the other pages' titles under it.

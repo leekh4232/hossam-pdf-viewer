@@ -3,7 +3,8 @@
 // color; a row goes to its annotation. The list is read again when it shows
 // after the document changed.
 import type { Listed } from '../shared/protocol.ts';
-import { css, NAMES, SWATCHES, swatchOf } from './markup.ts';
+import { SWATCHES } from '../shared/settings.ts';
+import { css, NAMES, swatchOf } from './markup.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 /** The swatches a chip leaves, as in the mockup: all but black. */

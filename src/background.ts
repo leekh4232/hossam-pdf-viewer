@@ -11,7 +11,7 @@ const VIEWER = chrome.runtime.getURL('viewer.html');
 /** Opens the PDF a tab is going to in the viewer instead, when `wanted` settles true. */
 function redirect({ tabId, frameId, url }: chrome.webNavigation.WebNavigationBaseCallbackDetails, wanted: () => Promise<boolean>): void {
   if (frameId !== 0 || !isPdfUrl(url)) return;
-  void wanted().then((yes) => yes && chrome.tabs.update(tabId, { url: viewerHref(VIEWER, url) }));
+  void wanted().then<unknown>((yes) => yes && chrome.tabs.update(tabId, { url: viewerHref(VIEWER, url) }));
 }
 
 const fileRedirect = () => loadSettings().then(({ fileRedirect }) => fileRedirect);

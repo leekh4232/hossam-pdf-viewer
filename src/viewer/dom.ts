@@ -202,7 +202,19 @@ export function sayError(line: HTMLElement, text: string): void {
   line.hidden = !text;
 }
 
-let toastTimer = 0;
+/**
+ * Once `line` says what is wrong, says it again whenever `inputs` change, so
+ * it goes as soon as the values are right; gives the check, for other changes.
+ */
+export function recheck(line: HTMLElement, problem: () => string, ...inputs: HTMLElement[]): () => void {
+  const again = () => {
+    if (!line.hidden) sayError(line, problem());
+  };
+  for (const input of inputs) input.addEventListener('input', again);
+  return again;
+}
+
+let toastTimer: ReturnType<typeof setTimeout> | 0 = 0;
 
 /** A short note at the bottom of the window (S12), with a text button when `action` is given. */
 export function showToast(text: string, action?: { label: string; run: () => void }): void {

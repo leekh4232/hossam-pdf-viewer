@@ -13,7 +13,7 @@ import { pathToFileURL } from 'node:url';
 import * as mupdf from 'mupdf';
 import { chromium, type BrowserContext, type Dialog, type Locator, type Page } from 'playwright-core';
 import { originPattern, viewerHref } from '../src/shared/source.ts';
-import { bookletPdf, formPdf, lockedPdf, notPdf } from './fixtures.ts';
+import { bookletPdf, formPdf, lockedPdf, notPdf, scanPdf } from './fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.join(root, 'dist');
@@ -181,6 +181,12 @@ function draftNames(page: Page): Promise<string[]> {
         };
       }),
   );
+}
+
+/** Waits up to 20 seconds until the viewer keeps the changes of `name` in this browser, or with `kept` false, until it no longer does. */
+async function waitForDraft(page: Page, name: string, kept = true): Promise<void> {
+  for (let i = 0; i < 80 && (await draftNames(page)).includes(name) !== kept; i++) await page.waitForTimeout(250);
+  assert.equal((await draftNames(page)).includes(name), kept, kept ? 'nothing kept' : 'still kept');
 }
 
 /** Waits until ⌘C would copy text that starts with `start`, as a copy event shows it. */
@@ -666,6 +672,9 @@ try {
     await waitForPixels(viewer, RED, [110, 713, 240, 717], 100);
     await waitForPixels(viewer, RED, [110, 733, 240, 737], 100);
     await tool('marker').click();
+    // the marker first marks text; 자유 draws where it goes
+    assert.equal(await viewer.locator('#strip [data-free=false]').getAttribute('aria-pressed'), 'true');
+    await viewer.click('#strip [data-free=true]');
     await dragOnFirstPage(viewer, [200, 765], [380, 765]);
     await waitForPixels(viewer, MARKER, [210, 762, 370, 768], 100);
     await waitForCount(hits(), 2);
@@ -711,6 +720,70 @@ try {
     await dragOnFirstPage(viewer, [290, 755], [290, 775]);
     await waitForCount(hits(), 1);
     await waitForPixels(viewer, MARKER, [210, 762, 370, 768], 0, 0);
+  });
+
+  const markupTool = (page: Page) => page.evaluate(() => (document.body.hasAttribute('data-markup') ? document.body.dataset.markupTool : 'view'));
+  const pressedColor = () => viewer.locator('#strip .sw[aria-pressed=true]').getAttribute('aria-label');
+
+  await check('단축키', async () => {
+    await viewer.locator('#main').focus();
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('#strip').waitFor({ state: 'hidden' });
+    assert.equal(await viewer.locator('#modes [data-mode=view]').getAttribute('aria-pressed'), 'true');
+    // P: the pen in the 메모·펜 mode, whose colors the number keys pick
+    await viewer.keyboard.press('p');
+    await viewer.locator('#strip').waitFor();
+    assert.equal(await markupTool(viewer), 'pen');
+    await viewer.keyboard.press('2');
+    assert.equal(await pressedColor(), '초록');
+    await viewer.keyboard.press('3');
+    assert.equal(await pressedColor(), '빨강');
+    // H: the marker, with its own four colors, so 5 picks none
+    await viewer.keyboard.press('h');
+    assert.equal(await tool('marker').getAttribute('aria-pressed'), 'true');
+    assert.equal(await viewer.locator('#strip .sw').count(), 4);
+    await viewer.keyboard.press('5');
+    assert.equal(await pressedColor(), '초록');
+    // T: the text box, in which P and T are text
+    await viewer.keyboard.press('t');
+    assert.equal(await markupTool(viewer), 'text');
+    await scrollFirstPageTo(viewer, 640);
+    await viewer.mouse.click(...(await firstPageAt(viewer))(72, 800));
+    await viewer.locator('.tbox').waitFor();
+    await viewer.keyboard.type('pt 12');
+    assert.equal(await text(viewer, '.tbox'), 'pt 12');
+    assert.equal(await markupTool(viewer), 'text');
+    // the first Esc ends the typing, and the mode stays
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('.tbox').waitFor({ state: 'detached' });
+    await waitForCount(hits(), 2);
+    assert.ok(await viewer.locator('#strip').isVisible());
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(hits(), 1);
+    // a key an input method is putting together is text; with a Korean layout P (ㅔ) is still P
+    const keydown = (init: { code: string; key: string; isComposing?: boolean }) => viewer.locator('#main').evaluate((main, init) => main.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })), init);
+    await keydown({ code: 'KeyP', key: 'ㅔ', isComposing: true });
+    assert.equal(await markupTool(viewer), 'text');
+    await keydown({ code: 'KeyP', key: 'ㅔ' });
+    assert.equal(await markupTool(viewer), 'pen');
+  });
+
+  await check('형광펜 글자 맞춤', async () => {
+    await viewer.keyboard.press('h');
+    await viewer.click('#strip [data-free=false]');
+    assert.equal(await markupTool(viewer), 'marker-text');
+    assert.ok(await viewer.locator('#pens input[name=width]').isHidden());
+    await viewer.keyboard.press('1');
+    assert.equal(await pressedColor(), '노랑');
+    await scrollFirstPageTo(viewer, 100);
+    await selectFirstLine(viewer);
+    await waitForPixels(viewer, YELLOW, [72, 136, 200, 152], 200);
+    await waitForCount(hits(), 2);
+    // the selection goes with the mark
+    assert.equal(await viewer.locator('.layer.sel > *').count(), 0);
+    await shot(viewer, 'marker-text');
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(hits(), 1);
   });
 
   await check('손글씨 서명', async () => {
@@ -972,8 +1045,7 @@ try {
 
   await check('임시 보관', async () => {
     // ten seconds after the last change, the note of the check before last
-    for (let i = 0; i < 40 && !(await draftNames(viewer)).includes(GUIDE); i++) await viewer.waitForTimeout(500);
-    assert.ok((await draftNames(viewer)).includes(GUIDE), 'nothing kept');
+    await waitForDraft(viewer, GUIDE);
   });
 
   await check('닫기 전 알림', async () => {
@@ -1023,7 +1095,10 @@ try {
     await sheetButton('적용').click();
     await viewer.locator('.sheet .errtxt').waitFor();
     assert.equal(await text(viewer, '.sheet .errtxt'), '소유자 암호를 넣어 주세요');
+    await sheetField('소유자 암호').fill('garden');
+    assert.equal(await text(viewer, '.sheet .errtxt'), '열기 암호와 소유자 암호는 달라야 합니다');
     await sheetField('소유자 암호').fill('boss');
+    await viewer.locator('.sheet .errtxt').waitFor({ state: 'hidden' });
     await sheetField('인쇄').selectOption('low');
     await shot(viewer, 'secure');
     await sheetButton('적용').click();
@@ -1041,6 +1116,12 @@ try {
     assert.deepEqual(await sheetField('암호와 권한').locator('option').allTextContents(), ['정한 새 암호 걸기', '원래대로 유지', '새 암호 걸기…']);
     assert.equal(await sheetField('메모·판서').inputValue(), 'keep');
     await shot(viewer, 'save-as');
+    await sheetField('파일 이름').fill(' ');
+    await sheetButton('저장').click();
+    await viewer.locator('.sheet .errtxt').waitFor();
+    assert.equal(await text(viewer, '.sheet .errtxt'), '파일 이름을 넣어 주세요');
+    await sheetField('파일 이름').fill(MEMO);
+    await viewer.locator('.sheet .errtxt').waitFor({ state: 'hidden' });
     await sheetField('위치').selectOption('pick');
     await sheetButton('저장').click();
     await toastSays(`「${MEMO}」에 저장했습니다`);
@@ -1076,6 +1157,7 @@ try {
     await viewer.locator('.sheet .errtxt').waitFor();
     assert.equal(await text(viewer, '.sheet .errtxt'), '1부터 12까지의 쪽 번호를 넣어 주세요. 예: 1-3, 5');
     await sheetField('쪽 번호').fill('1, 9');
+    await viewer.locator('.sheet .errtxt').waitFor({ state: 'hidden' });
     await shot(viewer, 'print');
     await sheetButton('인쇄 창 열기').click();
     const printed = await (await viewer.waitForFunction(() => document.body.dataset.printed)).jsonValue();
@@ -1136,6 +1218,150 @@ try {
     } finally {
       await options.close();
     }
+  });
+
+  await check('환경 설정의 단축키와 색', async () => {
+    const options = await newPage(context, 'options-keys');
+    try {
+      await options.goto(`chrome-extension://${id}/options.html`);
+      // a key another action has is refused; J is free
+      await options.getByRole('tab', { name: '단축키' }).click();
+      // the section takes the whole window but the list on its left (S31)
+      const width = (await options.locator('#sec-keys').boundingBox())!.width;
+      assert.ok(width > 800, `section ${width}px wide`);
+      assert.deepEqual(await options.locator('#sec-keys .key').allInnerTexts(), ['P', 'H', 'T', 'Esc', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0']);
+      const penKey = options.getByRole('button', { name: '펜 단축키', exact: true });
+      await penKey.click();
+      assert.equal(await penKey.innerText(), '키를 누르세요');
+      await options.keyboard.press('h');
+      assert.equal(await text(options, '#sec-keys .errtxt'), 'H 키는 이미 「형광펜」에 쓰고 있습니다');
+      assert.equal(await penKey.innerText(), 'P');
+      await shot(options, 'settings-keys');
+      await penKey.click();
+      await options.keyboard.press('j');
+      assert.equal(await penKey.innerText(), 'J');
+      // the marker's list: a color changed, then one added
+      await options.getByRole('tab', { name: '펜과 메모' }).click();
+      const markerList = options.locator('#marker-colors input[type=color]');
+      const add = options.locator('#marker-colors').getByRole('button', { name: '색 더하기' });
+      await waitForCount(markerList, 4);
+      await markerList.first().fill('#123456');
+      await add.click();
+      await waitForCount(markerList, 5);
+      await shot(options, 'settings-colors');
+      // the viewer takes both when it shows again, which is said until the list it reads is the new one: 강조, in use, has the marker's colors
+      await viewer.waitForFunction(
+        () => {
+          document.dispatchEvent(new Event('visibilitychange'));
+          return document.querySelectorAll('#strip .sw').length === 5;
+        },
+        null,
+        { polling: 250 },
+      );
+      assert.equal(await viewer.locator('#strip .sw').first().getAttribute('aria-label'), '색 1');
+      await viewer.locator('#main').focus();
+      await viewer.keyboard.press('j');
+      await viewer.locator('#strip').waitFor();
+      assert.equal(await markupTool(viewer), 'pen');
+      await viewer.keyboard.press('Escape');
+      await viewer.locator('#strip').waitFor({ state: 'hidden' });
+      // at most ten colors, and back to the first lists and keys
+      await options.getByRole('tab', { name: '펜과 메모' }).click();
+      for (let n = 6; n <= 10; n++) {
+        await add.click();
+        await waitForCount(markerList, n);
+      }
+      assert.ok(await add.isDisabled());
+      await options.getByRole('button', { name: '형광펜 색 10 빼기' }).click();
+      await waitForCount(markerList, 9);
+      await options.click('#reset-colors');
+      await waitForCount(markerList, 4);
+      assert.equal(await markerList.first().inputValue(), '#ffd60a');
+      await options.getByRole('tab', { name: '단축키' }).click();
+      await options.click('#reset-keys');
+      assert.equal(await penKey.innerText(), 'P');
+    } finally {
+      await options.close();
+    }
+  });
+
+  // A page scanned as a picture, with no text to mark, in a tab of its own
+  const SCAN = '스캔한 영수증.pdf';
+  const scanBytes = scanPdf();
+  const scan = await newPage(context, 'scan');
+
+  await check('글자 정보가 없는 쪽', async () => {
+    await scan.bringToFront();
+    await scan.goto(viewerUrl);
+    await stubPicker(scan, SCAN, scanBytes);
+    await scan.click('#open-btn');
+    await firstPicture(scan);
+    await scan.keyboard.press('h');
+    await scan.locator('#strip').waitFor();
+    await scan.click('#strip [data-free=false]');
+    await dragOnFirstPage(scan, [100, 200], [300, 200]);
+    await scan.locator('#toast').waitFor();
+    assert.equal(await text(scan, '#toast span'), '이 쪽에는 글자 정보가 없어 글자에 맞춰 칠할 수 없습니다');
+    await shot(scan, 'no-text');
+    await scan.locator('#toast').getByRole('button', { name: '자유롭게 칠하기' }).click();
+    assert.equal(await markupTool(scan), 'marker');
+    assert.equal(await scan.locator('#strip [data-free=true]').getAttribute('aria-pressed'), 'true');
+    await dragOnFirstPage(scan, [100, 200], [300, 200]);
+    await waitForCount(scan.locator('.layer.annots .hit'), 1);
+    await scan.locator('#doc-dirty').waitFor();
+  });
+
+  await check('전체 화면', async () => {
+    const full = scan.locator('#full-btn');
+    await full.click();
+    const entered = await scan.waitForFunction(() => document.fullscreenElement !== null, null, { timeout: 5_000 }).then(
+      () => true,
+      () => false,
+    );
+    if (!entered) throw new Skip('이 시험 브라우저에서 전체 화면이 되지 않음');
+    // the button follows fullscreenchange, which comes a frame after fullscreenElement is set
+    await scan.locator('#full-btn[aria-pressed=true]').waitFor();
+    assert.equal(await full.locator('use').getAttribute('href'), '#i-unfull');
+    await shot(scan, 'fullscreen');
+    // whether the browser lets this page take Esc (Keyboard Lock); the viewer asks for it as full screen begins
+    const lock = await scan.evaluate(() =>
+      navigator.keyboard
+        ? navigator.keyboard.lock(['Escape']).then(
+            () => '받아들임',
+            (error: Error) => `거절(${error.message})`,
+          )
+        : '없음',
+    );
+    // Esc is the key of the 보기 mode in full screen too
+    await scan.keyboard.press('Escape');
+    await scan.locator('#strip').waitFor({ state: 'hidden' });
+    await scan.waitForTimeout(500);
+    const stayed = await scan.evaluate(() => document.fullscreenElement !== null);
+    if (stayed) {
+      await full.click();
+      await scan.waitForFunction(() => document.fullscreenElement === null);
+    }
+    await scan.locator('#full-btn[aria-pressed=false]').waitFor();
+    return `Keyboard Lock 요청 ${lock}, Esc 뒤 전체 화면 ${stayed ? '그대로' : '끝남'}`;
+  });
+
+  await check('저장하지 않고 닫기', async () => {
+    // kept in this browser ten seconds after the change, then let go of with the document
+    await waitForDraft(scan, SCAN);
+    await scan.click('#more-btn');
+    await scan.click('#more-menu [data-act=close]');
+    const asked = scan.locator('.sheet');
+    await asked.waitFor();
+    assert.equal(await text(scan, '#sheet-title'), '저장하지 않은 변경이 있습니다');
+    await shot(scan, 'close-unsaved');
+    await asked.getByRole('button', { name: '저장하지 않고 닫기', exact: true }).click();
+    await scan.locator('#dropzone').waitFor();
+    assert.equal(await text(scan, '#doc-sub'), '열린 문서 없음');
+    await waitForDraft(scan, SCAN, false);
+    // the file stays as it was
+    assert.deepEqual(await privateFile(scan, SCAN), scanBytes);
+    await scan.close();
+    await viewer.bringToFront();
   });
 
   // A booklet with an open password whose maker allows filling forms only (S15).

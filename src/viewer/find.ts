@@ -33,7 +33,7 @@ export class Find {
   /** Bumped by every search and by closing, so an older search stops. */
   private searches = 0;
   /** A search waiting for typing to pause, 0 for none. */
-  private timer = 0;
+  private timer: ReturnType<typeof setTimeout> | 0 = 0;
 
   constructor(view: PageView, worker: PdfWorker, parts: FindParts, onToggle: (open: boolean) => void) {
     this.view = view;

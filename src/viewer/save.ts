@@ -12,7 +12,7 @@ import type { FileLock, Grant, Lock, Locks, Security, Unsaved } from '../shared/
 import type { Settings } from '../shared/settings.ts';
 import { sourceKind } from '../shared/source.ts';
 import type { Permissions } from './access.ts';
-import { choice, errorLine, formRow, icon, isOn, PDF_TYPES, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
+import { choice, errorLine, formRow, icon, isOn, PDF_TYPES, recheck, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
 import type { Edits } from './edits.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -165,6 +165,8 @@ export class Saver {
     );
     notes.disabled = !mayFlatten;
     const error = errorLine();
+    const nameProblem = () => (name.value.trim() ? '' : '파일 이름을 넣어 주세요');
+    recheck(error, nameProblem, name);
     const filled = (): AsForm => ({ name: name.value, place: place.value as AsForm['place'], flatten: notes.value === 'flat' });
     return new Promise((resolve) => {
       // a new lock is set in its own sheet, which comes back here
@@ -183,7 +185,7 @@ export class Saver {
               const { place: where, flatten } = filled();
               let file = name.value.trim();
               if (!file) {
-                sayError(error, '파일 이름을 넣어 주세요');
+                sayError(error, nameProblem());
                 return false;
               }
               if (!/\.pdf$/i.test(file)) file += '.pdf';
@@ -239,6 +241,8 @@ export class Saver {
     group.append(listRow('인쇄', printBox), ...switches.map(({ label, button }) => listRow(label, button)));
     const heading = Object.assign(document.createElement('div'), { className: 'group-h', textContent: '허용할 기능' });
     const error = errorLine();
+    const problem = () => passwordProblem(user.value, owner.value);
+    recheck(error, problem, user, owner);
     showSheet({
       title: '암호와 권한',
       content: [formRow('열기 암호', userBox), formRow('소유자 암호', ownerBox), heading, group, error],
@@ -249,9 +253,9 @@ export class Saver {
           label: '적용',
           main: true,
           run: async () => {
-            const problem = passwordProblem(user.value, owner.value);
-            if (problem) {
-              sayError(error, problem);
+            const wrong = problem();
+            if (wrong) {
+              sayError(error, wrong);
               return false;
             }
             const grants = [...PRINTS[print.value], ...switches.filter(({ button }) => isOn(button)).map(({ grant }) => grant)];

@@ -1,6 +1,7 @@
 // What lies on the pages, and the 「메모·펜」 mode (mockup S6–S9, S25, S26):
-// its tool strip, marks on selected text, notes, text boxes, shapes, pen and
-// marker lines, the eraser and signatures, picking an annotation to move,
+// its tool strip, marks on selected text, notes, text boxes, shapes, pen
+// lines, the marker on text or drawn freely, the eraser and signatures, the
+// colors and tools the keys pick (단축키), picking an annotation to move,
 // stretch, recolor, thicken or delete it, and the form fields. Annotations are
 // drawn into the page pictures by mupdf; over each page lie only boxes that
 // take the clicks, and a sketch of a line or a shape being drawn until the
@@ -9,8 +10,8 @@
 import { smooth } from '../shared/ink.ts';
 import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type MarkKind, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
-import type { Tools } from '../shared/settings.ts';
-import { closeSheet, icon, isTyping, showSheet } from './dom.ts';
+import { DEFAULTS, SWATCHES, type Tools } from '../shared/settings.ts';
+import { closeSheet, icon, isTyping, showSheet, showToast } from './dom.ts';
 import type { Edits } from './edits.ts';
 import { showFields } from './forms.ts';
 import { PX_PER_PT } from './geometry.ts';
@@ -23,26 +24,24 @@ type TextTool = 'hl' | 'ul' | 'st';
 type PenTool = 'pen' | 'marker' | 'eraser';
 type Tool = TextTool | 'note' | 'text' | 'shape' | PenTool;
 
-/** The colors of the strip, as in the mockup; the bar of a picked annotation and the chips of the 주석 list show the first four. */
-export const SWATCHES = [
-  ['노랑', '#ffd60a'],
-  ['초록', '#34c759'],
-  ['빨강', '#ff6b6b'],
-  ['파랑', '#0a84ff'],
-  ['검정', '#1d1d1f'],
-] as const;
-const COLORS = SWATCHES.map(([, hex]) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Color);
+/** A color written #rrggbb. */
+const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as Color;
+/** Which of `colors` `color` is, each part within 0.05 of it; -1 for none. */
+const indexIn = (colors: Color[], color: Color | null) => (color ? colors.findIndex((c) => c.every((v, i) => Math.abs(v - color[i]) < 0.05)) : -1);
+const MOCKUP = SWATCHES.map(([, hex]) => rgb(hex));
+/** The color of the mockup a color is, as the chips of the 주석 list go by; -1 for none. */
+export const swatchOf = (color: Color | null) => indexIn(MOCKUP, color);
+/** Signatures go in black. */
+const BLACK = MOCKUP[4];
 
-/** The swatch a color is, each part within 0.05 of it; -1 for none. */
-export function swatchOf(color: Color | null): number {
-  return color ? COLORS.findIndex((swatch) => swatch.every((v, i) => Math.abs(v - color[i]) < 0.05)) : -1;
-}
 /**
- * The swatch each tool starts with: yellow highlights and notes, red lines on
- * text and red pen lines, blue text boxes and shapes, and a green marker, as
- * in the mockup. The eraser has no color.
+ * The place in its list of the color each tool starts with: yellow highlights
+ * and notes, red lines on text and red pen lines, blue text boxes and shapes,
+ * and a green marker, as in the mockup. The eraser has no color.
  */
 const FIRST: Record<Tool, number> = { hl: 0, ul: 2, st: 2, note: 0, text: 3, shape: 3, pen: 2, marker: 1, eraser: 0 };
+/** The tools that take the marker's colors (환경 설정); the others take the pen's. */
+const MARKING = new Set<Tool>(['hl', 'marker']);
 const MARKS: Record<TextTool, MarkKind> = { hl: 'Highlight', ul: 'Underline', st: 'StrikeOut' };
 
 /**
@@ -105,13 +104,20 @@ export class Markup {
   /** Whether the 「메모·펜」 mode is on. */
   private on = false;
   private tool: Tool = 'hl';
-  /** The swatch each tool uses. */
+  /** The place of the color each tool uses in its list. */
   private readonly colors = { ...FIRST };
+  /** The colors of the pen's list and of the marker's, as 환경 설정 has them. */
+  private penColors = DEFAULTS.penColors.map(rgb);
+  private markerColors = DEFAULTS.markerColors.map(rgb);
   private shape: ShapeKind = 'Square';
   /** The width and opacity of each pen tool, as last set. */
   private readonly pens = structuredClone(PENS);
   /** Whether the eraser takes only what it passes over, not whole lines. */
   private part = false;
+  /** Whether the marker draws freely, rather than marking the text a drag selects. */
+  private free = false;
+  /** A press of the marker on text is on: the text its drag selects is marked when it ends. */
+  private marking = false;
   /** The drawing the last pen line made or joined; the next line of the same `pen` joins it while nothing else changed. */
   private drawing: { page: number; ref: number; pen: string } | null = null;
   /** The pen lines and eraser strokes being made, one after another. */
@@ -136,15 +142,18 @@ export class Markup {
     this.scroller = scroller;
     this.parts = parts;
     const pens = parts.strip.querySelector<HTMLElement>('#pens')!;
-    pens.before(...COLORS.map((_, i) => swatch(i)));
     parts.strip.addEventListener('click', (event) => {
       const button = (event.target as Element).closest<HTMLButtonElement>('button');
       const tool = button?.dataset.tool as Tool | undefined;
-      if (tool && tool !== this.tool) {
-        if (isPen(tool)) event.preventDefault(); // a pen's card opens when its button is pressed again, not when it is picked
-        this.setTool(tool);
+      if (tool) {
+        // a pen's card opens when its button is pressed again, not when it is picked; the marker on text has none
+        if (isPen(tool) && (tool !== this.tool || this.markingText)) event.preventDefault();
+        if (tool !== this.tool) this.setTool(tool);
       } else if (button?.dataset.color) {
         this.setColor(Number(button.dataset.color));
+      } else if (button?.dataset.free) {
+        this.setFree(button.dataset.free === 'true');
+        this.onTools();
       } else if (button?.id === 'sign-btn') {
         void this.openSignature();
       }
@@ -197,6 +206,7 @@ export class Markup {
     this.parts.strip.hidden = !on;
     this.parts.penPop.hidePopover(); // its button goes with the strip
     this.drawing = null;
+    this.marking = false;
     this.textChanged();
   }
 
@@ -227,6 +237,14 @@ export class Markup {
     const selected = this.on ? this.selection.current : null;
     if (!selected) return;
     const { page, rects } = selected;
+    if (this.markingText) {
+      // the marker marks the text its drag selected at once; text selected before it was picked is left as it is
+      if (!this.marking) return;
+      this.marking = false;
+      void this.change({ op: 'mark', page, kind: 'Highlight', rects, color: this.colorOf('marker') });
+      this.selection.clear();
+      return;
+    }
     const bar = this.float(page, 'minibar', bounds(rects), true);
     for (const tool of ['hl', 'ul', 'st'] as const) {
       const kind = MARKS[tool];
@@ -252,11 +270,34 @@ export class Markup {
 
   // ---------- tools ----------
 
+  /** Picks `tool`, as its key does (단축키). */
+  pickTool(tool: 'pen' | 'marker' | 'text'): void {
+    if (tool !== this.tool) this.setTool(tool);
+  }
+
+  /** Picks the color at `index` on the strip, as its key does (단축키); false when the tool in use has none there. */
+  pickColor(index: number): boolean {
+    if (!this.on || this.tool === 'eraser' || index >= this.colorsOf(this.tool).length) return false;
+    this.setColor(index);
+    return true;
+  }
+
+  /** Takes the colors of 환경 설정, the pen's list and the marker's; a tool whose color is gone takes the last one. */
+  setColors(pen: string[], marker: string[]): void {
+    this.penColors = pen.map(rgb);
+    this.markerColors = marker.map(rgb);
+    for (const tool of Object.keys(this.colors) as Tool[]) this.colors[tool] = Math.min(this.colors[tool], this.colorsOf(tool).length - 1);
+    this.setTool(this.tool);
+  }
+
   private setTool(tool: Tool): void {
     this.tool = tool;
     this.drawing = null; // a pen picked again starts a new drawing
-    document.body.dataset.markupTool = tool;
+    this.marking = false;
     for (const button of this.parts.strip.querySelectorAll<HTMLElement>('[data-tool]')) button.setAttribute('aria-pressed', String(button.dataset.tool === tool));
+    // the swatches of the tool's list, before #pens
+    for (const old of this.parts.strip.querySelectorAll(':scope > .sw')) old.remove();
+    this.parts.strip.querySelector('#pens')!.before(...this.colorsOf(tool).map((color, i) => swatch(i, color)));
     this.setColor(this.colors[tool]);
     this.showPen();
     this.textChanged();
@@ -272,15 +313,28 @@ export class Markup {
     for (const el of this.parts.penPop.querySelectorAll<HTMLElement>('[data-part]')) el.setAttribute('aria-pressed', String(el.dataset.part === String(part)));
   }
 
+  /** Has the marker draw freely, or mark the text a drag selects. */
+  private setFree(free: boolean): void {
+    this.free = free;
+    for (const el of this.parts.strip.querySelectorAll<HTMLElement>('[data-free]')) el.setAttribute('aria-pressed', String(el.dataset.free === String(free)));
+    if (this.markingText) this.parts.penPop.hidePopover(); // its width and opacity are for lines drawn freely
+    this.showPen();
+  }
+
+  /** Whether the tool in use is the marker on text. */
+  private get markingText(): boolean {
+    return this.tool === 'marker' && !this.free;
+  }
+
   /** The tools as set now, which 환경 설정 keeps for the next document (S31). */
   get tools(): Tools {
     const pens = Object.fromEntries(Object.entries(this.pens).map(([tool, { width, opacity }]) => [tool, { width, opacity }]));
-    return { colors: { ...this.colors }, shape: this.shape, pens, part: this.part };
+    return { colors: { ...this.colors }, shape: this.shape, pens, part: this.part, free: this.free };
   }
 
   /** Takes the tools kept from before; a value that does not fit the tool stays as it is. */
-  useTools({ colors, shape, pens, part }: Tools): void {
-    for (const tool of Object.keys(this.colors) as Tool[]) if (COLORS[colors[tool]]) this.colors[tool] = colors[tool];
+  useTools({ colors, shape, pens, part, free }: Tools): void {
+    for (const tool of Object.keys(this.colors) as Tool[]) if (this.colorsOf(tool)[colors[tool]]) this.colors[tool] = colors[tool];
     for (const tool of Object.keys(this.pens) as PenTool[]) {
       const pen = this.pens[tool];
       const [min, max] = pen.range;
@@ -291,6 +345,7 @@ export class Markup {
     }
     if (shape === 'Square' || shape === 'Circle' || shape === 'Line') this.setShape(shape);
     this.setPart(part === true);
+    this.setFree(free === true);
     this.setTool(this.tool);
   }
 
@@ -301,8 +356,13 @@ export class Markup {
     for (const button of this.parts.strip.querySelectorAll<HTMLElement>('.sw')) button.setAttribute('aria-pressed', String(Number(button.dataset.color) === index));
   }
 
+  /** The list of colors `tool` takes its color from. */
+  private colorsOf(tool: Tool): Color[] {
+    return MARKING.has(tool) ? this.markerColors : this.penColors;
+  }
+
   private colorOf(tool: Tool): Color {
-    return COLORS[this.colors[tool]];
+    return this.colorsOf(tool)[this.colors[tool]];
   }
 
   /** Takes the width or the opacity a slider of the pen tool in use was moved to. */
@@ -314,9 +374,11 @@ export class Markup {
     this.showPen();
   }
 
-  /** Shows the width and opacity of the pen tool in use on the strip and in its card (S8); the other tools have none. */
+  /** Shows the width and opacity of the pen tool in use on the strip and in its card (S8), and how the marker marks; the other tools have none. */
   private showPen(): void {
     const tool = this.tool;
+    // CSS takes the marker on text for one of the text tools
+    document.body.dataset.markupTool = this.markingText ? 'marker-text' : tool;
     this.parts.strip.querySelector<HTMLElement>('#pens')!.hidden = !isPen(tool);
     if (!isPen(tool)) return;
     const { name, width, opacity, range } = this.pens[tool];
@@ -402,6 +464,12 @@ export class Markup {
     }
     this.unpick();
     if (!this.on || page < 0 || this.tool in MARKS) return; // the text tools select text
+    if (this.markingText) {
+      // the marker marks the text a drag selects (textChanged)
+      this.marking = true;
+      void this.checkText(page);
+      return;
+    }
     event.preventDefault();
     this.selection.clear();
     const from = this.view.pointOn(page, event.clientX, event.clientY);
@@ -411,6 +479,20 @@ export class Markup {
     this.track(event, page, () => {}, () => {
       if (this.tool === 'note') this.openNote(page, null, [from[0] - NOTE_SIZE / 2, from[1] - NOTE_SIZE / 2]);
       else this.openTextBox(page, null, from);
+    });
+  }
+
+  /** Says so when page `page` has no text to mark, as a page scanned as a picture, and offers to draw freely instead. */
+  private async checkText(page: number): Promise<void> {
+    const doc = this.doc;
+    const has = await this.worker.request('hasText', doc, { page }).catch(() => true);
+    if (has || doc !== this.doc) return;
+    showToast('이 쪽에는 글자 정보가 없어 글자에 맞춰 칠할 수 없습니다', {
+      label: '자유롭게 칠하기',
+      run: () => {
+        this.setFree(true);
+        this.onTools();
+      },
     });
   }
 
@@ -532,9 +614,11 @@ export class Markup {
     // a note opens under its icon, so its bar goes above
     const bar = this.float(page, 'minibar', annot.rect, annot.kind === 'Text');
     const name = Object.assign(document.createElement('span'), { className: 'what', textContent: annot.kind === 'Ink' ? `획 ${annot.strokes}개` : NAMES[annot.kind] });
-    const near = swatchOf(annot.color);
-    const swatches = COLORS.slice(0, 4).map((color, i) => {
-      const button = swatch(i);
+    // the first four of the list of the tool that makes such an annotation
+    const colors = this.colorsOf(annot.kind === 'Highlight' ? 'hl' : 'pen').slice(0, 4);
+    const near = indexIn(colors, annot.color);
+    const swatches = colors.map((color, i) => {
+      const button = swatch(i, color);
       button.setAttribute('aria-pressed', String(i === near));
       button.addEventListener('click', () => void this.change({ op: 'color', page, ref: annot.ref, color }));
       return button;
@@ -812,7 +896,7 @@ export class Markup {
       op: 'ink',
       page,
       strokes: strokes.map((stroke) => stroke.map(([x, y]): Point => [x0 + x * scale, y0 + y * scale])),
-      color: COLORS[4],
+      color: BLACK,
       width: PAD_LINE * scale,
       opacity: 1,
     });
@@ -821,10 +905,13 @@ export class Markup {
 
   // ---------- keys ----------
 
-  /** Escape closes the open note or text box, or lets go of the picked annotation; Delete deletes it. */
+  /** Escape closes the open note or text box, or lets go of the picked annotation, and goes no further; Delete deletes the picked one. */
   private key(event: KeyboardEvent): void {
     if (!this.doc) return;
     if (event.key === 'Escape') {
+      // under a sheet the press is the sheet's, which taking it here would keep open
+      if ((!this.editor && !this.picked) || document.querySelector('.sheet[open]')) return;
+      event.preventDefault(); // so the same press does not also leave the mode (단축키)
       if (this.editor) this.closeEditor();
       else this.unpick();
     } else if ((event.key === 'Delete' || event.key === 'Backspace') && this.picked && !isTyping(event.target)) {
@@ -870,11 +957,13 @@ function iconButton(name: string, label: string): HTMLButtonElement {
   return button;
 }
 
-function swatch(index: number): HTMLButtonElement {
-  const [name, hex] = SWATCHES[index];
+/** The button of the color at `index` of a list; a color of the mockup goes by its name. */
+function swatch(index: number, color: Color): HTMLButtonElement {
+  const named = swatchOf(color);
+  const name = named < 0 ? `색 ${index + 1}` : SWATCHES[named][0];
   const button = Object.assign(document.createElement('button'), { type: 'button', className: 'sw', title: name });
   button.setAttribute('aria-label', name);
-  button.style.background = hex;
+  button.style.background = css(color);
   button.dataset.color = String(index);
   return button;
 }

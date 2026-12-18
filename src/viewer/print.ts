@@ -4,7 +4,7 @@
 // first page, and the browser's print window opens. A document that allows
 // printing at low resolution only is drawn at LOW_DPI (DESIGN 「인쇄」).
 import type { PageSize } from '../shared/protocol.ts';
-import { drawBitmap, errorLine, formRow, freeCanvas, icon, isOn, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
+import { drawBitmap, errorLine, formRow, freeCanvas, icon, isOn, recheck, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 /** Pixels per inch the pages are drawn at for printing, as pdf.js does; and for a document that allows low resolution only. */
@@ -48,6 +48,10 @@ export class Printer {
     const [pagesBox, pagesInput] = textBox('text', rangeText(picked.length ? picked : [page]), '예: 1-3, 5');
     const pagesRow = formRow('쪽 번호', pagesBox);
     pagesRow.hidden = true;
+    const pages = () => (range === 'all' ? Array.from({ length: count }, (_, i) => i) : range === 'page' ? [page] : pageRange(pagesInput.value, count));
+    const problem = () => (pages()?.length ? '' : `1부터 ${count}까지의 쪽 번호를 넣어 주세요. 예: 1-3, 5`);
+    const error = errorLine();
+    const again = recheck(error, problem, pagesInput);
     seg.append(
       ...RANGES.map(([value, label]) => {
         const button = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
@@ -57,6 +61,7 @@ export class Printer {
           for (const other of seg.children) other.setAttribute('aria-pressed', String(other === button));
           pagesRow.hidden = value !== 'picked';
           if (value === 'picked') pagesInput.select();
+          again();
         });
         return button;
       }),
@@ -68,7 +73,6 @@ export class Printer {
       info.append(icon('info'), Object.assign(document.createElement('span'), { className: 'l', textContent: '이 문서는 저해상도 인쇄만 허용됩니다.' }));
       content.push(info);
     }
-    const error = errorLine();
     showSheet({
       title: '인쇄',
       content: [...content, error],
@@ -78,12 +82,12 @@ export class Printer {
           label: '인쇄 창 열기',
           main: true,
           run: () => {
-            const pages = range === 'all' ? Array.from({ length: count }, (_, i) => i) : range === 'page' ? [page] : pageRange(pagesInput.value, count);
-            if (!pages?.length) {
-              sayError(error, `1부터 ${count}까지의 쪽 번호를 넣어 주세요. 예: 1-3, 5`);
+            const chosen = pages();
+            if (!chosen?.length) {
+              sayError(error, problem());
               return Promise.resolve(false);
             }
-            void this.print(pages, isOn(annots), low ? LOW_DPI : DPI);
+            void this.print(chosen, isOn(annots), low ? LOW_DPI : DPI);
           },
         },
       ],
