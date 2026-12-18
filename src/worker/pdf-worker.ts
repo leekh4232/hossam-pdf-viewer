@@ -20,8 +20,8 @@ const handlers: { [K in CallName]: Handler<K> } = {
   open: ({ data, base }) => engine.open(data, base),
   password: ({ password }) => engine.password(password),
   unlock: ({ password }) => engine.unlock(password),
-  render: ({ page, scale, annots }) => {
-    const { width, height, pixels } = engine.render(page, scale, annots);
+  render: ({ page, scale, annots, clip }) => {
+    const { width, height, pixels } = engine.render(page, scale, annots, clip);
     return createImageBitmap(new ImageData(pixels, width, height));
   },
   outline: () => engine.outline(),

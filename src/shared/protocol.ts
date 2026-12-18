@@ -177,8 +177,8 @@ export type Calls = {
   password: { args: { password: string }; result: OpenResult };
   /** Lifts every permission with the owner password; any other password leaves `owner` false. */
   unlock: { args: { password: string }; result: Access };
-  /** With `annots` false, the page without its annotations, for printing without them. */
-  render: { args: { page: number; scale: number; annots?: boolean }; result: ImageBitmap };
+  /** With `annots` false, the page without its annotations, for printing without them; with `clip`, that part of the page only (영역 캡처). */
+  render: { args: { page: number; scale: number; annots?: boolean; clip?: Rect }; result: ImageBitmap };
   outline: { args: Record<string, never>; result: OutlineNode[] };
   links: { args: { page: number }; result: PageLink[] };
   find: { args: { page: number; needle: string; options: FindOptions }; result: FindHit[] };

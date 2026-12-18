@@ -3,11 +3,12 @@
 // picked in the popup), from the 「파일 열기」 button, a drop or the recent list,
 // asks for its password when it has one, and shows it with the sidebar, find,
 // text selection, the view menu, the modes, the undo history of its changes and
-// what its permissions allow. It saves and prints the document, keeps its
-// changes in this browser until they are saved, and asks what to do with them
-// before another document takes its place or it is closed (S18). Keys turn
-// the pages and switch the modes, tools and colors (단축키), the window can go
-// full screen, and 발표 모드 shows one page at a time on the whole screen.
+// what its permissions allow. It saves and prints the document, copies a part
+// of a page as a picture (영역 캡처), keeps its changes in this browser until
+// they are saved, and asks what to do with them before another document takes
+// its place or it is closed (S18). Keys turn the pages and switch the modes,
+// tools and colors (단축키), the window can go full screen, and 발표 모드
+// shows one page at a time on the whole screen.
 import { draftOf, fingerprint, type Draft } from '../shared/kept.ts';
 import type { Opened, PageSize } from '../shared/protocol.ts';
 import { recentById, recentList, remember, type Recent } from '../shared/recent.ts';
@@ -15,6 +16,7 @@ import { DEFAULTS, loadSettings, saveSetting, type Settings } from '../shared/se
 import { extensionSettingsUrl, fileNameFromUrl, originPattern, sourceKind } from '../shared/source.ts';
 import { Permissions, type Feature } from './access.ts';
 import { Bookmarks } from './bookmarks.ts';
+import { Capture } from './capture.ts';
 import { askPassword, byId, closeSheet, isTyping, PDF_TYPES, perFrame, recentRow, showSheet } from './dom.ts';
 import { Edits } from './edits.ts';
 import { Find } from './find.ts';
@@ -49,6 +51,7 @@ const saveBtn = byId('save-btn');
 const printBtn = byId('print-btn');
 const printLock = document.getElementById('print-lock')!;
 const printItem = moreMenu.querySelector('[data-act=print]')!;
+const captureItem = moreMenu.querySelector('[data-act=capture]')!;
 const printNote = byId('print-note');
 
 /** Whether a document is shown; the toolbar tools and the sidebar are for it. */
@@ -103,6 +106,8 @@ const selection = new TextSelection(
   () => permissions.permit('copy'),
   () => markup.textChanged(),
 );
+// made before the 메모·펜 mode, so that its Escape comes first (「Esc의 차례」)
+const capture = new Capture(view, worker, main);
 const edits = new Edits(
   worker,
   { undo: byId<HTMLButtonElement>('undo-btn'), redo: byId<HTMLButtonElement>('redo-btn'), dirty: byId('doc-dirty') },
@@ -300,6 +305,7 @@ const modeButtons = [...modes.querySelectorAll<HTMLElement>('[data-mode]')].map(
 }));
 
 function setMode(mode: Mode): void {
+  capture.stop(); // a press on the pages is the mode's again
   shownMode = mode;
   const pages = mode === 'pages';
   if (pages !== document.body.hasAttribute('data-pages')) {
@@ -340,6 +346,8 @@ function accessChanged(): void {
     button.querySelector('use')!.setAttribute('href', locked ? '#i-lock' : icon);
   }
   document.body.toggleAttribute('data-no-forms', !permissions.allows('form'));
+  // copying a part of a page as a picture is copying it too
+  captureItem.setAttribute('aria-disabled', String(!permissions.allows('copy')));
   // printing keeps its icon, with a small lock (S15), and its menu row goes grey
   const printable = permissions.allows('print');
   for (const control of [printBtn, printItem]) control.setAttribute('aria-disabled', String(!printable));
@@ -684,6 +692,7 @@ moreMenu.addEventListener('click', (event) => {
   if (act === 'save-as') void saver.saveAs();
   else if (act === 'secure') void saver.secureSheet();
   else if (act === 'print') print();
+  else if (act === 'capture') startCapture();
   else if (act === 'close') void closeDocument();
   else if (act === 'settings') void chrome.runtime.openOptionsPage();
 });
@@ -697,6 +706,14 @@ async function closeDocument(): Promise<void> {
 /** The print sheet (S23), for a document that allows printing; one that allows low resolution only is printed at that. */
 function print(): void {
   if (permissions.permit('print')) printer.ask(view.count, view.page, organizer.pages, permissions.lowPrint);
+}
+
+/** 영역 캡처, for a document that allows copying; the 「쪽」 mode's grid makes way for the pages. */
+function startCapture(): void {
+  if (!permissions.permit('copy')) return;
+  if (shownMode === 'pages') setMode('view');
+  selection.clear();
+  capture.start();
 }
 
 /** A shortcut as the menus show it: with ⌘ on a Mac, with Ctrl elsewhere. */

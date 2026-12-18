@@ -11,7 +11,7 @@ import { smooth } from '../shared/ink.ts';
 import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type MarkKind, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
 import { DEFAULTS, SWATCHES, type Tools } from '../shared/settings.ts';
-import { closeSheet, icon, isTyping, showSheet, showToast } from './dom.ts';
+import { closeSheet, follow, icon, isTyping, showSheet, showToast } from './dom.ts';
 import type { Edits } from './edits.ts';
 import { showFields } from './forms.ts';
 import { PX_PER_PT } from './geometry.ts';
@@ -85,8 +85,6 @@ const TEXT_SIZE = 12;
 const ROOM = 2;
 /** Smallest shape a drag draws, in points; smaller ones are taken for a slip. */
 const SMALLEST = 3;
-/** CSS pixels a press moves before it counts as a drag. */
-const SLOP = 3;
 /** CSS pixels a hand shakes by while drawing; smoothing a line takes out what is smaller. */
 const JITTER = 1.5;
 /** Most room a signature takes on a page, in points: about the line it is signed on. */
@@ -961,29 +959,6 @@ export class Markup {
       this.remove();
     }
   }
-}
-
-/**
- * Follows a press on `box` until it ends: `move` hears of every move once the
- * press has gone farther than SLOP, and `up` of the end and whether it did.
- */
-function follow(event: PointerEvent, box: HTMLElement, move: (e: PointerEvent) => void, up: (e: PointerEvent, moved: boolean) => void): void {
-  const [x, y] = [event.clientX, event.clientY];
-  let moved = false;
-  const onMove = (e: PointerEvent) => {
-    moved ||= Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > SLOP;
-    if (moved) move(e);
-  };
-  const onUp = (e: PointerEvent) => {
-    box.removeEventListener('pointermove', onMove);
-    box.removeEventListener('pointerup', onUp);
-    box.removeEventListener('pointercancel', onUp);
-    up(e, moved);
-  };
-  box.setPointerCapture(event.pointerId);
-  box.addEventListener('pointermove', onMove);
-  box.addEventListener('pointerup', onUp);
-  box.addEventListener('pointercancel', onUp);
 }
 
 /** The moves one pointer event stands for: the browser sends one a frame for all the moves in it. */

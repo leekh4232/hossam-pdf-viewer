@@ -4,7 +4,7 @@
 // first page, and the browser's print window opens. A document that allows
 // printing at low resolution only is drawn at LOW_DPI (DESIGN 「인쇄」).
 import type { PageSize } from '../shared/protocol.ts';
-import { drawBitmap, errorLine, formRow, freeCanvas, icon, isOn, recheck, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
+import { errorLine, formRow, icon, isOn, pngOf, recheck, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 /** Pixels per inch the pages are drawn at for printing; and for a document that allows low resolution only, Acrobat's low resolution. */
@@ -108,12 +108,7 @@ export class Printer {
       for (const [k, page] of pages.entries()) {
         showToast(`인쇄할 쪽을 준비하는 중 · ${k + 1} / ${pages.length}`);
         const { width, height } = this.sizeOf(page);
-        const bitmap = await this.worker.request('render', doc, { page, scale: printScale(width, height, dpi), annots });
-        const canvas = document.createElement('canvas');
-        drawBitmap(canvas, bitmap);
-        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
-        freeCanvas(canvas);
-        if (!blob) throw new Error('no picture');
+        const blob = await pngOf(await this.worker.request('render', doc, { page, scale: printScale(width, height, dpi), annots }));
         if (doc !== this.doc) return;
         const url = URL.createObjectURL(blob);
         urls.push(url);

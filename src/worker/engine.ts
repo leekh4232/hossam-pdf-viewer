@@ -199,8 +199,11 @@ function withPage<T>(index: number, use: (page: mupdf.PDFPage) => T): T {
   }
 }
 
-/** Draws page `index` at `scale` device pixels per point, with its annotations unless `annots` is false, as opaque RGBA. */
-export function render(index: number, scale: number, annots = true): { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> } {
+/**
+ * Draws page `index`, or only `clip` of it, at `scale` device pixels per
+ * point, with its annotations unless `annots` is false, as opaque RGBA.
+ */
+export function render(index: number, scale: number, annots = true, clip?: Rect): { width: number; height: number; pixels: Uint8ClampedArray<ArrayBuffer> } {
   return withPage(index, (page) => {
     const matrix = mupdf.Matrix.scale(scale, scale);
     let pixmap: mupdf.Pixmap | undefined;
@@ -208,7 +211,9 @@ export function render(index: number, scale: number, annots = true): { width: nu
     try {
       // toPixmap() draws on white too, but without an alpha channel; with one,
       // the pixels are already the RGBA that ImageData takes.
-      pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, mupdf.Rect.transform(page.getBounds(), matrix), true);
+      // the pixmap covers the part drawn; the page drawn over it leaves the rest out
+      const bounds = clip ? absoluteRect(index, clip) : page.getBounds();
+      pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, mupdf.Rect.transform(bounds, matrix), true);
       pixmap.clear(255);
       device = new mupdf.DrawDevice(mupdf.Matrix.identity, pixmap);
       if (annots) {

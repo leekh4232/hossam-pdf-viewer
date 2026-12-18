@@ -1,8 +1,8 @@
 // Small DOM parts of the viewer: the sheets the mockup uses for prompts and
 // errors (S13, S16, S28) and the parts of their forms (S20, S23, S24), the
 // note at the bottom of the window (S12), icons, page pictures, rows of the
-// recent list (the popup has them too), a once-per-frame wrapper and a test
-// for keys that go into text.
+// recent list (the popup has them too), a once-per-frame wrapper, a press
+// followed until it ends and a test for keys that go into text.
 import { whenLabel, type Recent } from '../shared/recent.ts';
 
 /** What the file pickers offer. */
@@ -268,6 +268,42 @@ export function drawBitmap(canvas: HTMLCanvasElement, bitmap: ImageBitmap): void
 export function freeCanvas(canvas: HTMLCanvasElement): void {
   canvas.width = 0;
   canvas.remove();
+}
+
+/** `bitmap` as a PNG file; the bitmap and its pixels are let go of on the way. */
+export async function pngOf(bitmap: ImageBitmap): Promise<Blob> {
+  const canvas = document.createElement('canvas');
+  drawBitmap(canvas, bitmap);
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
+  freeCanvas(canvas);
+  if (!blob) throw new Error('no picture');
+  return blob;
+}
+
+/** CSS pixels a press moves before it counts as a drag. */
+const SLOP = 3;
+
+/**
+ * Follows a press on `box` until it ends: `move` hears of every move once the
+ * press has gone farther than SLOP, and `up` of the end and whether it did.
+ */
+export function follow(event: PointerEvent, box: HTMLElement, move: (e: PointerEvent) => void, up: (e: PointerEvent, moved: boolean) => void): void {
+  const [x, y] = [event.clientX, event.clientY];
+  let moved = false;
+  const onMove = (e: PointerEvent) => {
+    moved ||= Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > SLOP;
+    if (moved) move(e);
+  };
+  const onUp = (e: PointerEvent) => {
+    box.removeEventListener('pointermove', onMove);
+    box.removeEventListener('pointerup', onUp);
+    box.removeEventListener('pointercancel', onUp);
+    up(e, moved);
+  };
+  box.setPointerCapture(event.pointerId);
+  box.addEventListener('pointermove', onMove);
+  box.addEventListener('pointerup', onUp);
+  box.addEventListener('pointercancel', onUp);
 }
 
 /** A line icon from the page's SVG sprite. */

@@ -499,6 +499,48 @@ try {
     await waitForCopy(viewer, 'single');
   });
 
+  await check('영역 캡처', async () => {
+    const capturing = viewer.locator('body[data-capture]');
+    const startCapture = async () => {
+      await viewer.click('#more-btn');
+      await viewer.click('#more-menu [data-act=capture]');
+      await capturing.waitFor({ state: 'attached' });
+    };
+    // the clipboard itself is not checked (DESIGN 「확인하지 못한 것」): the picture written to it is kept instead
+    await viewer.evaluate(() => {
+      const kept = window as unknown as { picture?: Promise<Blob> };
+      navigator.clipboard.write = async ([item]) => {
+        kept.picture = item.getType('image/png');
+      };
+    });
+    // Esc lets it go
+    await startCapture();
+    await viewer.keyboard.press('Escape');
+    await capturing.waitFor({ state: 'detached' });
+    // a drag across the first line of the first page, 240 by 30 points, selects no text and copies a picture of it
+    await startCapture();
+    await dragOnFirstPage(viewer, [60, 130], [300, 160]);
+    await viewer.waitForFunction(() => document.querySelector('#toast span')?.textContent === '고른 곳을 그림으로 복사했습니다');
+    await capturing.waitFor({ state: 'detached' });
+    assert.equal(await viewer.locator('.layer.sel > *').count(), 0);
+    const { type, width, height, inked } = await viewer.evaluate(async () => {
+      const blob = await (window as unknown as { picture: Promise<Blob> }).picture;
+      const bitmap = await createImageBitmap(blob);
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext('2d')!;
+      context.drawImage(bitmap, 0, 0);
+      const { data } = context.getImageData(0, 0, bitmap.width, bitmap.height);
+      let inked = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i] < 128) inked++;
+      return { type: blob.type, width: bitmap.width, height: bitmap.height, inked };
+    });
+    assert.equal(type, 'image/png');
+    // the page shows at less than 200 dpi here, so it is drawn at 200: 240 by 30 points are 667 by 83 pixels
+    assert.ok(Math.abs(width - 667) <= 8 && Math.abs(height - 83) <= 8, `${width}×${height}`);
+    assert.ok(inked > 100, `${inked} dark pixels`); // the letters of the line
+    return `${width}×${height} PNG, 어두운 화소 ${inked}개`;
+  });
+
   /** Picks an item of the view menu. */
   const choose = async (item: string) => {
     await viewer.click('#view-btn');
@@ -1680,6 +1722,15 @@ try {
     } finally {
       await viewer.emulateMedia({ media: 'screen' });
     }
+  });
+
+  await check('잠긴 영역 캡처', async () => {
+    await viewer.click('#more-btn');
+    const item = viewer.locator('#more-menu [data-act=capture]');
+    assert.equal(await item.getAttribute('aria-disabled'), 'true');
+    await item.click({ force: true }); // Playwright waits for a row marked aria-disabled to be enabled
+    await toastSays('문서를 만든 사람이 글 복사를 막아 두었습니다.');
+    assert.equal(await viewer.locator('body[data-capture]').count(), 0);
   });
 
   await check('소유자 암호로 권한 풀기', async () => {

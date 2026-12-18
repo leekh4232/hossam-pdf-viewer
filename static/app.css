@@ -94,6 +94,9 @@ html,body{height:100%;margin:0}
 .findhit{background:rgba(255,159,10,.5);border-radius:2px}
 .findhit.cur{background:#ff9f0a}
 .layer.sel>*{background:rgba(0,113,236,.22)}
+/* 영역 캡처: a cross over the pages, and the rectangle being dragged */
+body[data-capture] .page,body[data-capture] .page *{cursor:crosshair}
+.layer.capture>*{border:1px dashed var(--accent);background:rgba(0,113,236,.08)}
 
 /* ---------- notes and marks (S6, S7, S9, S26) ----------
    The tool strip under the toolbar, and over the pages the boxes that take
@@ -123,6 +126,7 @@ body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,
 .layer.annots{z-index:2}
 .layer.fields{z-index:3}
 .layer.boxes{z-index:4}
+.layer.capture{z-index:5}
 [data-no-forms] .layer.fields{display:none}
 .page .ui,.layer.annots .hit.note,[data-markup] .layer.annots .hit.edit{pointer-events:auto}
 .layer.annots .hit{cursor:pointer}
