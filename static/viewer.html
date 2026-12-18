@@ -28,6 +28,10 @@
   <symbol id="i-note" viewBox="0 0 24 24"><path d="M5 4h14v11l-5 5H5z"/><path d="M14 20v-5h5"/></symbol>
   <symbol id="i-form" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="5" rx="1"/><rect x="4" y="14" width="5" height="5" rx="1"/><path d="M5.5 16.5l1.2 1.2 2-2.4M12 16.5h8"/></symbol>
   <symbol id="i-pages" viewBox="0 0 24 24"><rect x="3.5" y="6" width="8" height="11" rx="1"/><rect x="12.5" y="6" width="8" height="11" rx="1"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-insert" viewBox="0 0 24 24"><path d="M6 3h8l4 4v6"/><path d="M6 3v18h7"/><path d="M18 16v6M15 19h6"/></symbol>
+  <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M5 12a7 7 0 1 0 2-5"/><path d="M5 4v4h4"/></symbol>
+  <symbol id="i-extract" viewBox="0 0 24 24"><path d="M14 4H6v16h12V8z"/><path d="M12 10v7M9 13.5l3-3.5 3 3.5"/></symbol>
   <symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="8" rx="2"/><path d="M7 14h10v6H7z"/></symbol>
   <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.6L7 20z"/></symbol>
   <symbol id="i-hl" viewBox="0 0 24 24"><path d="M14 4l6 6-8 8H6v-6z"/><path d="M4 21h16"/></symbol>
@@ -50,6 +54,7 @@
       <div class="seg" id="modes" role="group" aria-label="도구 모음">
         <button type="button" data-mode="view" aria-pressed="true" title="보기"><svg class="ic sm" aria-hidden="true"><use href="#i-view"/></svg><span class="lbl">보기</span></button>
         <button type="button" data-mode="markup" aria-pressed="false" title="메모·펜"><svg class="ic sm" aria-hidden="true"><use href="#i-note"/></svg><span class="lbl">메모·펜</span></button>
+        <button type="button" data-mode="pages" aria-pressed="false" title="쪽"><svg class="ic sm" aria-hidden="true"><use href="#i-pages"/></svg><span class="lbl">쪽</span></button>
       </div>
       <span class="tsep"></span>
       <button type="button" class="ibtn" id="find-btn" aria-label="찾기" title="찾기"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg></button>
@@ -64,6 +69,12 @@
     <button type="button" class="btn" id="unlock-btn"><svg class="ic sm" aria-hidden="true"><use href="#i-key"/></svg>소유자 암호로 풀기</button>
   </div>
   <div class="strip" id="strip" role="toolbar" aria-label="메모·펜 도구" hidden>
+    <button type="button" class="btn pt" data-act="blank"><svg class="ic sm" aria-hidden="true"><use href="#i-plus"/></svg>빈 쪽 추가</button>
+    <button type="button" class="btn pt" data-act="insert"><svg class="ic sm" aria-hidden="true"><use href="#i-insert"/></svg>PDF 끼워 넣기</button>
+    <span class="tsep pt"></span>
+    <button type="button" class="ibtn pt" data-act="rotate" aria-label="회전" title="회전" disabled><svg class="ic" aria-hidden="true"><use href="#i-rotate"/></svg></button>
+    <button type="button" class="ibtn pt" data-act="extract" aria-label="추출" title="추출" disabled><svg class="ic" aria-hidden="true"><use href="#i-extract"/></svg></button>
+    <button type="button" class="ibtn pt" data-act="delete" aria-label="삭제" title="삭제" disabled><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg></button>
     <button type="button" class="ibtn" data-tool="hl" aria-label="강조" title="강조"><svg class="ic" aria-hidden="true"><use href="#i-hl"/></svg></button>
     <button type="button" class="ibtn" data-tool="ul" aria-label="밑줄" title="밑줄"><svg class="ic" aria-hidden="true"><use href="#i-ul"/></svg></button>
     <button type="button" class="ibtn" data-tool="st" aria-label="취소선" title="취소선"><svg class="ic" aria-hidden="true"><use href="#i-st"/></svg></button>
@@ -112,6 +123,16 @@
       </div>
       <div class="pages" id="pages" data-theme="light" hidden></div>
     </main>
+    <div class="organizer" id="organizer" hidden>
+      <div class="grid" id="grid" role="group" aria-label="쪽"></div>
+      <div class="gbar" id="gbar" hidden>
+        <span id="gbar-count"></span><span class="grow"></span>
+        <button type="button" class="btn" data-act="rotate"><svg class="ic sm" aria-hidden="true"><use href="#i-rotate"/></svg>회전</button>
+        <button type="button" class="btn" data-act="extract"><svg class="ic sm" aria-hidden="true"><use href="#i-extract"/></svg>새 PDF로 추출</button>
+        <button type="button" class="btn danger" data-act="delete"><svg class="ic sm" aria-hidden="true"><use href="#i-trash"/></svg>삭제</button>
+      </div>
+      <div class="hint" id="drop-hint" hidden></div>
+    </div>
     <div class="toast" id="toast" role="status" hidden></div>
   </div>
 </div>

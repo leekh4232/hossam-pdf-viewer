@@ -167,6 +167,33 @@ textarea.field{padding:.2em .4em;resize:none}
 .thumb[aria-current=page] .mini{box-shadow:0 0 0 3px var(--accent)}
 .thumb[aria-current=page]{color:var(--accent-text);font-weight:600}
 
+/* ---------- the 「쪽」 mode (S10, S11, S12) ----------
+   The pages in a grid over the document area (--doc), the bar of the picked
+   pages under it, and while a PDF is dragged in, the line where it would go
+   and what it would do. The strip shows the page tools (.pt) in this mode and
+   the others in 「메모·펜」; its undo buttons serve both. */
+body[data-pages] .strip>:not(.pt,.grow,#undo-btn,#redo-btn),body:not([data-pages]) .strip>.pt{display:none}
+.organizer{position:absolute;z-index:2;position-anchor:--doc;top:anchor(top);left:anchor(left);right:anchor(right);bottom:anchor(bottom);background:var(--canvas)}
+.grid{position:absolute;inset:0;overflow:auto;padding:18px 20px 64px;display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:20px 16px;align-content:start}
+.grid .thumb{position:relative;gap:6px}
+.grid .thumb[aria-pressed=true] .mini{box-shadow:0 0 0 3px var(--accent)}
+.grid .thumb[aria-pressed=true]{color:var(--accent-text);font-weight:600}
+.grid .thumb.new .mini{box-shadow:0 0 0 2px #34c759}
+.grid .badge{position:absolute;z-index:1;top:-8px;padding:0 6px;border-radius:8px;background:#34c759;color:#fff;font-size:10px;line-height:16px;font-weight:600}
+.dropbar{position:absolute;left:-11px;top:-4px;bottom:22px;width:3px;border-radius:2px;background:var(--accent);pointer-events:none}
+.dropbar.after{left:auto;right:-11px}
+.dropbar::before,.dropbar::after{content:"";position:absolute;left:-3px;width:9px;height:9px;border-radius:50%;background:var(--accent)}
+.dropbar::before{top:-4px}
+.dropbar::after{bottom:-4px}
+.gbar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:6px;padding:8px 14px;border-top:1px solid var(--sep);background:var(--bg2)}
+.gbar>span:first-child{color:var(--label2)}
+.gbar .grow{flex:1}
+.btn.danger{color:var(--red)}
+.hint{position:absolute;z-index:3;left:50%;bottom:16px;transform:translateX(-50%);padding:6px 12px;border-radius:8px;background:var(--accent);color:var(--on-accent);font-weight:600;white-space:nowrap;pointer-events:none}
+/* the hint and the note at the bottom stand above the bar */
+.gbar:not([hidden])~.hint{bottom:60px}
+body:has(#gbar:not([hidden])) .toast{bottom:62px}
+
 /* ---------- empty viewer ---------- */
 .empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;padding:24px;text-align:center}
 .dropzone{display:grid;justify-items:center;gap:8px;width:360px;max-width:100%;padding:34px 24px;border:2px dashed var(--label3);border-radius:16px;color:var(--label2)}

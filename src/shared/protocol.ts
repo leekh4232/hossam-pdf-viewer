@@ -114,8 +114,26 @@ export type Change =
 
 /** Whether there is something to undo or redo, and whether the document differs from the file. */
 export type History = { undo: boolean; redo: boolean; dirty: boolean };
-/** What a change, an undo or a redo did: the pages to draw again, and the history. */
-export type Edited = { pages: number[]; history: History };
+/**
+ * What a change, an undo or a redo did: the pages to draw again, and the
+ * history. A change of the pages themselves gives every page's size instead.
+ */
+export type Edited = { pages: number[]; history: History; sizes?: PageSize[] };
+
+/** A change of the pages themselves. Places between pages count from 0, before the first page. */
+export type PageEdit =
+  | { op: 'blank'; at: number }
+  | { op: 'delete'; pages: number[] }
+  /** A quarter turn clockwise. */
+  | { op: 'rotate'; pages: number[] }
+  /** Puts `pages`, in their order, at the place `to`, counted before they move. */
+  | { op: 'move'; pages: number[]; to: number };
+/**
+ * What putting in the pages of another PDF did. It asks for the file's open
+ * password with `password`, and for its owner password with `denied`, when
+ * the file does not allow copying.
+ */
+export type Inserted = (Edited & { ok: true; count: number }) | { ok: false; reason: 'password' | 'denied' | 'broken' };
 
 /** Every request the worker answers: what it is sent with and what it answers with. */
 export type Calls = {
@@ -128,6 +146,11 @@ export type Calls = {
   links: { args: { page: number }; result: PageLink[] };
   find: { args: { page: number; needle: string; options: FindOptions }; result: FindHit[] };
   select: { args: { page: number; from: Point; to: Point; mode: SelectMode }; result: Selection };
+  /** The changes of the pages are refused when the document's permissions do not allow assembling. */
+  assemble: { args: { edit: PageEdit }; result: Edited };
+  insert: { args: { at: number; data: ArrayBuffer; password: string }; result: Inserted };
+  /** The bytes of a new PDF of `pages`. */
+  extract: { args: { pages: number[] }; result: Uint8Array<ArrayBuffer> };
   overlay: { args: { page: number }; result: Overlay };
   /** Refused when the document's permissions do not allow the change. */
   change: { args: { change: Change }; result: Edited };

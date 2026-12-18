@@ -1,4 +1,5 @@
-// Small pictures of the pages in the sidebar (mockup S1). Only those in or
+// Small pictures of the pages in the sidebar (mockup S1), and in the grid of
+// the 「쪽」 mode (S10). Only those in or
 // near the shown part of the list are drawn, one at a time, so the pages of
 // the main view never wait long behind them in the worker's queue; pictures
 // that scroll far away are dropped again.
@@ -6,13 +7,15 @@ import type { PageSize } from '../shared/protocol.ts';
 import { drawBitmap, freeCanvas } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
-/** Width of a small page in CSS pixels, as in the mockup. */
+/** Width of a small page in the sidebar in CSS pixels, as in the mockup. */
 const WIDTH = 84;
 
 export class Thumbs {
   private readonly list: HTMLElement;
   private readonly worker: PdfWorker;
   private readonly watcher: IntersectionObserver;
+  /** Width of a small page in CSS pixels. */
+  private readonly width: number;
   private doc = 0;
   private sizes: PageSize[] = [];
   private items: HTMLElement[] = [];
@@ -25,15 +28,16 @@ export class Thumbs {
   /** How many times each page changed, so a picture asked for before a change is drawn again. */
   private edits: number[] = [];
 
-  constructor(list: HTMLElement, worker: PdfWorker, go: (page: number) => void) {
+  constructor(list: HTMLElement, worker: PdfWorker, go: (page: number, event: MouseEvent) => void, width = WIDTH) {
     this.list = list;
     this.worker = worker;
+    this.width = width;
     this.watcher = new IntersectionObserver((entries) => this.seen(entries), { root: list, rootMargin: '300px 0px' });
     // the list changes size when it shows again, after the marked page may have changed
     new ResizeObserver(() => this.follow()).observe(list);
     list.addEventListener('click', (event) => {
       const item = (event.target as Element).closest<HTMLElement>('.thumb');
-      if (item) go(Number(item.dataset.page));
+      if (item) go(Number(item.dataset.page), event);
     });
   }
 
@@ -46,7 +50,8 @@ export class Thumbs {
       item.dataset.page = String(i);
       item.setAttribute('aria-label', `${i + 1}쪽`);
       const mini = Object.assign(document.createElement('span'), { className: 'mini' });
-      mini.style.height = `${Math.round((WIDTH * height) / width)}px`;
+      mini.style.width = `${this.width}px`;
+      mini.style.height = `${Math.round((this.width * height) / width)}px`;
       item.append(mini, String(i + 1));
       this.watcher.observe(item);
       return item;
@@ -112,7 +117,7 @@ export class Thumbs {
     this.drawing = true;
     this.drawn.add(page);
     this.worker
-      .request('render', doc, { page, scale: (WIDTH * devicePixelRatio) / this.sizes[page].width })
+      .request('render', doc, { page, scale: (this.width * devicePixelRatio) / this.sizes[page].width })
       .then(
         (bitmap) => {
           if (doc !== this.doc || !this.near.has(page)) return bitmap.close();

@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import * as mupdf from 'mupdf';
 import { chromium, type BrowserContext, type Locator, type Page } from 'playwright-core';
 import { originPattern, viewerHref } from '../src/shared/source.ts';
 import { bookletPdf, formPdf, lockedPdf, notPdf } from './fixtures.ts';
@@ -96,6 +97,26 @@ async function stubPicker(page: Page, name: string, bytes: Uint8Array): Promise<
       window.showOpenFilePicker = async () => [handle];
     },
     { name, data: [...bytes] },
+  );
+}
+
+/**
+ * Drags a file named `name` holding `bytes` over the left side of the page
+ * `index` in the grid of the 「쪽」 mode, and drops it there when `drop`. The
+ * drag events are made up: a test browser cannot drag a file in from the computer.
+ */
+function dragFile(page: Page, name: string, bytes: Uint8Array, index: number, drop: boolean): Promise<void> {
+  return page.evaluate(
+    ({ name, data, index, drop }) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File([new Uint8Array(data)], name, { type: 'application/pdf' }));
+      const cell = document.querySelectorAll('#grid .thumb')[index];
+      const r = cell.getBoundingClientRect();
+      const init = { bubbles: true, cancelable: true, dataTransfer, clientX: r.left + r.width / 4, clientY: r.top + r.height / 2 };
+      cell.dispatchEvent(new DragEvent('dragover', init));
+      if (drop) cell.dispatchEvent(new DragEvent('drop', init));
+    },
+    { name, data: [...bytes], index, drop },
   );
 }
 
@@ -563,6 +584,115 @@ try {
     await shot(viewer, 'form');
   });
 
+  // ---------- the pages themselves (S10, S11, S12) ----------
+  const GUIDE = '도시 텃밭 안내서.pdf';
+  const ADDED = '부록-작물 달력.pdf';
+  const cells = viewer.locator('#grid .thumb');
+  const where = (has: string) => cells.evaluateAll((items, has) => items.flatMap((item, i) => (item.matches(has) ? [i] : [])), has);
+  const toastSays = (says: string) => viewer.waitForFunction((says) => document.querySelector('#toast span')?.textContent === says, says);
+  const undoByToast = () => viewer.locator('#toast').getByRole('button', { name: '실행 취소' }).click();
+
+  await check('쪽 모드', async () => {
+    await viewer.goto(viewerUrl);
+    await stubPicker(viewer, GUIDE, bookletPdf(11));
+    await viewer.click('#open-btn');
+    await firstPicture(viewer);
+    await viewer.click('#modes [data-mode=pages]');
+    await waitForCount(cells, 11);
+    assert.ok(await viewer.locator('#side').isHidden());
+    assert.equal(await viewer.locator('#strip').getAttribute('aria-label'), '쪽 도구');
+    assert.ok(await viewer.locator('#strip [data-act=blank]').isVisible());
+    assert.ok(await viewer.locator('#strip [data-tool=hl]').isHidden());
+    assert.ok(await viewer.locator('#strip [data-act=delete]').isDisabled());
+    // as in the mockup: a blank page after page 3, page 9 turned, pages 6 and 7 picked
+    await cells.nth(2).click();
+    await viewer.click('#strip [data-act=blank]');
+    await waitForCount(cells, 12);
+    assert.deepEqual(await where('[aria-pressed=true]'), [3]);
+    await cells.nth(8).click();
+    await viewer.click('#strip [data-act=rotate]');
+    await viewer.waitForFunction(() => {
+      const mini = document.querySelectorAll<HTMLElement>('#grid .mini')[8];
+      return mini.offsetWidth > mini.offsetHeight;
+    });
+    await cells.nth(5).click();
+    await cells.nth(6).click({ modifiers: ['ControlOrMeta'] });
+    assert.equal(await text(viewer, '#gbar-count'), '2쪽 고름');
+    assert.deepEqual(await where('[aria-pressed=true]'), [5, 6]);
+    await waitForCount(viewer.locator('#grid .thumb canvas'), 12);
+    await shot(viewer, 'pages');
+  });
+
+  await check('쪽 삭제와 실행 취소', async () => {
+    await viewer.click('#gbar [data-act=delete]');
+    await toastSays('2쪽을 지웠습니다');
+    await waitForCount(cells, 10);
+    assert.ok(await viewer.locator('#gbar').isHidden());
+    await undoByToast();
+    await waitForCount(cells, 12);
+  });
+
+  await check('쪽 끌어 옮기기', async () => {
+    // the first page goes after the third, and the outline leads to it there
+    const box = (await cells.nth(2).boundingBox())!;
+    await cells.nth(0).dragTo(cells.nth(2), { targetPosition: { x: box.width * 0.8, y: box.height / 2 }, steps: 5 });
+    await viewer.waitForFunction(() => document.querySelector('.outline .n')?.textContent === '3');
+    assert.deepEqual(await where('[aria-pressed=true]'), [2]);
+  });
+
+  await check('다른 PDF 끌어다 놓기', async () => {
+    // a click between the pages lets the picked one go
+    await viewer.locator('#grid').click({ position: { x: 8, y: 8 } });
+    await viewer.locator('#gbar').waitFor({ state: 'hidden' });
+    // before page 5, as in the mockup
+    await dragFile(viewer, ADDED, bookletPdf(3), 4, false);
+    await viewer.locator('#drop-hint').waitFor();
+    assert.equal(await text(viewer, '#drop-hint'), '4쪽 뒤에 넣습니다');
+    assert.deepEqual(await where(':has(.dropbar:not(.after))'), [4]);
+    await shot(viewer, 'pages-drop');
+    await dragFile(viewer, ADDED, bookletPdf(3), 4, true);
+    await toastSays(`${ADDED}에서 3쪽을 넣었습니다`);
+    assert.deepEqual(await where('.new'), [4, 5, 6]);
+    assert.ok(await viewer.locator('#drop-hint').isHidden());
+    await waitForCount(viewer.locator('#grid .new canvas'), 3);
+    await shot(viewer, 'pages-dropped');
+    await undoByToast();
+    await waitForCount(cells, 12);
+  });
+
+  await check('새 PDF로 추출', async () => {
+    const name = GUIDE.replace('.pdf', '-추출.pdf');
+    await viewer.evaluate(async () => {
+      const dir = await navigator.storage.getDirectory();
+      window.showSaveFilePicker = async (options) => dir.getFileHandle(options!.suggestedName!, { create: true });
+    });
+    await cells.nth(1).click();
+    await cells.nth(2).click({ modifiers: ['Shift'] });
+    await viewer.click('#gbar [data-act=extract]');
+    await toastSays(`2쪽을 「${name}」에 저장했습니다`);
+    const bytes = await viewer.evaluate(async (name) => {
+      const file = await (await (await navigator.storage.getDirectory()).getFileHandle(name)).getFile();
+      return [...new Uint8Array(await file.arrayBuffer())];
+    }, name);
+    const doc = mupdf.Document.openDocument(new Uint8Array(bytes), 'application/pdf');
+    try {
+      // the guide's third page, then its first, which the drag before put there
+      const titles = Array.from({ length: doc.countPages() }, (_, i) => doc.loadPage(i).toStructuredText('').asText().split('\n')[0]);
+      assert.deepEqual(titles, ['Watering', 'Urban Garden Guide']);
+    } finally {
+      doc.destroy();
+    }
+  });
+
+  await check('쪽 모드 나가기', async () => {
+    await viewer.click('#modes [data-mode=view]');
+    await viewer.locator('#organizer').waitFor({ state: 'hidden' });
+    assert.ok(await viewer.locator('#side').isVisible());
+    assert.ok(await viewer.locator('#strip').isHidden());
+    await firstPicture(viewer);
+    assert.match(await text(viewer, '#doc-sub'), / \/ 12쪽$/);
+  });
+
   // A booklet with an open password whose maker allows filling forms only (S15).
   const LOCKED = '강의 자료 3주차.pdf';
   const sheetInput = viewer.locator('.sheet input[type=password]');
@@ -622,6 +752,16 @@ try {
     await viewer.locator('#toast').waitFor();
     assert.equal(await text(viewer, '#toast span'), '문서를 만든 사람이 글 복사를 막아 두었습니다.');
     await shot(viewer, 'copy-blocked');
+  });
+
+  await check('잠긴 쪽 편집', async () => {
+    const pages = viewer.locator('#modes [data-mode=pages]');
+    assert.equal(await pages.getAttribute('aria-disabled'), 'true');
+    assert.equal(await pages.locator('use').getAttribute('href'), '#i-lock');
+    await pages.click({ force: true }); // Playwright waits for a button marked aria-disabled to be enabled
+    await toastSays('문서를 만든 사람이 쪽 편집을 막아 두었습니다.');
+    assert.ok(await viewer.locator('#organizer').isHidden());
+    await shot(viewer, 'pages-locked');
   });
 
   await check('소유자 암호로 권한 풀기', async () => {
@@ -699,7 +839,7 @@ try {
     const mockup = await newPage(context, 'mockup');
     await mockup.setViewportSize({ width: 1120, height: 800 });
     await mockup.goto(pathToFileURL(path.join(root, 'mockup', 'index.html')).href);
-    for (const board of ['S1', 'S2', 'S3', 'S6', 'S7', 'S9', 'S13', 'S14', 'S15', 'S16', 'S17', 'S21', 'S22', 'S26', 'S27', 'S28', 'S30']) {
+    for (const board of ['S1', 'S2', 'S3', 'S6', 'S7', 'S9', 'S10', 'S11', 'S12', 'S13', 'S14', 'S15', 'S16', 'S17', 'S21', 'S22', 'S26', 'S27', 'S28', 'S30']) {
       await mockup.locator(`#${board}`).screenshot({ path: path.join(out, `mockup-${board}.png`) });
     }
     await mockup.close();

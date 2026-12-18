@@ -3,7 +3,7 @@
 // mupdf's journal, and the pages it touched are drawn and read again. The
 // undo and redo buttons, ⌘Z, ⇧⌘Z and Ctrl+Y step through the history, and
 // the dot by the document's name shows that it differs from the file.
-import type { Change, Edited, History } from '../shared/protocol.ts';
+import type { Change, Edited, History, PageSize } from '../shared/protocol.ts';
 import { isTyping } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -14,13 +14,13 @@ type Parts = { undo: HTMLButtonElement; redo: HTMLButtonElement; dirty: HTMLElem
 export class Edits {
   private readonly worker: PdfWorker;
   private readonly parts: Parts;
-  private readonly onEdited: (pages: number[]) => void;
+  private readonly onEdited: (pages: number[], sizes?: PageSize[]) => void;
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
   private history = NONE;
 
-  /** `onEdited` hears of the pages a change, an undo or a redo changed. */
-  constructor(worker: PdfWorker, parts: Parts, onEdited: (pages: number[]) => void) {
+  /** `onEdited` hears of the pages a change, an undo or a redo changed, or of every page's size after a change of the pages themselves. */
+  constructor(worker: PdfWorker, parts: Parts, onEdited: (pages: number[], sizes?: PageSize[]) => void) {
     this.worker = worker;
     this.parts = parts;
     this.onEdited = onEdited;
@@ -47,16 +47,17 @@ export class Edits {
     return true;
   }
 
-  private async undo(redo: boolean): Promise<void> {
+  async undo(redo: boolean): Promise<void> {
     if (!(redo ? this.history.redo : this.history.undo)) return;
     const doc = this.doc;
     const result = await this.worker.request('undo', doc, { redo }).catch(() => null);
     if (result && doc === this.doc) this.edited(result);
   }
 
-  private edited({ pages, history }: Edited): void {
+  /** Takes in what a change did, as one of the pages themselves, which the 「쪽」 mode asks the worker for. */
+  edited({ pages, history, sizes }: Edited): void {
     this.set(history);
-    this.onEdited(pages);
+    this.onEdited(pages, sizes);
   }
 
   private set(history: History): void {

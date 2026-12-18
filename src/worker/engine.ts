@@ -1,8 +1,8 @@
 // The mupdf side of the viewer: one open document, its page pictures, outline,
-// links, text search, text selection, annotations, form fields and the undo
-// history of changes. It knows nothing about worker messages, so Node tests
-// can call it. Places it gives and takes are relative to the top left corner
-// of each page (mupdf's page box may start elsewhere).
+// links, text search, text selection, annotations, form fields, the pages
+// themselves and the undo history of changes. It knows nothing about worker
+// messages, so Node tests can call it. Places it gives and takes are relative
+// to the top left corner of each page (mupdf's page box may start elsewhere).
 import * as mupdf from 'mupdf';
 import {
   allows,
@@ -15,11 +15,14 @@ import {
   type Field,
   type FindHit,
   type FindOptions,
+  type Inserted,
   NOTE_SIZE,
   type OpenResult,
   type OutlineNode,
   type Overlay,
+  type PageEdit,
   type PageLink,
+  type PageSize,
   type Permission,
   type Point,
   type Rect,
@@ -34,6 +37,8 @@ let doc: mupdf.PDFDocument | null = null;
  * document is unlocked with it again.
  */
 let opening = '';
+/** The file the document was opened from, which extract() copies pages into. */
+let original: ArrayBuffer | Uint8Array | null = null;
 /** Whether the owner password was given, which lifts every permission. */
 let owner = false;
 export const PERMISSIONS: Permission[] = ['print', 'print-hq', 'copy', 'annotate', 'form', 'assemble'];
@@ -74,6 +79,7 @@ export function open(data: ArrayBuffer | Uint8Array): OpenResult {
   try {
     const file = mupdf.Document.openDocument(data, 'application/pdf');
     doc = file.asPDF();
+    original = data;
     if (!doc) file.destroy();
     else if (doc.needsPassword()) return { ok: false, reason: 'password' };
     else return password(''); // a document without an open password lets '' in
@@ -101,8 +107,8 @@ function unlocked(password: string, level: number): OpenResult {
     // every change from now on is a step of the undo history; a change made
     // outside an operation then throws, so each one runs in change()
     opened().enableJournal();
-    boxes = Array.from({ length: opened().countPages() }, (_, i) => withPage(i, (page) => page.getBounds()));
-    if (boxes.length) return { ok: true, pages: boxes.map(([x0, y0, x1, y1]) => ({ width: x1 - x0, height: y1 - y0 })), access: access() };
+    boxes = readBoxes();
+    if (boxes.length) return { ok: true, pages: sizes(), access: access() };
   } catch {
     // a page tree that mupdf cannot read counts as broken
   }
@@ -142,6 +148,7 @@ export function close(): void {
   doc = null;
   boxes = [];
   opening = '';
+  original = null;
   owner = false;
 }
 
@@ -341,6 +348,233 @@ function absoluteRect(index: number, [x0, y0, x1, y1]: Rect): mupdf.Rect {
   return [...absolute(index, [x0, y0]), ...absolute(index, [x1, y1])];
 }
 
+// ---------- the pages themselves ----------
+
+/** What the journal names a step of the pages, which an undo or a redo reads every page again after: "pages move". */
+const PAGES = 'pages';
+/** What a page takes from the page tree when it has none of its own. */
+const INHERITED = ['Resources', 'MediaBox', 'CropBox', 'Rotate'];
+
+/** Each page's box in mupdf's page space. */
+function readBoxes(): mupdf.Rect[] {
+  return Array.from({ length: opened().countPages() }, (_, i) => withPage(i, (page) => page.getBounds()));
+}
+
+function sizes(): PageSize[] {
+  return boxes.map(([x0, y0, x1, y1]) => ({ width: x1 - x0, height: y1 - y0 }));
+}
+
+/**
+ * Adds a blank page, deletes, turns or moves pages, as one step of the undo
+ * history. Refused when the document's permissions do not allow assembling,
+ * and deleting every page is refused.
+ */
+export function assemble(edit: PageEdit): Edited {
+  mayAssemble(edit.op);
+  switch (edit.op) {
+    case 'blank': {
+      const { at } = edit;
+      return pageStep('blank', (pdf) => {
+        // the size the page before it shows; first in the document, the size of the page after it
+        const [x0, y0, x1, y1] = boxes[Math.max(at - 1, 0)];
+        const page = pdf.addPage([0, 0, x1 - x0, y1 - y0], 0, {}, '');
+        pdf.insertPage(at, page);
+        page.destroy();
+      });
+    }
+    case 'delete': {
+      const pages = unique(edit.pages);
+      // refused before the step begins, which would drop the steps an undo took back
+      if (pages.length >= boxes.length) throw new Error('a document keeps at least one page');
+      return pageStep('delete', (pdf) => {
+        unlink(pdf, pages);
+        for (const index of pages.reverse()) pdf.deletePage(index);
+      });
+    }
+    case 'rotate': {
+      const pages = unique(edit.pages);
+      return pageStep('rotate', (pdf) => {
+        for (const index of pages) {
+          const page = pdf.findPage(index);
+          const turns = Math.round(page.getInheritable('Rotate').asNumber() / 90) + 1;
+          page.put('Rotate', (((turns % 4) + 4) % 4) * 90);
+          page.destroy();
+        }
+      });
+    }
+    case 'move':
+      return move(unique(edit.pages), edit.to);
+  }
+}
+
+/** Puts `pages` at the place `to`, counted before they move. A move that leaves every page where it was makes no step. */
+function move(pages: number[], to: number): Edited {
+  // the place counted again without the pages that move
+  const at = to - pages.filter((index) => index < to).length;
+  if (pages.every((index, k) => index === at + k)) return edited([]);
+  return pageStep('move', (pdf) => {
+    const moving = pages.map((index) => pdf.findPage(index));
+    // a page keeps what it takes from its parent in the page tree, which may be another one after the move
+    for (const page of moving) {
+      for (const key of INHERITED) {
+        const value = page.getInheritable(key);
+        if (page.get(key).isNull() && !value.isNull()) page.put(key, value);
+      }
+    }
+    for (const index of [...pages].reverse()) pdf.deletePage(index);
+    moving.forEach((page, k) => pdf.insertPage(at + k, page));
+    moving.forEach((page) => page.destroy());
+  });
+}
+
+/**
+ * Makes the outline entries, and the links on the other pages, that lead to
+ * `pages` lead nowhere. Done before the pages go: mupdf takes a destination
+ * whose page is gone for the first page.
+ */
+function unlink(pdf: mupdf.PDFDocument, pages: number[]): void {
+  const gone = new Set(pages.map((index) => pdf.findPage(index).asIndirect()));
+  const leadsAway = (dest: mupdf.PDFObject): boolean => {
+    if (dest.isArray()) return gone.has(dest.get(0).asIndirect());
+    if (!dest.isString() && !dest.isName()) return false;
+    const name = dest.isString() ? dest.asString() : dest.asName();
+    return pages.includes(destination(`#nameddest=${encodeURIComponent(name)}`).target?.page ?? -1);
+  };
+  const strip = (item: mupdf.PDFObject): void => {
+    // paths from the item itself, as get() on a missing object throws
+    const goTo = item.get('A', 'S').asName() === 'GoTo';
+    if (!leadsAway(goTo ? item.get('A', 'D') : item.get('Dest'))) return;
+    item.delete('Dest');
+    item.delete('A');
+  };
+  // the outline, an entry once each, as a damaged file may loop
+  const seen = new Set<number>();
+  const stack = [pdf.getTrailer().get('Root', 'Outlines', 'First')];
+  while (stack.length) {
+    const item = stack.pop()!;
+    if (!item.isDictionary() || seen.has(item.asIndirect())) continue;
+    seen.add(item.asIndirect());
+    strip(item);
+    stack.push(item.get('Next'), item.get('First'));
+  }
+  boxes.forEach((_, index) => {
+    if (pages.includes(index)) return;
+    pdf.findPage(index).get('Annots').forEach((annot) => {
+      if (annot.get('Subtype').asName() === 'Link') strip(annot);
+    });
+  });
+}
+
+/** Page numbers once each, in order. */
+function unique(pages: number[]): number[] {
+  return [...new Set(pages)].sort((a, b) => a - b);
+}
+
+/**
+ * Puts every page of another PDF in at the place `at`, as one step of the
+ * undo history. `password` opens a locked one; one that does not allow
+ * copying needs its owner password (DESIGN 「쪽 관리」).
+ */
+export function insert(at: number, data: ArrayBuffer | Uint8Array, password: string): Inserted {
+  mayAssemble('insert');
+  let source: mupdf.PDFDocument | null = null;
+  try {
+    const file = mupdf.Document.openDocument(data, 'application/pdf');
+    source = file.asPDF();
+    if (!source) file.destroy();
+  } catch {
+    // a file that mupdf cannot read counts as broken
+  }
+  if (!source) return { ok: false, reason: 'broken' };
+  const from = source;
+  try {
+    let level = from.authenticatePassword(password);
+    // a wrong owner password of a file anyone can open leaves its key wrong, which its empty password puts back
+    if (!level && !from.needsPassword()) level = from.authenticatePassword('');
+    if (!level) return { ok: false, reason: 'password' };
+    if (!(level & 4) && !from.hasPermission('copy')) return { ok: false, reason: 'denied' };
+    let count = 0;
+    try {
+      count = from.countPages();
+    } catch {
+      // a page tree that mupdf cannot read counts as broken
+    }
+    if (!count) return { ok: false, reason: 'broken' };
+    const edited = pageStep('insert', (pdf) => {
+      // the map copies what the pages share, as fonts, only once
+      const map = pdf.newGraftMap();
+      try {
+        for (let k = 0; k < count; k++) map.graftPage(at + k, from, k);
+      } finally {
+        map.destroy();
+      }
+    });
+    return { ok: true, count, ...edited };
+  } finally {
+    from.destroy();
+  }
+}
+
+/**
+ * A new PDF of `pages`, in that order, with the passwords and permissions of
+ * the document (DESIGN 「쪽 관리」): a copy of the document as it is now loses
+ * its other pages, and saving it with garbage collection leaves their
+ * content out of the file. The open document and its history stay as they are.
+ */
+export function extract(pages: number[]): Uint8Array<ArrayBuffer> {
+  mayAssemble('extract');
+  // saving the open document would leave its undo unable to take back the steps before, so the document
+  // as it is now goes into the file it came from, whose encryption encrypt=keep keeps
+  const copy = mupdf.Document.openDocument(original!, 'application/pdf').asPDF()!;
+  try {
+    copy.authenticatePassword(opening);
+    const root = copy.graftObject(opened().getTrailer().get('Root'));
+    // the trailer is asked for after the graft: the copy's first change gives it a new one
+    copy.getTrailer().put('Root', root);
+    copy.rearrangePages(pages);
+    const buffer = copy.saveToBuffer('garbage,encrypt=keep');
+    try {
+      return buffer.asUint8Array().slice();
+    } finally {
+      buffer.destroy();
+    }
+  } finally {
+    copy.destroy();
+  }
+}
+
+/** Refuses a change of the pages when the document's permissions do not allow assembling. */
+function mayAssemble(name: string): void {
+  if (!allows(access().denied, 'assemble')) throw new Error(`${name} is not allowed`);
+}
+
+/** Runs `run` as one step of the undo history. */
+function pageStep(name: string, run: (pdf: mupdf.PDFDocument) => void): Edited {
+  const pdf = opened();
+  pdf.beginOperation(`${PAGES} ${name}`);
+  try {
+    run(pdf);
+  } catch (error) {
+    pdf.abandonOperation();
+    throw error;
+  }
+  pdf.endOperation();
+  return repaged();
+}
+
+/** Reads every page's box again after the pages changed, and forgets their text. */
+function repaged(): Edited {
+  const pdf = opened();
+  // mupdf keeps a map of the page tree, which an undo is not known to drop, so it is made anew
+  pdf.setPageTreeCache(false);
+  pdf.setPageTreeCache(true);
+  for (const text of texts.values()) text.destroy();
+  texts.clear();
+  plain = [];
+  boxes = readBoxes();
+  return { ...edited([]), sizes: sizes() };
+}
+
 // ---------- annotations and form fields ----------
 
 /** Annotation kinds the viewer edits; the others, as stamps and attached files, it only shows. */
@@ -470,6 +704,7 @@ export function undo(redo: boolean): Edited {
   const step = steps[redo ? position : position - 1];
   if (redo) pdf.redo();
   else pdf.undo();
+  if (step?.startsWith(`${PAGES} `)) return repaged();
   return edited(step ? [Number(step.split(' ')[1])] : []);
 }
 

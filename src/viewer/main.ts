@@ -4,7 +4,7 @@
 // asks for its password when it has one, and shows it with the sidebar, find,
 // text selection, the view menu, the modes, the undo history of its changes and
 // what its permissions allow.
-import type { Opened } from '../shared/protocol.ts';
+import type { Opened, PageSize } from '../shared/protocol.ts';
 import { recentById, recentList, remember, type Recent } from '../shared/recent.ts';
 import { extensionSettingsUrl, fileNameFromUrl, originPattern, sourceKind } from '../shared/source.ts';
 import { Permissions, type Feature } from './access.ts';
@@ -13,6 +13,7 @@ import { Edits } from './edits.ts';
 import { Find } from './find.ts';
 import { stepZoom } from './geometry.ts';
 import { Markup } from './markup.ts';
+import { Organizer } from './organizer.ts';
 import { Outline } from './outline.ts';
 import { PageView, type Layout } from './pages.ts';
 import { TextSelection } from './select.ts';
@@ -31,6 +32,7 @@ const dropzone = byId('dropzone');
 const sideBtn = byId('side-btn');
 const side = byId('side');
 const tools = byId('tools');
+const strip = byId('strip');
 const menu = byId('view-menu');
 
 /** Whether a document is shown; the toolbar tools and the sidebar are for it. */
@@ -40,6 +42,8 @@ let tab = 'thumbs';
 let sideOpen = true;
 /** Whether the sidebar was open before find took it over. */
 let sideBefore = true;
+/** Whether the sidebar was open before the 「쪽」 mode, whose grid shows the pages in its place (S10). */
+let sideBeforePages = true;
 
 const worker = new PdfWorker();
 const view = new PageView(
@@ -76,12 +80,20 @@ const selection = new TextSelection(
   () => permissions.permit('copy'),
   () => markup.textChanged(),
 );
-const edits = new Edits(worker, { undo: byId<HTMLButtonElement>('undo-btn'), redo: byId<HTMLButtonElement>('redo-btn'), dirty: byId('doc-dirty') }, (pages) => {
+const edits = new Edits(worker, { undo: byId<HTMLButtonElement>('undo-btn'), redo: byId<HTMLButtonElement>('redo-btn'), dirty: byId('doc-dirty') }, (pages, sizes) => {
+  if (sizes) return repaginate(sizes);
   view.refresh(pages);
   thumbs.refresh(pages);
+  organizer.refresh(pages); // an undo in the 「쪽」 mode may take back a note
   markup.reload(pages);
 });
-const markup = new Markup(view, worker, edits, selection, main, { strip: byId('strip'), shapes: byId('shape-menu') });
+const markup = new Markup(view, worker, edits, selection, main, { strip, shapes: byId('shape-menu') });
+const organizer = new Organizer(
+  worker,
+  edits,
+  { box: byId('organizer'), grid: byId('grid'), strip, bar: byId('gbar'), count: byId('gbar-count'), hint: byId('drop-hint') },
+  () => nameEl.textContent ?? '',
+);
 const find = new Find(
   view,
   worker,
@@ -125,13 +137,34 @@ function showDocument(doc: number, { pages, access }: Opened): void {
   permissions.show(doc, access); // the banner goes in before the pages fit the room left
   layoutSide();
   thumbs.show(doc, pages);
+  organizer.show(doc, pages);
   outline.clear();
   view.show(doc, pages);
+  loadOutline(doc);
+  main.focus();
+}
+
+/** Shows every page again after a change of the pages themselves; the view keeps its zoom and, as far as it can, its page. */
+function repaginate(sizes: PageSize[]): void {
+  const { doc, fit, zoom } = view;
+  const page = Math.min(view.page, sizes.length - 1);
+  find.close();
+  selection.clear();
+  markup.show(doc);
+  thumbs.show(doc, sizes);
+  organizer.show(doc, sizes);
+  outline.clear();
+  view.show(doc, sizes);
+  if (fit === 'none') view.setZoom(zoom);
+  view.goTo({ page, y: null });
+  loadOutline(doc); // its entries lead to the pages where they are now
+}
+
+function loadOutline(doc: number): void {
   worker
     .request('outline', doc, {})
     .catch(() => []) // an outline that cannot be read shows as none
     .then((nodes) => view.doc === doc && outline.show(nodes));
-  main.focus();
 }
 
 /** Back to the empty viewer; `name` and `sub` stay in the title while a sheet explains why. */
@@ -143,6 +176,7 @@ function showEmpty(name = 'Hossam PDF Viewer', sub = '열린 문서 없음', loc
   setMode('view');
   view.clear();
   thumbs.clear();
+  organizer.clear();
   outline.clear();
   permissions.clear();
   menu.togglePopover(false);
@@ -183,9 +217,9 @@ byId('side-tabs').addEventListener('click', (event) => {
 
 // ---------- modes ----------
 
-type Mode = 'view' | 'markup';
+type Mode = 'view' | 'markup' | 'pages';
 /** What a mode needs the document to allow. A mode it denies shows a lock, and pressed only says why (S17). */
-const NEEDS: Partial<Record<Mode, Feature>> = { markup: 'annotate' };
+const NEEDS: Partial<Record<Mode, Feature>> = { markup: 'annotate', pages: 'assemble' };
 const modes = byId('modes');
 /** Each mode button with its own title and icon, which a lock takes the place of. */
 const modeButtons = [...modes.querySelectorAll<HTMLElement>('[data-mode]')].map((button) => ({
@@ -196,9 +230,22 @@ const modeButtons = [...modes.querySelectorAll<HTMLElement>('[data-mode]')].map(
 }));
 
 function setMode(mode: Mode): void {
+  const pages = mode === 'pages';
+  if (pages !== document.body.hasAttribute('data-pages')) {
+    // the grid of the 「쪽」 mode takes the place of the sidebar and of find; leaving it, the sidebar comes back as it was
+    find.close();
+    if (pages) [sideBeforePages, sideOpen] = [sideOpen, false];
+    else sideOpen = sideBeforePages;
+    layoutSide();
+    document.body.toggleAttribute('data-pages', pages);
+  }
   document.body.toggleAttribute('data-markup', mode === 'markup');
   for (const { button, mode: own } of modeButtons) button.setAttribute('aria-pressed', String(own === mode));
   markup.setOn(mode === 'markup');
+  organizer.setOn(pages);
+  // one strip holds the tools of the mode on; its undo buttons serve both
+  strip.hidden = mode === 'view';
+  strip.ariaLabel = pages ? '쪽 도구' : '메모·펜 도구';
 }
 
 modes.addEventListener('click', (event) => {
