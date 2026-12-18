@@ -114,7 +114,7 @@ export type Change =
    * Pen or highlighter lines, each the places it passes through: a new
    * drawing, or more lines of drawing `ref`, which keeps its own color and width.
    */
-  | { op: 'ink'; page: number; strokes: Point[][]; color: Color; width: number; opacity: number; ref?: number; pencil?: boolean }
+  | { op: 'ink'; page: number; strokes: Point[][]; color: Color; width: number; opacity: number; ref?: number }
   /**
    * An eraser `radius` points wide drawn along `path` over the page's
    * drawings: it takes away every line it touches, or with `part` only what it passes over.

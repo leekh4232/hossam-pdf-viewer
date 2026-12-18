@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import type { Annot, Change, Color, Point, Rect } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
-import { annotatedPdf, bookletPdf, formPdf, inkedPdf, lockedPdf, redOverBluePng, squaresPdf } from './fixtures.ts';
+import { annotatedPdf, bookletPdf, formPdf, grained, inkedPdf, lockedPdf, pencilPdf, redOverBluePng, squaresPdf } from './fixtures.ts';
 
 // as the worker does
 engine.useKoreanFont(readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url)));
@@ -338,6 +338,23 @@ test('a drawing another program saved is moved, thickened, added to and erased',
   assert.equal(count([250, 750, 450, 770], blue), 0);
   engine.change({ op: 'erase', page: 0, path: [[350, 690], [350, 770]], radius: 2, part: false });
   assert.equal(annots().length, 0);
+});
+
+test('a drawing of 연필 from an earlier version gets its grain again with every change', () => {
+  engine.open(pencilPdf());
+  const { ref, rect } = only('Ink');
+  assert.deepEqual(grained(engine.snapshot()), [false]);
+  const changes: Change[] = [
+    { op: 'move', page: 0, ref, rect: [rect[0] + 50, rect[1], rect[2] + 50, rect[3]] },
+    { op: 'color', page: 0, ref, color: BLUE },
+    { op: 'width', page: 0, ref, width: 4 },
+    { op: 'erase', page: 0, path: [[250, 690], [250, 710]], radius: 6, part: true },
+  ];
+  for (const change of changes) {
+    engine.change(change);
+    assert.deepEqual(grained(engine.snapshot()), [true], change.op);
+  }
+  assert.equal(only('Ink').strokes, 2);
 });
 
 test('form fields are listed, filled in Korean, checked, picked and taken back', () => {

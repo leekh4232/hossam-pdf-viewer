@@ -46,14 +46,14 @@ export const KEY_ACTIONS: readonly (readonly [action: string, name: string, keys
   ['view', '보기(마우스)', ['Escape']],
   ['next', '다음 쪽', ['BracketRight', 'ArrowDown', 'ArrowRight', 'PageDown']],
   ['prev', '이전 쪽', ['BracketLeft', 'ArrowUp', 'ArrowLeft', 'PageUp']],
-  ['present', '발표 모드', ['KeyF']],
+  ['present', '발표 모드', ['KeyF', 'F4']],
   ['fade', '지워지는 펜', ['KeyL']],
   ['board', '빈 칠판 쪽', ['KeyW', 'Insert']],
   ...Array.from({ length: MAX_COLORS }, (_, i) => [`color${i + 1}`, `색 ${i + 1}`, [`Digit${(i + 1) % 10}`]] as const),
 ];
 
-/** The keys a shortcut can be: a letter, a digit, Esc, [ or ], an arrow, Page Up or Page Down, or Insert. */
-export const SHORTCUT_KEYS = /^(Key[A-Z]|Digit\d|Escape|Bracket(Left|Right)|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Insert)$/;
+/** The keys a shortcut can be: a letter, a digit, Esc, [ or ], an arrow, Page Up or Page Down, Insert, or F4. */
+export const SHORTCUT_KEYS = /^(Key[A-Z]|Digit\d|Escape|Bracket(Left|Right)|Arrow(Up|Down|Left|Right)|Page(Up|Down)|Insert|F4)$/;
 
 const KEY_NAMES: Record<string, string> = {
   Escape: 'Esc',
@@ -67,7 +67,7 @@ const KEY_NAMES: Record<string, string> = {
   PageDown: 'Page Down',
 };
 
-/** A key as 환경 설정 shows it: P, 1, Esc, ], ↓, Page Down, Insert. */
+/** A key as 환경 설정 shows it: P, 1, Esc, ], ↓, Page Down, Insert, F4. */
 export const keyName = (code: string) => KEY_NAMES[code] ?? code.replace(/^(Key|Digit)/, '');
 
 export type Settings = {
@@ -97,6 +97,8 @@ export type Settings = {
   fadeSeconds: number;
   /** Which order of the color lists the kept tools' places are for: 2 since 묶음 C turned the lists round (see turnLists). */
   palette: number;
+  /** Which keys the kept shortcuts were given: 2 since 묶음 F gave 발표 모드 F4 too (see giveF4). */
+  keySet: number;
 };
 
 export const DEFAULTS: Settings = {
@@ -112,18 +114,22 @@ export const DEFAULTS: Settings = {
   markerColors: MARKER_SWATCHES.map(([, hex]) => hex),
   fadeSeconds: 3,
   palette: 2,
+  keySet: 2,
 };
 
 export async function loadSettings(): Promise<Settings> {
   const saved: { id: string; value: unknown }[] = await read('settings', (store) => store.getAll()).catch(() => []);
   const kept: Partial<Settings> = Object.fromEntries(saved.map(({ id, value }) => [id, value]));
-  if (kept.palette !== DEFAULTS.palette) {
-    const turned = turnLists(kept);
-    Object.assign(kept, turned);
-    for (const id of Object.keys(turned) as (keyof Settings)[]) void saveSetting(id, turned[id]!);
-  }
+  if (kept.palette !== DEFAULTS.palette) keep(kept, turnLists(kept));
+  if (kept.keySet !== DEFAULTS.keySet) keep(kept, giveF4(kept));
   const settings: Settings = { ...DEFAULTS, ...kept };
   return { ...settings, shortcuts: withAllActions(settings.shortcuts) };
+}
+
+/** Puts `changed` in `kept`, and keeps it in its place. */
+function keep(kept: Partial<Settings>, changed: Partial<Settings>): void {
+  Object.assign(kept, changed);
+  for (const id of Object.keys(changed) as (keyof Settings)[]) void saveSetting(id, changed[id]!);
 }
 
 /** The lists as they started before 묶음 C turned them round. */
@@ -156,6 +162,18 @@ export function turnLists(kept: Partial<Settings>): Partial<Settings> {
     turned.tools = { ...kept.tools, colors: Object.fromEntries(colors) };
   }
   return turned;
+}
+
+/**
+ * The settings that give 발표 모드 F4 too in the shortcuts kept before 묶음 F,
+ * unless another action has it, to be kept in their place, so that it is done
+ * once and F4 taken away afterwards stays away.
+ */
+export function giveF4(kept: Partial<Settings>): Partial<Settings> {
+  const given: Partial<Settings> = { keySet: DEFAULTS.keySet };
+  const { shortcuts } = kept;
+  if (shortcuts?.present && !Object.values(shortcuts).flat().includes('F4')) given.shortcuts = { ...shortcuts, present: [...shortcuts.present, 'F4'] };
+  return given;
 }
 
 /** The keys kept for each action; an action added since they were kept gets its first keys, those no other action took. */

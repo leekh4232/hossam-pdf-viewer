@@ -826,7 +826,7 @@ const FIELDS: ReadonlySet<string> = new Set<Field['kind']>(['text', 'checkbox', 
 const isField = (kind: string): kind is Field['kind'] => FIELDS.has(kind);
 /** Line width of a new shape, in points. */
 const SHAPE_WIDTH = 2;
-/** The key that marks a drawing of 연필, which only this viewer reads, and the one of the catalog that keeps the document's grain of 연필. */
+/** The key that marks a drawing of 연필, a pen of earlier versions that only this viewer reads, and the one of the catalog that keeps the document's grain of 연필. */
 const PENCIL = 'HPVPencil';
 const GRAIN = 'HPVPencilGrain';
 /**
@@ -1172,11 +1172,6 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
       annot.setColor(change.color);
       annot.setBorderWidth(change.width);
       annot.setOpacity(change.opacity);
-      if (change.pencil) {
-        const obj = annot.getObject();
-        obj.put(PENCIL, true);
-        obj.destroy();
-      }
       return made(annot);
     }
     case 'erase': {
@@ -1263,7 +1258,8 @@ function redraw(annot: mupdf.PDFAnnotation): void {
 /**
  * Gives a drawing of 연필 its grain once mupdf drew it: its lines are stroked
  * with the grain in their color, in place of the color alone. Every change of
- * the drawing has mupdf draw it again, plain, and the grain goes on again.
+ * the drawing has mupdf draw it again, plain, and the grain goes on again, so
+ * one saved before 연필 was taken out of the tools keeps its look.
  */
 function shade(annot: mupdf.PDFAnnotation): void {
   const obj = annot.getObject();

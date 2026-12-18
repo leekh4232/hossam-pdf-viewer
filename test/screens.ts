@@ -684,13 +684,29 @@ try {
     await viewer.keyboard.press('Control+z');
     await waitForCount(lines, 0);
     await viewer.locator('#doc-dirty').waitFor({ state: 'hidden' });
-    // its key turns it on and off too
-    await viewer.keyboard.press('f');
-    await presenting.waitFor();
-    if (full) await viewer.waitForFunction(() => document.fullscreenElement !== null);
-    await viewer.keyboard.press('f');
-    await presenting.waitFor({ state: 'detached' });
-    if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
+    // its keys turn it on and off too
+    for (const key of ['f', 'F4']) {
+      await viewer.keyboard.press(key);
+      await presenting.waitFor();
+      if (full) await viewer.waitForFunction(() => document.fullscreenElement !== null);
+      await viewer.keyboard.press(key);
+      await presenting.waitFor({ state: 'detached' });
+      if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
+    }
+    // with the marker, the text tool or the eraser too, Esc goes back to the 보기 mode first, then ends 발표 모드
+    for (const tool of ['marker', 'text', 'eraser']) {
+      await viewer.keyboard.press('p');
+      await viewer.click(`#strip [data-tool=${tool}]`);
+      await viewer.keyboard.press('f');
+      await presenting.waitFor();
+      await viewer.locator('#strip').waitFor();
+      await viewer.keyboard.press('Escape');
+      await viewer.locator('#strip').waitFor({ state: 'hidden' });
+      assert.equal(await presenting.count(), 1, tool);
+      await viewer.keyboard.press('Escape');
+      await presenting.waitFor({ state: 'detached' });
+      if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
+    }
     return `전체 화면 ${full ? '들어감' : '되지 않음'}`;
   });
 
@@ -967,6 +983,35 @@ try {
     await waitForPixels(viewer, RED, [172, 710, 178, 740], 0, 0);
     await waitForPixels(viewer, RED, [110, 713, 160, 717], 50);
     await shot(viewer, 'pens');
+    // its pointer is a ring as wide as it erases, at its width and the zoom (주인 요청 2026-12-19)
+    /** How wide `points` are on the first page, in CSS pixels: the booklet's pages are 595 points wide. */
+    const erasing = async (points: number) => (points * (await pageWidth(viewer))) / 595;
+    /** Checks that the ring of the pointer, without the room for its rim, is as wide as an eraser `points` wide. */
+    const ringFits = async (points: number) => {
+      const [ring, erases] = [Number((await pointer()).match(/width%3D%22(\d+)%22/)?.[1]) - 4, await erasing(points)];
+      assert.ok(Math.abs(ring - erases) <= 2, `ring ${ring}px for ${points}pt, ${erases}px`);
+    };
+    assert.match(await pointer(), /svg.*circle.*crosshair$/);
+    await ringFits(12);
+    const width = viewer.locator('#pens input[name=width]');
+    await width.fill('40');
+    await ringFits(40);
+    // zoomed in past the most Chrome shows as a pointer, the page draws the ring where the pointer is
+    const drawn = () => viewer.evaluate(() => document.body.hasAttribute('data-ring'));
+    for (let i = 0; i < 12 && !(await drawn()); i++) await viewer.keyboard.press('Control+Equal');
+    assert.ok(await drawn(), 'the page draws the ring');
+    assert.equal(await pointer(), 'none');
+    const area = (await viewer.locator('#main').boundingBox())!;
+    await viewer.mouse.move(area.x + area.width / 2, area.y + area.height / 2);
+    const ring = viewer.locator('.ring');
+    await ring.waitFor();
+    const box = (await ring.boundingBox())!;
+    assert.ok(Math.abs(box.width - (await erasing(40))) <= 2 && Math.abs(box.x + box.width / 2 - (area.x + area.width / 2)) <= 2, `ring ${box.width} at ${box.x}`);
+    await shot(viewer, 'eraser-ring');
+    await width.fill('12');
+    await choose('[data-fit="width"]');
+    await viewer.waitForFunction(() => !document.body.hasAttribute('data-ring'));
+    await ring.waitFor({ state: 'hidden' });
   });
 
   await check('판서 고르기와 굵기', async () => {
@@ -992,20 +1037,22 @@ try {
     await dragOnFirstPage(viewer, [290, 755], [290, 775]);
     await waitForCount(hits(), 1);
     await waitForPixels(viewer, MARKER, [210, 762, 370, 768], 0, 0);
+    // the text tool picks text boxes only: a press on the drawing opens a new text box there (주인 요청 2026-12-19)
+    await tool('text').click();
+    await viewer.mouse.click(...(await firstPageAt(viewer))(130, 715));
+    await viewer.locator('.tbox').waitFor();
+    assert.equal(await viewer.locator('.selbox').count(), 0);
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('.tbox').waitFor({ state: 'detached' });
+    await waitForCount(hits(), 1);
   });
 
   const markupTool = (page: Page) => page.evaluate(() => (document.body.hasAttribute('data-markup') ? document.body.dataset.markupTool : 'view'));
   const pressedColor = () => viewer.locator('#strip .sw[aria-pressed=true]').getAttribute('aria-label');
 
-  await check('연필', async () => {
-    await tool('pencil').click();
-    assert.equal(await markupTool(viewer), 'pencil');
-    assert.match(await pointer(), /svg.*crosshair$/);
-    await dragOnFirstPage(viewer, [100, 785], [300, 785]);
-    await waitForCount(hits(), 2);
-    await shot(viewer, 'pencil');
-    await viewer.keyboard.press('Control+z');
-    await waitForCount(hits(), 1);
+  await check('연필 없음', async () => {
+    // 연필 is out of the pens (주인 요청 2026-12-19); the pen keeps the pointer of a pencil
+    assert.equal(await tool('pencil').count(), 0);
   });
 
   await check('단축키', async () => {
@@ -1723,7 +1770,7 @@ try {
       assert.ok(width > 800, `section ${width}px wide`);
       /** Each action's keys, then its + button. */
       const keysShown = () => options.locator('#sec-keys .keys').evaluateAll((boxes) => boxes.map((box) => [...box.children].map((button) => button.textContent).join(' ')));
-      const first = ['P', 'H', 'T', 'Esc', '] ↓ → Page Down', '[ ↑ ← Page Up', 'F', 'L', 'W Insert', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+      const first = ['P', 'H', 'T', 'Esc', '] ↓ → Page Down', '[ ↑ ← Page Up', 'F F4', 'L', 'W Insert', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
       assert.deepEqual(await keysShown(), first.map((keys) => `${keys} +`));
       assert.deepEqual(await options.locator('#page-keys .l').allInnerTexts(), ['다음 쪽', '이전 쪽', '발표 모드', '지워지는 펜', '빈 칠판 쪽']);
       const penKey = options.locator('#tool-keys .key').first();
@@ -1745,7 +1792,7 @@ try {
       await addKey('발표 모드').click();
       await options.keyboard.press('ArrowLeft');
       assert.equal(await text(options, '#sec-keys .errtxt'), '← 키는 이미 「이전 쪽」에 쓰고 있습니다');
-      assert.deepEqual((await keysShown()).slice(4, 7), ['] ↓ Page Down N +', '[ ↑ ← Page Up +', 'F +']);
+      assert.deepEqual((await keysShown()).slice(4, 7), ['] ↓ Page Down N +', '[ ↑ ← Page Up +', 'F F4 +']);
       await shot(options, 'settings-keys-more');
       // the marker's list: a color changed, then one added
       await options.getByRole('tab', { name: '펜과 메모' }).click();

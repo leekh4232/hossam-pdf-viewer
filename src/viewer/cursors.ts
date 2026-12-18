@@ -1,13 +1,14 @@
 // The pointers of the tools that draw on a page (묶음 C): a pencil for the
-// pens, a highlighter for the marker, a sticky note for notes, and for text
-// boxes a bar as tall as a line of the box about to be typed. Each is an SVG
+// pens, a highlighter for the marker, a sticky note for notes, for text boxes
+// a bar as tall as a line of the box about to be typed, and for the eraser a
+// ring as wide as it erases (묶음 F). Each is an SVG
 // given at 1x and 2x, so it is sharp on a hi-DPI screen, with a white rim
 // around a dark outline, so it shows on white paper and on a dark page alike.
 // CSS takes them from custom properties of the body.
 
 /** Chrome leaves out a pointer bigger than this many CSS pixels. */
 const MOST = 128;
-/** The shortest bar of the text tool, in CSS pixels, so a small size far out is still seen. */
+/** The shortest bar of the text tool and the narrowest ring of the eraser, in CSS pixels, so a small size far out is still seen. */
 const SHORTEST = 8;
 
 /** A CSS cursor of the SVG `body`, `size` CSS pixels big with its hot spot at `at`; `fallback` stands in where it cannot be shown. */
@@ -56,4 +57,17 @@ export function textCursor(height: number): string {
   const d = `M2 2H8M5 2V${h + 2}M2 ${h + 2}H8`;
   const bar = (color: string, width: number) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`;
   return cursor(bar('#fff', 3.5) + bar('#1d1d1f', 1.5), [10, h + 4], [5, 2], 'text');
+}
+
+/**
+ * The pointer of the eraser: a ring `across` CSS pixels wide, as wide as it
+ * erases, whose middle is the hot spot; null when it is too big for Chrome to
+ * show, and the page draws the ring instead (markup.ts).
+ */
+export function eraserCursor(across: number): string | null {
+  const d = 2 * Math.round(Math.max(across, SHORTEST) / 2);
+  if (d + 4 > MOST) return null;
+  const c = d / 2 + 2;
+  const ring = (color: string, width: number) => `<circle cx="${c}" cy="${c}" r="${d / 2}" fill="none" stroke="${color}" stroke-width="${width}"/>`;
+  return cursor(ring('#fff', 3) + ring('#1d1d1f', 1), [d + 4, d + 4], [c, c], 'crosshair');
 }

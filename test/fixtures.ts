@@ -179,6 +179,37 @@ export function inkedPdf(): Uint8Array<ArrayBuffer> {
   ]);
 }
 
+/**
+ * The booklet's first page with a drawing of 연필, the pen of earlier
+ * versions of the viewer: a dark line 2 points wide at 700 points from the
+ * top, from 100 to 300 points from the left, marked as those versions marked
+ * it and drawn plain, as mupdf draws it.
+ */
+export function pencilPdf(): Uint8Array<ArrayBuffer> {
+  return bookletWith([
+    'Ink',
+    (annot) => {
+      annot.setInkList([[[100, 700], [300, 700]]]);
+      annot.setColor([0.2, 0.2, 0.2]);
+      annot.setBorderWidth(2);
+      annot.getObject().put('HPVPencil', true);
+    },
+  ]);
+}
+
+/** Whether each annotation of the first page of `bytes` is drawn with the grain of 연필. */
+export function grained(bytes: Uint8Array): boolean[] {
+  const doc = new mupdf.PDFDocument(bytes);
+  try {
+    return doc
+      .loadPage(0)
+      .getAnnotations()
+      .map((annot) => annot.getObject().get('AP', 'N').readStream().asString().includes('/Grain SCN'));
+  } finally {
+    doc.destroy();
+  }
+}
+
 /** The booklet's first page with annotations another program made, each a new one of its kind set up by its function. */
 function bookletWith(...annots: [mupdf.PDFAnnotationType, (annot: mupdf.PDFAnnotation) => void][]): Uint8Array<ArrayBuffer> {
   const doc = new mupdf.PDFDocument(bookletPdf(1));

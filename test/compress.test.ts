@@ -9,7 +9,7 @@ import * as mupdf from 'mupdf';
 import type { Change, Color, Lock } from '../src/shared/protocol.ts';
 import { reduction } from '../src/viewer/compress.ts';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, lockedPdf, redOverBluePng, saved } from './fixtures.ts';
+import { bookletPdf, grained, lockedPdf, pencilPdf, redOverBluePng, saved } from './fixtures.ts';
 
 // as the worker does, for the Korean text of the notes
 engine.useKoreanFont(readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url)));
@@ -19,7 +19,7 @@ const YELLOW: Color = [1, 0.84, 0.04];
 const RED: Color = [1, 0.23, 0.19];
 const BLUE: Color = [0.04, 0.52, 1];
 
-/** Every kind of annotation the viewer makes: a note, text marks, a text box, shapes, pen, highlighter and pencil drawings, a signature, which is a drawing too, and a picture. */
+/** Every kind of annotation the viewer makes: a note, text marks, a text box, shapes, pen and highlighter drawings, a signature, which is a drawing too, and a picture. */
 const CHANGES: Change[] = [
   { op: 'note', page: 0, at: [400, 300], color: YELLOW, contents: '물은 일주일에 두 번' },
   { op: 'mark', page: 0, kind: 'Highlight', rects: [[72, 140, 300, 152]], color: YELLOW },
@@ -32,7 +32,6 @@ const CHANGES: Change[] = [
   { op: 'ink', page: 2, strokes: [[[100, 700], [200, 720], [300, 700]]], color: RED, width: 3, opacity: 1 },
   { op: 'ink', page: 2, strokes: [[[100, 650], [300, 650]]], color: YELLOW, width: 12, opacity: 0.4 },
   { op: 'ink', page: 2, strokes: [[[350, 740], [380, 720], [410, 750]], [[420, 730], [460, 735]]], color: [0, 0, 0], width: 1.5, opacity: 1 },
-  { op: 'ink', page: 2, strokes: [[[100, 600], [200, 615], [300, 600]]], color: [0.2, 0.2, 0.2], width: 2, opacity: 1, pencil: true },
   { op: 'image', page: 2, rect: [350, 560, 470, 620], angle: 30, data: redOverBluePng() },
 ];
 const KINDS = [['Text', 'Highlight', 'Underline', 'StrikeOut'], ['FreeText', 'Square', 'Circle', 'Line'], ['Ink', 'Stamp'], []];
@@ -139,6 +138,20 @@ test('the smaller copy keeps every annotation, the outline and the links, and dr
   const now = shown();
   assert.deepEqual(kindsOf(now.annots), KINDS);
   assertSameLook(before, now);
+});
+
+test('the smaller copy keeps the grain of a drawing of 연필 from an earlier version', () => {
+  engine.open(pencilPdf());
+  const [{ ref, rect }] = engine.overlay(0).annots;
+  // drawn again with its grain
+  engine.change({ op: 'move', page: 0, ref, rect: [rect[0] + 50, rect[1], rect[2] + 50, rect[3]] });
+  const plain = engine.save(null, false);
+  const small = engine.compress();
+  assert.deepEqual(grained(small), [true]);
+  engine.open(plain);
+  const before = shown();
+  engine.open(small);
+  assertSameLook(before, shown());
 });
 
 test('a booklet made smaller once comes out just as big made smaller again, which the sheet does not save', (t) => {

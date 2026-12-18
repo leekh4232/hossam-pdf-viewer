@@ -136,14 +136,20 @@ body:not([data-markup-tool=marker],[data-markup-tool=marker-text]) .marker-only,
 .layer.annots .hit{cursor:pointer}
 [data-markup] .layer.links a,.selbox.still{pointer-events:none}
 [data-markup]:not([data-markup-tool=hl],[data-markup-tool=ul],[data-markup-tool=st],[data-markup-tool=marker-text]) .page{cursor:crosshair}
-/* the pointers of the tools that draw (cursors.ts): a pencil for the pens, a highlighter, a sticky note, a bar as tall as a line of text */
-[data-markup]:is([data-markup-tool=pen],[data-markup-tool=pencil],[data-markup-tool=fade]) .page{cursor:var(--pen-cursor)}
+/* the pointers of the tools that draw (cursors.ts): a pencil for the pens, a highlighter, a sticky note, a bar as tall as a line of text, a ring for the eraser */
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=fade]) .page{cursor:var(--pen-cursor)}
 [data-markup]:is([data-markup-tool=marker],[data-markup-tool=marker-text]) .page{cursor:var(--marker-cursor)}
 [data-markup][data-markup-tool=note] .page{cursor:var(--note-cursor)}
 [data-markup][data-markup-tool=text] .page{cursor:var(--text-cursor)}
+[data-markup][data-markup-tool=eraser] .page{cursor:var(--eraser-cursor)}
+/* the ring of an eraser too wide for a pointer, which the page draws where the pointer is (markup.ts) */
+.ring{position:fixed;z-index:4;left:0;top:0;display:none;box-sizing:border-box;border:1px solid #1d1d1f;border-radius:50%;box-shadow:0 0 0 1.5px #fff,inset 0 0 0 1.5px #fff;transform:translate(-50%,-50%);pointer-events:none}
+[data-markup][data-markup-tool=eraser][data-ring] .ring.over{display:block}
 /* a pen draws over annotations too, and on a touch screen a drag draws instead of scrolling */
-[data-markup]:is([data-markup-tool=pen],[data-markup-tool=pencil],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .page{touch-action:none}
-[data-markup]:is([data-markup-tool=pen],[data-markup-tool=pencil],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .layer.annots .hit{pointer-events:none}
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .page{touch-action:none}
+[data-markup]:is([data-markup-tool=pen],[data-markup-tool=marker],[data-markup-tool=eraser],[data-markup-tool=fade]) .layer.annots .hit{pointer-events:none}
+/* the text tool takes text boxes only, and opens a new one over the rest; a note still opens */
+[data-markup][data-markup-tool=text] .layer.annots .hit:not([data-kind=FreeText],.note){pointer-events:none}
 .preview{inset:0;width:100%;height:100%;overflow:visible}
 .preview path{fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .preview .erase{stroke:rgba(120,120,128,.4)}

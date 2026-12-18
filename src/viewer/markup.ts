@@ -8,11 +8,11 @@
 // only boxes that take the clicks, and a sketch of a line or a shape being
 // drawn until the picture shows it. Every change goes through Edits, which
 // has the pages it changed read again here.
-import { GRAIN_BITS, GRAIN_SIZE, grainSpecks, smooth } from '../shared/ink.ts';
+import { smooth } from '../shared/ink.ts';
 import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type MarkKind, type Picture, type Point, type Rect, type ShapeKind } from '../shared/protocol.ts';
 import { whenLabel } from '../shared/recent.ts';
 import { DEFAULTS, MARKER_SWATCHES, MARKER_TOOLS, SWATCHES, type Tools } from '../shared/settings.ts';
-import { textCursor, TOOL_CURSORS } from './cursors.ts';
+import { eraserCursor, textCursor, TOOL_CURSORS } from './cursors.ts';
 import { closeSheet, follow, icon, isTyping, showSheet, showToast } from './dom.ts';
 import type { Edits } from './edits.ts';
 import { showFields } from './forms.ts';
@@ -24,7 +24,7 @@ import type { PdfWorker } from './worker-client.ts';
 
 type TextTool = 'hl' | 'ul' | 'st';
 /** 'fade' is 지워지는 펜 of 발표 모드: its lines leave nothing in the document. */
-type PenTool = 'pen' | 'pencil' | 'marker' | 'eraser' | 'fade';
+type PenTool = 'pen' | 'marker' | 'eraser' | 'fade';
 type Tool = TextTool | 'note' | 'text' | 'shape' | PenTool;
 
 /** A color written #rrggbb. */
@@ -42,11 +42,11 @@ const BLACK = rgb(SWATCHES[0][1]);
 /**
  * The place in its list of the color each tool starts with: yellow highlights
  * and notes, red lines on text and red pen lines, blue text boxes and shapes,
- * and a green marker, as in the mockup; 지워지는 펜 is red like the pen, and
- * 연필 black like lead. The eraser has no color. The pen's list goes black,
- * blue, red, green, yellow, and the marker's blue, red, green, yellow.
+ * and a green marker, as in the mockup; 지워지는 펜 is red like the pen. The
+ * eraser has no color. The pen's list goes black, blue, red, green, yellow,
+ * and the marker's blue, red, green, yellow.
  */
-const FIRST: Record<Tool, number> = { hl: 3, ul: 2, st: 2, note: 4, text: 1, shape: 1, pen: 2, pencil: 0, marker: 2, eraser: 0, fade: 2 };
+const FIRST: Record<Tool, number> = { hl: 3, ul: 2, st: 2, note: 4, text: 1, shape: 1, pen: 2, marker: 2, eraser: 0, fade: 2 };
 /** The tools that take the marker's colors (환경 설정); the others take the pen's. */
 const MARKING = new Set(MARKER_TOOLS);
 const MARKS: Record<TextTool, MarkKind> = { hl: 'Highlight', ul: 'Underline', st: 'StrikeOut' };
@@ -59,8 +59,6 @@ const MARKS: Record<TextTool, MarkKind> = { hl: 'Highlight', ul: 'Underline', st
  */
 const PENS: Record<PenTool, { name: string; width: number; opacity: number; range: [number, number, number]; widths: number[]; opacities: number[] }> = {
   pen: { name: '펜', width: 2, opacity: 1, range: [0.5, 8, 0.5], widths: [1, 2, 4, 6], opacities: [25, 50, 75, 100] },
-  // its lines get a grain of lead (shade in engine.ts)
-  pencil: { name: '연필', width: 2, opacity: 1, range: [0.5, 8, 0.5], widths: [1, 2, 3, 5], opacities: [25, 50, 75, 100] },
   marker: { name: '형광펜', width: 12, opacity: 0.35, range: [4, 24, 1], widths: [8, 12, 16, 20], opacities: [20, 35, 50, 75] },
   eraser: { name: '지우개', width: 12, opacity: 1, range: [4, 40, 1], widths: [8, 12, 20, 32], opacities: [] },
   // a little wider than the pen, to be seen from the back of a room
@@ -163,6 +161,8 @@ export class Markup {
   private editor: (() => void) | null = null;
   /** The bar over selected text (S6). */
   private textBar: HTMLElement | null = null;
+  /** The ring the page draws where the pointer is for an eraser too wide for a pointer of its own (eraserCursor); CSS shows it over a page. */
+  private readonly ring = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'ring' }));
   /** Hears of every change of the tools' colors, widths, shape or eraser, which 환경 설정 may keep (S31). */
   onTools: () => void = () => {};
 
@@ -240,9 +240,14 @@ export class Markup {
       setWidth();
     });
     scroller.addEventListener('pointerdown', (event) => this.down(event));
+    scroller.addEventListener('pointermove', (event) => this.moveRing(event));
+    scroller.addEventListener('pointerleave', () => this.ring.classList.remove('over'));
     document.addEventListener('keydown', (event) => this.key(event));
     for (const [name, value] of Object.entries(TOOL_CURSORS)) document.body.style.setProperty(name, value);
-    view.onZoom = () => this.showTextCursor();
+    view.onZoom = () => {
+      this.showTextCursor();
+      this.showEraser();
+    };
     this.setTextSize(TEXT_SIZE);
     this.setTool('hl');
   }
@@ -424,6 +429,7 @@ export class Markup {
     this.setFree(free === true);
     if (this.parts.sizes.querySelector(`[data-size="${textSize}"]`)) this.setTextSize(textSize!);
     this.setTool(this.tool);
+    this.showEraser();
   }
 
   private setColor(index: number): void {
@@ -449,6 +455,7 @@ export class Markup {
     else pen.opacity = value / 100;
     this.onTools();
     this.showPen();
+    if (this.tool === 'eraser') this.showEraser();
   }
 
   /** Shows the width and opacity of the pen tool in use on the strip and in its card (S8), and how the marker marks; the other tools have none. */
@@ -488,6 +495,22 @@ export class Markup {
     document.body.style.setProperty('--text-cursor', textCursor(this.textSize * LEADING * PX_PER_PT * this.view.zoom));
   }
 
+  /** Has the ring of the eraser as wide as it erases at the zoom: the pointer, or the page's own ring when it is too wide for one. */
+  private showEraser(): void {
+    const across = this.pens.eraser.width * PX_PER_PT * this.view.zoom;
+    const cursor = eraserCursor(across);
+    document.body.style.setProperty('--eraser-cursor', cursor ?? 'none');
+    document.body.toggleAttribute('data-ring', !cursor);
+    this.ring.style.width = this.ring.style.height = `${across}px`;
+  }
+
+  /** Has the page's own ring of a wide eraser follow the pointer over the pages. */
+  private moveRing(event: PointerEvent): void {
+    if (this.tool !== 'eraser' || !document.body.hasAttribute('data-ring')) return;
+    this.ring.classList.toggle('over', (event.target as Element).closest('.page') !== null);
+    this.ring.style.translate = `${event.clientX}px ${event.clientY}px`;
+  }
+
   /** Makes `change` and gives what it did. One the worker refuses leaves the document as it was, and the page is read again to show it so. */
   private async change(change: Change): Promise<Edited | null> {
     const doc = this.doc;
@@ -515,6 +538,7 @@ export class Markup {
         if (picture) hit.style.rotate = `${picture.angle}deg`;
         hit.className = `hit${annot.kind === 'Text' ? ' note' : ''}${annot.editable ? ' edit' : ''}`;
         hit.dataset.ref = String(annot.ref);
+        hit.dataset.kind = annot.kind;
       }
     }
     // shown whatever the document allows; CSS hides them when it does not let them be filled
@@ -558,7 +582,8 @@ export class Markup {
     if (annot) {
       this.selection.clear();
       const again = this.picked?.annot.ref === ref;
-      if (this.on && annot.editable) this.pick(page, annot);
+      // the text tool picks text boxes only (주인 요청 2026-12-19)
+      if (this.on && annot.editable && (this.tool !== 'text' || annot.kind === 'FreeText')) this.pick(page, annot);
       else this.unpick();
       this.grab(event, page, annot, -1, again);
       return;
@@ -657,7 +682,7 @@ export class Markup {
     if (tool === 'eraser') {
       path.classList.add('erase');
     } else {
-      path.setAttribute('stroke', tool === 'pencil' ? grain(svg, color) : css(color));
+      path.setAttribute('stroke', css(color));
       path.setAttribute('stroke-opacity', String(opacity));
     }
     const line = [from];
@@ -676,7 +701,7 @@ export class Markup {
         const change: Change =
           tool === 'eraser'
             ? { op: 'erase', page, path: line, radius: width / 2, part: this.part }
-            : { op: 'ink', page, strokes: [moved ? smooth(line, JITTER / (this.view.zoom * PX_PER_PT)) : [from, from]], color, width, opacity, pencil: tool === 'pencil' };
+            : { op: 'ink', page, strokes: [moved ? smooth(line, JITTER / (this.view.zoom * PX_PER_PT)) : [from, from]], color, width, opacity };
         // one after another, as a line may join the drawing the line before it made
         this.inking = this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg));
       },
@@ -1218,28 +1243,6 @@ function showPresets(box: HTMLElement, values: number[]): void {
 
 /** The button of a value beside a slider that `event` clicked, if any. */
 const presetOf = (event: Event) => (event.target as Element).closest<HTMLButtonElement>('.presets button');
-
-/** How many patterns of grain the lines of 연필 being drawn were given, to name each apart. */
-let grains = 0;
-
-/** A pattern of the grain of 연필 in `color` in `svg`, as the engine gives its lines (shade), for a line being drawn there. */
-function grain(svg: SVGSVGElement, color: Color): string {
-  const canvas = Object.assign(document.createElement('canvas'), { width: GRAIN_BITS, height: GRAIN_BITS });
-  const g = canvas.getContext('2d')!;
-  g.fillStyle = css(color);
-  grainSpecks().forEach((lead, i) => {
-    if (lead) g.fillRect(i % GRAIN_BITS, Math.floor(i / GRAIN_BITS), 1, 1);
-  });
-  const pattern = svg.appendChild(document.createElementNS(SVG, 'pattern'));
-  const image = pattern.appendChild(document.createElementNS(SVG, 'image'));
-  pattern.id = `grain${++grains}`;
-  for (const el of [pattern, image]) for (const name of ['width', 'height']) el.setAttribute(name, String(GRAIN_SIZE));
-  pattern.setAttribute('patternUnits', 'userSpaceOnUse');
-  image.setAttribute('href', canvas.toDataURL());
-  image.setAttribute('preserveAspectRatio', 'none');
-  image.style.imageRendering = 'pixelated';
-  return `url(#${pattern.id})`;
-}
 
 /** A saved signature as a picture for its button. */
 function signatureSvg({ strokes, width, height }: Signature): SVGSVGElement {

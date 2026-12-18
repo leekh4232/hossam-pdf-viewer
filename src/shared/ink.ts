@@ -139,7 +139,7 @@ const round = (v: number) => Math.round(v * 100) / 100;
 export const GRAIN_SIZE = 24;
 export const GRAIN_BITS = 32;
 
-/** Which specks of the grain of 연필 are lead, row by row: about 62 in 100, the same in every document and in a line being drawn. */
+/** Which specks of the grain of 연필 are lead, row by row: about 62 in 100, the same in every document. */
 export function grainSpecks(): boolean[] {
   let seed = 0x2f6b3a91;
   return Array.from({ length: GRAIN_BITS * GRAIN_BITS }, () => {
