@@ -1280,6 +1280,80 @@ try {
     assert.deepEqual(withPdf(await privateFile(viewer, name), firstLines), ['Watering', 'Urban Garden Guide']);
   });
 
+  const pageMenu = viewer.locator('#page-menu');
+  const gapMenu = viewer.locator('#gap-menu');
+  /** Waits until the picture of the first page is wider than tall, or taller than wide. */
+  const firstWide = (wide: boolean) =>
+    viewer.waitForFunction((wide) => {
+      const mini = document.querySelector<HTMLElement>('#grid .mini')!;
+      return mini.offsetWidth > mini.offsetHeight === wide;
+    }, wide);
+
+  await check('쪽 오른쪽 단추 메뉴', async () => {
+    // on a page not picked, for that page, which it picks
+    await cells.nth(0).locator('.mini').click({ button: 'right' });
+    await pageMenu.waitFor();
+    assert.deepEqual(await where('[aria-pressed=true]'), [0]);
+    assert.deepEqual(await pageMenu.getByRole('menuitem').allInnerTexts(), ['잘라내기', '삭제', '회전']);
+    await shot(viewer, 'pages-menu');
+    await pageMenu.getByRole('menuitem', { name: '회전' }).click();
+    await pageMenu.waitFor({ state: 'hidden' });
+    await firstWide(true);
+    await viewer.click('#undo-btn');
+    await firstWide(false);
+    await cells.nth(3).locator('.mini').click({ button: 'right' });
+    await pageMenu.getByRole('menuitem', { name: '삭제' }).click();
+    await toastSays('1쪽을 지웠습니다');
+    await waitForCount(cells, 11);
+    await undoByToast();
+    await waitForCount(cells, 12);
+  });
+
+  await check('쪽 잘라내기와 붙여넣기', async () => {
+    const paste = gapMenu.getByRole('menuitem', { name: '붙여넣기' });
+    // on one of the picked pages, for all of them; they stay, dimmed, until they are pasted
+    await cells.nth(1).click();
+    await cells.nth(2).click({ modifiers: ['Shift'] });
+    await cells.nth(2).locator('.mini').click({ button: 'right' });
+    await pageMenu.getByRole('menuitem', { name: '잘라내기' }).click();
+    await toastSays('2쪽을 잘라냈습니다. 넣을 자리에서 오른쪽 단추를 눌러 붙여넣어 주세요');
+    assert.deepEqual(await where('.cut'), [1, 2]);
+    assert.equal(await cells.count(), 12);
+    // beside a page, a line shows the place after it, and goes over the page's picture
+    const box = (await cells.nth(4).boundingBox())!;
+    const beside: [number, number] = [box.x + box.width + 8, box.y + box.height / 3];
+    await viewer.mouse.move(...beside);
+    await viewer.waitForFunction(() => document.querySelectorAll('#grid .thumb')[4]?.querySelector(':scope > .dropbar.after'));
+    await viewer.mouse.move(box.x + box.width / 2, box.y + box.height / 3);
+    await viewer.waitForFunction(() => !document.querySelector('#grid .dropbar'));
+    // the right button there: 붙여넣기 on while pages are cut, and the line stays while the menu is open
+    await viewer.mouse.click(...beside, { button: 'right' });
+    await gapMenu.waitFor();
+    assert.deepEqual(await gapMenu.getByRole('menuitem').allInnerTexts(), ['붙여넣기', '페이지 삽입']);
+    assert.equal(await paste.getAttribute('aria-disabled'), 'false');
+    assert.deepEqual(await where(':has(> .dropbar.after)'), [4]);
+    await shot(viewer, 'pages-gap-menu');
+    // pages 2 and 3 go after page 5, picked there
+    await paste.click();
+    await gapMenu.waitFor({ state: 'hidden' });
+    await viewer.waitForFunction(() => !document.querySelector('#grid .cut'));
+    assert.deepEqual(await where('[aria-pressed=true]'), [3, 4]);
+    await viewer.click('#undo-btn');
+    // nothing cut: 붙여넣기 grey; 페이지 삽입 puts a blank page there
+    await viewer.mouse.click(...beside, { button: 'right' });
+    await gapMenu.waitFor();
+    assert.equal(await paste.getAttribute('aria-disabled'), 'true');
+    await viewer.keyboard.press('Escape');
+    await gapMenu.waitFor({ state: 'hidden' });
+    await viewer.waitForFunction(() => !document.querySelector('#grid .dropbar'));
+    await viewer.mouse.click(...beside, { button: 'right' });
+    await gapMenu.getByRole('menuitem', { name: '페이지 삽입' }).click();
+    await waitForCount(cells, 13);
+    assert.deepEqual(await where('[aria-pressed=true]'), [5]);
+    await viewer.click('#undo-btn');
+    await waitForCount(cells, 12);
+  });
+
   await check('쪽 모드 나가기', async () => {
     await viewer.click('#modes [data-mode=view]');
     await viewer.locator('#organizer').waitFor({ state: 'hidden' });
@@ -1287,6 +1361,15 @@ try {
     assert.ok(await viewer.locator('#strip').isHidden());
     await firstPicture(viewer);
     assert.match(await text(viewer, '#doc-sub'), / \/ 12쪽$/);
+  });
+
+  await check('쪽 두 번 눌러 보기', async () => {
+    await viewer.click('#modes [data-mode=pages]');
+    await waitForCount(cells, 12);
+    await cells.nth(4).locator('.mini').dblclick();
+    await viewer.locator('#organizer').waitFor({ state: 'hidden' });
+    assert.equal(await viewer.locator('#modes [data-mode=view]').getAttribute('aria-pressed'), 'true');
+    await pageShown(viewer, '5 / 12쪽');
   });
 
   // ---------- saving (S18, S20, S24), bookmarks (S4), the notes list (S5), printing (S23), 환경 설정 (S31) ----------

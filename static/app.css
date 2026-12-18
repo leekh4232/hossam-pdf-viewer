@@ -241,6 +241,9 @@ body[data-pages] .strip>:not(.pt,.grow,#undo-btn,#redo-btn),body:not([data-pages
 .dropbar::before,.dropbar::after{content:"";position:absolute;left:-3px;width:9px;height:9px;border-radius:50%;background:var(--accent)}
 .dropbar::before{top:-4px}
 .dropbar::after{bottom:-4px}
+/* pages cut, which stay where they are until they are pasted; the menus of a page and of a place between pages, at the pointer */
+.grid .thumb.cut .mini{opacity:.35}
+#page-menu,#gap-menu{inset:auto;min-width:150px;margin:0}
 .gbar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:6px;padding:8px 14px;border-top:1px solid var(--sep);background:var(--bg2)}
 .gbar>span:first-child{color:var(--label2)}
 .gbar .grow{flex:1}

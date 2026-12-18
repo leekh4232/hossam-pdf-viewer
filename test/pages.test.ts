@@ -65,6 +65,11 @@ test('a blank page goes in at its place with the size of the page before it', ()
   assert.ok(picture.pixels.every((v) => v === 255), 'a blank page draws white');
 });
 
+test('a blank page after a turned page takes the size the turned page shows', () => {
+  open(squaresPdf([{ ...A4, rotate: 90 }]));
+  assert.deepEqual(engine.assemble({ op: 'blank', at: 1 }).sizes, [WIDE, WIDE]);
+});
+
 test('deleting pages keeps the others in order, and undo and redo take it back and forth', (t) => {
   open(bookletPdf(5));
   const edited = engine.assemble({ op: 'delete', pages: [1, 3] });
@@ -141,6 +146,15 @@ test('moving pages puts them, in their order, before the page at the drop place'
   assert.ok(steps.history.undo);
   const same = engine.assemble({ op: 'move', pages: [1, 2], to: 1 });
   assert.deepEqual(same.history, { undo: true, redo: true, dirty: true });
+});
+
+test('a moved page takes its notes with it', () => {
+  open(bookletPdf(3));
+  engine.change({ op: 'note', page: 0, at: [100, 100], color: [1, 0.84, 0.04], contents: 'Check the light first' });
+  engine.assemble({ op: 'move', pages: [0], to: 3 });
+  assert.deepEqual([0, 1, 2].map((page) => engine.overlay(page).annots.map((annot) => annot.contents)), [[], [], ['Check the light first']]);
+  engine.undo(false);
+  assert.deepEqual(engine.overlay(0).annots.map((annot) => annot.contents), ['Check the light first']);
 });
 
 test('the pages of another PDF go in at the drop place, as one step', () => {

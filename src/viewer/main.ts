@@ -137,7 +137,16 @@ const markup = new Markup(view, worker, edits, selection, main, { strip, shapes:
 const organizer = new Organizer(
   worker,
   edits,
-  { box: byId('organizer'), grid: byId('grid'), strip, bar: byId('gbar'), count: byId('gbar-count'), hint: byId('drop-hint') },
+  {
+    box: byId('organizer'),
+    grid: byId('grid'),
+    strip,
+    bar: byId('gbar'),
+    count: byId('gbar-count'),
+    hint: byId('drop-hint'),
+    pageMenu: byId('page-menu'),
+    gapMenu: byId('gap-menu'),
+  },
   () => nameEl.textContent ?? '',
 );
 const find = new Find(
@@ -359,6 +368,12 @@ function allowsMode(mode: Mode): boolean {
   const needs = NEEDS[mode];
   return !needs || permissions.permit(needs);
 }
+
+// a double click on a page of the 「쪽」 mode shows it in 보기
+organizer.onOpen = (page) => {
+  setMode('view');
+  view.goTo({ page, y: null });
+};
 
 modes.addEventListener('click', (event) => {
   const mode = (event.target as Element).closest('button')?.dataset.mode as Mode | undefined;
