@@ -366,6 +366,18 @@ body:has(> .sheet[open]) .empty{visibility:hidden}
   #print-out img{display:block;max-width:100%;max-height:100%;object-fit:contain}
 }
 
+/* ---------- 발표 모드 ---------- */
+/* one page at a time, fit to a black screen without the bars around it */
+body[data-present] :is(.tb,.banner,.side){display:none}
+body[data-present] .main{background:#000;scrollbar-width:none}
+body[data-present] .pages{min-height:100%;justify-content:center;padding:0}
+/* in the 메모·펜 mode the strip shrinks to a mark of the tool and its color in a corner;
+   #pens is named too, as its own display outweighs the rule for the rest */
+body[data-present] .strip{position:fixed;z-index:3;left:16px;bottom:16px;height:auto;padding:5px 10px;border:0;border-radius:999px;background:rgba(28,28,30,.72);color:#fff;backdrop-filter:blur(12px);pointer-events:none}
+body[data-present] .strip>:not([data-tool][aria-pressed=true],.sw[aria-pressed=true]),body[data-present] #pens{display:none}
+body[data-present] .strip .ibtn{background:none;color:inherit}
+body[data-present] .strip .sw{box-shadow:inset 0 0 0 1px rgba(255,255,255,.45)}
+
 /* ---------- 환경 설정 (S31) ---------- */
 .settings{flex:1;min-height:0;display:flex}
 .settings nav{width:190px;flex:none;padding:12px 8px;border-right:1px solid var(--sep);background:var(--side)}
@@ -375,8 +387,9 @@ body:has(> .sheet[open]) .empty{visibility:hidden}
 .settings h3{margin:0 0 12px;font-size:17px}
 .settings p{margin:0 0 12px;color:var(--label2)}
 .settings .group{margin:0 0 16px}
-/* 단축키: a key's button waits for the new key while pressed; what is wrong shows under its name */
-.settings .key{min-width:72px}
+/* 단축키: an action's keys and a + to add one; a key's button waits for the new key while pressed, and what is wrong shows under its name */
+.settings .keys{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}
+.settings .key{min-width:44px}
 .settings .key[aria-pressed=true]{border-color:var(--accent);color:var(--accent-text)}
 .settings .errtxt{color:var(--red)}
 /* the color lists: a swatch to change, its button to take it out, and one to add */

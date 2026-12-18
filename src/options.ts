@@ -91,25 +91,28 @@ byId('reset-colors').addEventListener('click', () => resets.forEach((reset) => r
 
 // ---------- 단축키 ----------
 
-// A key's button waits for the new key while pressed: Backspace or Delete
-// takes the key away, a key another action has is refused, and a key that
+// An action may have several keys, each on a button, and a + button after
+// them. A button waits for a key while pressed: the key takes the place of
+// the button's own or, on +, is added. Backspace or Delete takes the
+// button's key away, a key another action has is refused, and a key that
 // cannot be a shortcut is passed over.
-const keys = { ...settings.keys };
+const shortcuts = { ...settings.shortcuts };
 /** What is wrong with the key last pressed, under the name of its action. */
 const keyError = Object.assign(document.createElement('small'), { className: 'errtxt', hidden: true });
 keyError.setAttribute('role', 'alert');
-/** Shows each button's key again. */
+/** Shows each action's keys again. */
 const showKeys: (() => void)[] = [];
+/** The actions shown under 「쪽 넘기기와 발표」. */
+const PAGE_ACTIONS = ['next', 'prev', 'present'];
 
-for (const [action, name] of KEY_ACTIONS) {
-  const row = Object.assign(document.createElement('div'), { className: 'lrow' });
-  const label = Object.assign(document.createElement('span'), { className: 'l', textContent: name });
+/** A button showing `text` that waits for a key while pressed and gives it to `got`, '' for Backspace or Delete. */
+function keyButton(text: string, label: string, got: (code: string) => void): HTMLButtonElement {
   const button = Object.assign(document.createElement('button'), { type: 'button', className: 'btn key' });
-  button.setAttribute('aria-label', `${name} 단축키`);
+  button.setAttribute('aria-label', label);
   const waiting = () => button.getAttribute('aria-pressed') === 'true';
   const show = () => {
     button.setAttribute('aria-pressed', 'false');
-    button.textContent = keyName(keys[action]);
+    button.textContent = text;
   };
   button.addEventListener('click', () => {
     if (waiting()) return show();
@@ -122,25 +125,46 @@ for (const [action, name] of KEY_ACTIONS) {
     if (!waiting() || event.code === 'Tab' || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
     const code = event.code === 'Backspace' || event.code === 'Delete' ? '' : event.code;
-    if (code && !SHORTCUT_KEYS.test(code)) return;
-    const other = code ? KEY_ACTIONS.find(([a]) => a !== action && keys[a] === code) : undefined;
+    if (!code || SHORTCUT_KEYS.test(code)) got(code);
+  });
+  show();
+  return button;
+}
+
+for (const [action, name] of KEY_ACTIONS) {
+  const row = Object.assign(document.createElement('div'), { className: 'lrow' });
+  const label = Object.assign(document.createElement('span'), { className: 'l', textContent: name });
+  const box = Object.assign(document.createElement('span'), { className: 'keys' });
+  /** Shows the keys, with the focus on the button in place `focus`, if any. */
+  const show = (focus = -1) => {
+    const keys = shortcuts[action];
+    box.replaceChildren(
+      ...keys.map((code, i) => keyButton(keyName(code), `${name} 단축키 ${keyName(code)}`, (got) => put(i, got))),
+      keyButton('+', `${name} 단축키 더하기`, (got) => put(keys.length, got)),
+    );
+    (box.children[focus] as HTMLElement | undefined)?.focus();
+  };
+  /** Puts `code` in place `i` of the keys, after the last one to add it; '' takes the key there away. */
+  const put = (i: number, code: string) => {
+    const keys = shortcuts[action];
+    const other = code ? KEY_ACTIONS.find(([a]) => a !== action && shortcuts[a].includes(code)) : undefined;
     if (other) {
       label.append(keyError);
       sayError(keyError, `${keyName(code)} 키는 이미 「${other[1]}」에 쓰고 있습니다`);
-    } else {
-      keys[action] = code;
-      void saveSetting('keys', { ...keys });
+    } else if (!keys.includes(code)) {
+      shortcuts[action] = code ? keys.toSpliced(i, 1, code) : keys.toSpliced(i, 1);
+      void saveSetting('shortcuts', { ...shortcuts });
     }
-    show();
-  });
+    show(i);
+  };
   show();
   showKeys.push(show);
-  row.append(label, button);
-  byId(action.startsWith('color') ? 'color-keys' : 'tool-keys').append(row);
+  row.append(label, box);
+  byId(action.startsWith('color') ? 'color-keys' : PAGE_ACTIONS.includes(action) ? 'page-keys' : 'tool-keys').append(row);
 }
 byId('reset-keys').addEventListener('click', () => {
-  Object.assign(keys, DEFAULTS.keys);
-  void saveSetting('keys', { ...keys });
+  Object.assign(shortcuts, DEFAULTS.shortcuts);
+  void saveSetting('shortcuts', { ...shortcuts });
   sayError(keyError, '');
   for (const show of showKeys) show();
 });

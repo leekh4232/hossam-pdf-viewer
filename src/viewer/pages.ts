@@ -178,6 +178,25 @@ export class PageView {
     this.update();
   }
 
+  /**
+   * Shows the top of the next page (`dir` 1) or of the one before, a row of
+   * two at a time in the two-page layout. A page the view is partway down
+   * goes back to its own top first. Says whether there was such a page.
+   */
+  step(dir: 1 | -1): boolean {
+    if (!this.hasPages) return false;
+    let page = this.single + dir;
+    if (this.layout !== 'single') {
+      // goTo leaves MARGIN above a page; within a pixel of that the view is at its top
+      const top = this.scroller.scrollTop + MARGIN;
+      const at = pageAt(this.tops, top + 1);
+      page = dir < 0 && this.tops[at] < top - 1 ? at : at + dir * this.perRow;
+    }
+    if (page < 0 || page >= this.slots.length) return false;
+    this.goTo({ page, y: null });
+    return true;
+  }
+
   /** Scrolls just enough to show a rectangle of page `i`, as for a find match. */
   reveal(i: number, [x0, y0, x1, y1]: Rect): void {
     if (this.layout === 'single' && i !== this.single) this.showSingle(i);
@@ -301,29 +320,26 @@ export class PageView {
   private wheel(event: WheelEvent): void {
     const starts = event.timeStamp - this.lastWheel > GESTURE_MS;
     this.lastWheel = event.timeStamp;
-    if (starts && !event.ctrlKey && event.deltaY && this.turn(event.deltaY > 0 ? 1 : -1, true)) event.preventDefault();
+    if (starts && !event.ctrlKey && event.deltaY && this.turn(event.deltaY > 0 ? 1 : -1)) event.preventDefault();
   }
 
-  /** ←/→ turn the page; PageDown/PageUp scroll and turn it at its end. */
+  /** PageDown/PageUp scroll and turn the page at its end; the page keys of 단축키 turn it in every layout (main.ts). */
   private key(event: KeyboardEvent): void {
-    // the arrows of a form field or a text box on a page move in its text
+    // the keys of a form field or a text box on a page move in its text
     if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
-    const dir = event.key === 'ArrowRight' || event.key === 'PageDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'PageUp' ? -1 : 0;
-    if (dir && this.turn(dir, event.key.startsWith('Page'))) event.preventDefault();
+    const dir = event.key === 'PageDown' ? 1 : event.key === 'PageUp' ? -1 : 0;
+    if (dir && this.turn(dir)) event.preventDefault();
   }
 
   /**
-   * In the single layout, shows the next page (`dir` 1) or the one before.
-   * With `atEnd`, only when the view is at that end of the page; going back
-   * then shows the end of the page before. Says whether it turned.
+   * In the single layout, when the view is at that end of the page, shows the
+   * next page (`dir` 1) or the end of the one before. Says whether it turned.
    */
-  private turn(dir: 1 | -1, atEnd: boolean): boolean {
+  private turn(dir: 1 | -1): boolean {
     const s = this.scroller;
-    const page = this.single + dir;
-    if (this.layout !== 'single' || page < 0 || page >= this.slots.length) return false;
-    if (atEnd && (dir > 0 ? s.scrollTop + s.clientHeight < s.scrollHeight - 1 : s.scrollTop > 0)) return false;
-    this.goTo({ page, y: null });
-    if (atEnd && dir < 0) s.scrollTop = s.scrollHeight;
+    if (this.layout !== 'single' || (dir > 0 ? s.scrollTop + s.clientHeight < s.scrollHeight - 1 : s.scrollTop > 0)) return false;
+    if (!this.step(dir)) return false;
+    if (dir < 0) s.scrollTop = s.scrollHeight;
     return true;
   }
 

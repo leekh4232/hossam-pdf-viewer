@@ -5,8 +5,9 @@
 // text selection, the view menu, the modes, the undo history of its changes and
 // what its permissions allow. It saves and prints the document, keeps its
 // changes in this browser until they are saved, and asks what to do with them
-// before another document takes its place or it is closed (S18). Keys switch
-// the modes, tools and colors (단축키), and the window can go full screen.
+// before another document takes its place or it is closed (S18). Keys turn
+// the pages and switch the modes, tools and colors (단축키), the window can go
+// full screen, and 발표 모드 shows one page at a time on the whole screen.
 import { draftOf, fingerprint, type Draft } from '../shared/kept.ts';
 import type { Opened, PageSize } from '../shared/protocol.ts';
 import { recentById, recentList, remember, type Recent } from '../shared/recent.ts';
@@ -23,7 +24,7 @@ import { Markup } from './markup.ts';
 import { Notes } from './notes.ts';
 import { Organizer } from './organizer.ts';
 import { Outline } from './outline.ts';
-import { PageView, type Layout } from './pages.ts';
+import { PageView, type Fit, type Layout } from './pages.ts';
 import { Printer } from './print.ts';
 import { Saver, type Saved, type Target } from './save.ts';
 import { TextSelection } from './select.ts';
@@ -173,6 +174,7 @@ function setTitle(name: string, sub: string, locked = false): void {
 
 /** Shows an opened document with its small pages, outline, bookmarks and permissions. */
 function showDocument(doc: number, { pages, access }: Opened, file: Shown): void {
+  stopPresenting();
   find.close();
   selection.clear();
   keeper.clear(); // before the history, which would have it keep or drop the changes of the document before
@@ -225,6 +227,7 @@ function loadOutline(doc: number): void {
 
 /** Back to the empty viewer; `name` and `sub` stay in the title while a sheet explains why. */
 function showEmpty(name = 'Hossam PDF Viewer', sub = '열린 문서 없음', locked = false): void {
+  stopPresenting();
   find.close();
   selection.clear();
   markup.clear();
@@ -713,20 +716,30 @@ window.addEventListener('beforeunload', (event) => {
   if (edits.dirty) event.preventDefault();
 });
 
-// ---------- keys of the modes, tools and colors (단축키) ----------
+// ---------- keys of the pages, modes, tools and colors (단축키) ----------
 
 // A key goes by its place on the keyboard (event.code), so P is P with a
-// Korean layout too. Keys that go into text or an input method, keys held
-// with others or held down, and keys while a sheet or a card is open are left
-// alone, as is the Escape that closed a note, let go of an annotation or took
-// a selection away.
+// Korean layout too. Keys that go into text or an input method or move in it,
+// keys held with others, keys held down but the page keys, and keys while a
+// sheet or a card is open are left alone, as is the Escape that closed a
+// note, let go of an annotation or took a selection away.
 document.addEventListener('keydown', (event) => {
-  if (!docOpen || event.defaultPrevented || event.isComposing || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  const action = Object.keys(settings.keys).find((name) => settings.keys[name] === event.code);
-  if (!action || isTyping(event.target) || document.querySelector('.sheet[open], :popover-open')) return;
-  if (action === 'view') {
-    if (shownMode === 'view') return;
-    setMode('view');
+  if (!docOpen || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  const action = Object.keys(settings.shortcuts).find((name) => settings.shortcuts[name].includes(event.code));
+  const dir = action === 'next' ? 1 : action === 'prev' ? -1 : 0;
+  if (!action || (event.repeat && !dir) || isTyping(event.target) || document.querySelector('.sheet[open], :popover-open')) return;
+  if (dir) {
+    // the grid of the 「쪽」 mode stands where the pages were, and its arrows are its own
+    if (shownMode === 'pages') return;
+    view.step(dir);
+  } else if (action === 'present') {
+    if (presenting) stopPresenting();
+    else startPresenting();
+  } else if (action === 'view') {
+    // in 발표 모드 the key that has nothing else to do ends it
+    if (shownMode !== 'view') setMode('view');
+    else if (presenting) stopPresenting();
+    else return;
   } else if (action.startsWith('color')) {
     // only the 메모·펜 mode has colors to pick
     if (!markup.pickColor(Number(action.slice(5)) - 1)) return;
@@ -750,8 +763,50 @@ document.addEventListener('fullscreenchange', () => {
   fullBtn.title = full ? '전체 화면 끝내기' : '전체 화면';
   fullBtn.querySelector('use')!.setAttribute('href', full ? '#i-unfull' : '#i-full');
   if (full) void navigator.keyboard?.lock(['Escape']).catch(() => {});
-  else navigator.keyboard?.unlock();
+  else {
+    navigator.keyboard?.unlock();
+    stopPresenting(); // as when Esc is held: 발표 모드 is on the whole screen
+  }
 });
+
+// ---------- 발표 모드 ----------
+
+// One page at a time, fit to a black screen in full screen without the bars
+// around it, from the toolbar button or its key. The page keys, PageDown and
+// the wheel turn the pages, and the keys of the pen tools draw on them as in
+// the 메모·펜 mode; a small mark in a corner shows the tool and its color
+// (CSS). Afterwards the view goes back to its layout and zoom, on the page
+// shown last.
+/**
+ * The layout and zoom before 발표 모드, and the full screen it asked for,
+ * none when the window was in full screen already; null while it is off.
+ */
+let presenting: { layout: Layout; fit: Fit; zoom: number; full: Promise<void> | null } | null = null;
+
+function startPresenting(): void {
+  if (shownMode === 'pages') setMode('view');
+  find.close();
+  const full = document.fullscreenElement ? null : document.documentElement.requestFullscreen().catch(() => {});
+  presenting = { layout: view.layout, fit: view.fit, zoom: view.zoom, full };
+  document.body.toggleAttribute('data-present', true);
+  view.setFit('page');
+  view.setLayout('single');
+  main.focus(); // PageDown and PageUp go to the pages
+}
+
+function stopPresenting(): void {
+  if (!presenting) return;
+  const { layout, fit, zoom, full } = presenting;
+  presenting = null;
+  document.body.removeAttribute('data-present');
+  if (fit === 'none') view.setZoom(zoom);
+  else view.setFit(fit);
+  view.setLayout(layout);
+  // its own full screen goes with it, even one still coming
+  void full?.then(() => document.exitFullscreen()).catch(() => {});
+}
+
+byId('present-btn').addEventListener('click', startPresenting);
 
 // The tools keep their colors and widths for the next document while 환경 설정 says so (S31).
 let toolsTimer: ReturnType<typeof setTimeout> | 0 = 0;

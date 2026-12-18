@@ -499,11 +499,13 @@ try {
     await waitForCopy(viewer, 'single');
   });
 
+  /** Picks an item of the view menu. */
+  const choose = async (item: string) => {
+    await viewer.click('#view-btn');
+    await viewer.click(item);
+  };
+
   await check('보기 설정: 두 쪽, 한 쪽, 읽기 테마', async () => {
-    const choose = async (item: string) => {
-      await viewer.click('#view-btn');
-      await viewer.click(item);
-    };
     const top = (i: number) => viewer.locator('.page').nth(i).evaluate((el) => (el as HTMLElement).offsetTop);
     await choose('[data-layout="two"]');
     assert.equal(await top(0), await top(1));
@@ -522,6 +524,117 @@ try {
     await shot(viewer, 'reading-dark');
     await choose('[data-theme="light"]');
     await choose('[data-layout="continuous"]');
+  });
+
+  await check('쪽 넘김 키', async () => {
+    const main = viewer.locator('#main');
+    const scrolled = () => main.evaluate((el) => ({ top: Math.round(el.scrollTop), left: Math.round(el.scrollLeft) }));
+    /** Where the view's top is when page `i` is at its top, with the space goTo leaves above it. */
+    const topOf = (i: number) => viewer.locator('.page').nth(i).evaluate((el) => (el as HTMLElement).offsetTop - 8);
+    const press = async (key: string, page: number) => {
+      await viewer.keyboard.press(key);
+      await pageShown(viewer, `${page} / 3쪽`);
+    };
+    // 연속 스크롤: ] ↓ → go on and [ ↑ ← go back, each to the top of a page
+    await main.evaluate((el) => el.scrollTo(0, 0));
+    await pageShown(viewer, '1 / 3쪽');
+    await main.focus();
+    await press(']', 2);
+    assert.equal((await scrolled()).top, await topOf(1));
+    await press('ArrowDown', 3);
+    await press('ArrowUp', 2);
+    await press('[', 1);
+    await press('ArrowRight', 2);
+    await press('ArrowLeft', 1);
+    // partway down a page, going back starts at its own top
+    await press('ArrowDown', 2);
+    await main.evaluate((el) => (el.scrollTop += 300));
+    await viewer.keyboard.press('ArrowUp');
+    await viewer.waitForFunction((top) => Math.round(document.getElementById('main')!.scrollTop) === top, await topOf(1));
+    // zoomed in, the arrows still turn the pages and leave the sideways scroll as it is
+    await viewer.keyboard.press('Control+Equal');
+    await viewer.keyboard.press('Control+Equal');
+    const { left } = await scrolled();
+    await press('ArrowRight', 3);
+    assert.deepEqual(await scrolled(), { top: await topOf(2), left });
+    // held down, a page key keeps turning
+    await viewer.keyboard.down('ArrowUp');
+    await viewer.keyboard.down('ArrowUp');
+    await viewer.keyboard.up('ArrowUp');
+    await pageShown(viewer, '1 / 3쪽');
+    await choose('[data-fit="width"]');
+    // 두 쪽: a row at a time
+    await choose('[data-layout="two"]');
+    await press('ArrowDown', 3);
+    await press('ArrowUp', 1);
+    // 한 쪽 보기
+    await choose('[data-layout="single"]');
+    await press(']', 2);
+    await press('[', 1);
+    await choose('[data-layout="continuous"]');
+  });
+
+  await check('발표 모드', async () => {
+    const presenting = viewer.locator('body[data-present]');
+    const shown = viewer.locator('.page.shown');
+    await viewer.click('#present-btn');
+    await presenting.waitFor();
+    const full = await viewer.waitForFunction(() => document.fullscreenElement !== null, null, { timeout: 5_000 }).then(
+      () => true,
+      () => false,
+    );
+    // one page fit to the black screen, without the toolbar and the sidebar
+    assert.ok(await viewer.locator('.tb').isHidden());
+    assert.ok(await viewer.locator('#side').isHidden());
+    assert.equal(await viewer.locator('.page:visible').count(), 1);
+    assert.equal(await viewer.locator('#main').evaluate((el) => getComputedStyle(el).backgroundColor), 'rgb(0, 0, 0)');
+    await viewer.waitForFunction(() => {
+      const r = document.querySelector('.page.shown')!.getBoundingClientRect();
+      const inside = r.top >= -1 && r.left >= -1 && r.bottom <= innerHeight + 1 && r.right <= innerWidth + 1;
+      return inside && (Math.abs(r.height - innerHeight) <= 2 || Math.abs(r.width - innerWidth) <= 2);
+    });
+    // the page keys turn the pages
+    await viewer.keyboard.press('ArrowDown');
+    await pageShown(viewer, '2 / 3쪽');
+    await shown.locator('canvas').waitFor();
+    await shot(viewer, 'present');
+    // P draws with the pen as in the 메모·펜 mode; a small mark in a corner shows the tool and its color
+    await viewer.keyboard.press('p');
+    await viewer.locator('#strip').waitFor();
+    assert.equal(await viewer.evaluate(() => document.body.dataset.markupTool), 'pen');
+    const mark = (await viewer.locator('#strip').boundingBox())!;
+    assert.ok(mark.width < 120 && mark.height < 50, `mark ${mark.width}×${mark.height}`);
+    const marked = await viewer.locator('#strip > :visible').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+    assert.ok(marked.length === 2 && marked[0] === '펜', marked.join());
+    const box = (await shown.boundingBox())!;
+    await drag(viewer, [box.x + box.width * 0.3, box.y + box.height * 0.5], [box.x + box.width * 0.7, box.y + box.height * 0.5]);
+    const lines = viewer.locator('.page').nth(1).locator('.layer.annots .hit');
+    await waitForCount(lines, 1);
+    await shot(viewer, 'present-pen');
+    // Esc goes back to the 보기 mode first, then ends 발표 모드
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('#strip').waitFor({ state: 'hidden' });
+    assert.equal(await presenting.count(), 1);
+    await viewer.keyboard.press('Escape');
+    await presenting.waitFor({ state: 'detached' });
+    if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
+    // back to the layout and zoom before, on the page shown last
+    assert.ok(await viewer.locator('.tb').isVisible());
+    assert.equal(await viewer.locator('.page:visible').count(), 3);
+    await pageShown(viewer, '2 / 3쪽');
+    // the pen line is a change like any other
+    await viewer.locator('#doc-dirty').waitFor();
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(lines, 0);
+    await viewer.locator('#doc-dirty').waitFor({ state: 'hidden' });
+    // its key turns it on and off too
+    await viewer.keyboard.press('f');
+    await presenting.waitFor();
+    if (full) await viewer.waitForFunction(() => document.fullscreenElement !== null);
+    await viewer.keyboard.press('f');
+    await presenting.waitFor({ state: 'detached' });
+    if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
+    return `전체 화면 ${full ? '들어감' : '되지 않음'}`;
   });
 
   await check('최근 문서', async () => {
@@ -753,6 +866,13 @@ try {
     await viewer.keyboard.type('pt 12');
     assert.equal(await text(viewer, '.tbox'), 'pt 12');
     assert.equal(await markupTool(viewer), 'text');
+    // the arrows move in the text, and the page stays
+    const sub = await text(viewer, '#doc-sub');
+    await viewer.keyboard.press('ArrowLeft');
+    await viewer.keyboard.press('ArrowLeft');
+    await viewer.keyboard.type('X');
+    assert.equal(await text(viewer, '.tbox'), 'pt X12');
+    assert.equal(await text(viewer, '#doc-sub'), sub);
     // the first Esc ends the typing, and the mode stays
     await viewer.keyboard.press('Escape');
     await viewer.locator('.tbox').waitFor({ state: 'detached' });
@@ -1229,8 +1349,11 @@ try {
       // the section takes the whole window but the list on its left (S31)
       const width = (await options.locator('#sec-keys').boundingBox())!.width;
       assert.ok(width > 800, `section ${width}px wide`);
-      assert.deepEqual(await options.locator('#sec-keys .key').allInnerTexts(), ['P', 'H', 'T', 'Esc', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0']);
-      const penKey = options.getByRole('button', { name: '펜 단축키', exact: true });
+      /** Each action's keys, then its + button. */
+      const keysShown = () => options.locator('#sec-keys .keys').evaluateAll((boxes) => boxes.map((box) => [...box.children].map((button) => button.textContent).join(' ')));
+      const first = ['P', 'H', 'T', 'Esc', '] ↓ →', '[ ↑ ←', 'F', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+      assert.deepEqual(await keysShown(), first.map((keys) => `${keys} +`));
+      const penKey = options.locator('#tool-keys .key').first();
       await penKey.click();
       assert.equal(await penKey.innerText(), '키를 누르세요');
       await options.keyboard.press('h');
@@ -1240,6 +1363,17 @@ try {
       await penKey.click();
       await options.keyboard.press('j');
       assert.equal(await penKey.innerText(), 'J');
+      // 다음 쪽 takes N besides its keys and lets → go; an arrow another action has is refused
+      const addKey = (name: string) => options.getByRole('button', { name: `${name} 단축키 더하기`, exact: true });
+      await addKey('다음 쪽').click();
+      await options.keyboard.press('n');
+      await options.getByRole('button', { name: '다음 쪽 단축키 →', exact: true }).click();
+      await options.keyboard.press('Backspace');
+      await addKey('발표 모드').click();
+      await options.keyboard.press('ArrowLeft');
+      assert.equal(await text(options, '#sec-keys .errtxt'), '← 키는 이미 「이전 쪽」에 쓰고 있습니다');
+      assert.deepEqual((await keysShown()).slice(4, 7), ['] ↓ N +', '[ ↑ ← +', 'F +']);
+      await shot(options, 'settings-keys-more');
       // the marker's list: a color changed, then one added
       await options.getByRole('tab', { name: '펜과 메모' }).click();
       const markerList = options.locator('#marker-colors input[type=color]');
@@ -1265,6 +1399,14 @@ try {
       assert.equal(await markupTool(viewer), 'pen');
       await viewer.keyboard.press('Escape');
       await viewer.locator('#strip').waitFor({ state: 'hidden' });
+      // N turns the page now, and → no longer does
+      await viewer.locator('#main').evaluate((main) => main.scrollTo(0, 0));
+      await pageShown(viewer, '1 / 12쪽');
+      await viewer.keyboard.press('n');
+      await pageShown(viewer, '2 / 12쪽');
+      await viewer.keyboard.press('ArrowRight');
+      await viewer.waitForTimeout(300);
+      assert.equal(await text(viewer, '#doc-sub'), '2 / 12쪽');
       // at most ten colors, and back to the first lists and keys
       await options.getByRole('tab', { name: '펜과 메모' }).click();
       for (let n = 6; n <= 10; n++) {
@@ -1279,7 +1421,7 @@ try {
       assert.equal(await markerList.first().inputValue(), '#ffd60a');
       await options.getByRole('tab', { name: '단축키' }).click();
       await options.click('#reset-keys');
-      assert.equal(await penKey.innerText(), 'P');
+      assert.deepEqual(await keysShown(), first.map((keys) => `${keys} +`));
     } finally {
       await options.close();
     }
