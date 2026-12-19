@@ -68,9 +68,8 @@ Hossam PDF Viewer는 크롬에서 PDF를 읽으면서 메모하고 펜으로 판
 
 ### 카테고리
 
-- 제안: Workflow & Planning. 공식 설명에 「document editors」가 들어 있음
-- 다른 보기: Education(공식 설명에 「note-taking, teaching aids」), Tools(다른 칸에 맞지 않는 도구)
-- 대시보드의 한국어 이름은 확인 필요
+- 확정: 도구(Tools). 주인이 정함
+- 첫 등록 때 묻지 않고 「워크플로우 및 계획」(Workflow & Planning)으로 들어갔음. 대시보드의 카테고리는 주인이 「도구」로 바꿈
 
 ### 언어
 
