@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>Hossam PDF Viewer 작은 홍보 타일 440x280 (시안 a, b, c)</title>
+<!--
+  Chrome Web Store small promo tile, three drafts with the same icon and name:
+  a on highlighter yellow, b on a dark like the intro page's, c on the icon's indigo.
+  Each .tile is cut out at 440x280 by a windowless Chromium at device scale 1 and saved
+  next to this file as small-440x280-<id>.png, a 24-bit PNG without alpha.
+  The store's image guide says to avoid text, so only the name is written. The font is the
+  NanumGothic the extension bundles (static/fonts, SIL Open Font License 1.1). It has no
+  bold face, so the letters get an outline of their own colour to look bold.
+-->
+<style>
+@font-face { font-family: "Nanum Gothic"; src: url("../../static/fonts/NanumGothic-Regular.ttf"); }
+/* the store shows the tiles on light gray */
+body { margin: 0; padding: 24px; display: grid; gap: 24px; background: #f1f3f4; }
+.tile {
+  position: relative;
+  width: 440px;
+  height: 280px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 40px/1.08 "Nanum Gothic", sans-serif;
+  -webkit-text-stroke: 0.05em currentColor;
+}
+.tile p { margin: 0; }
+/* NanumGothic leaves a wide gap between V and i */
+.kern { letter-spacing: -0.05em; }
+
+#a { gap: 24px; color: #1f2430; background: linear-gradient(160deg, #ffd84a, #ffcb2b); }
+#a img { filter: drop-shadow(0 8px 14px rgba(122, 82, 0, 0.28)); }
+/* the red pen line of the icon, under the name */
+#a svg { display: block; margin-top: 10px; fill: none; stroke: #e5322e; stroke-width: 4; stroke-linecap: round; }
+
+#b { flex-direction: column; gap: 22px; font-size: 36px; color: #f5f5f7; background: radial-gradient(120% 95% at 50% 28%, #263064, #12152b 52%, #0b0c12); }
+
+#c { font-size: 46px; color: #fff; background: linear-gradient(140deg, #5068cc, #33429a); }
+#c img { position: absolute; top: 32px; right: 36px; filter: drop-shadow(0 12px 20px rgba(12, 18, 58, 0.5)); }
+#c p { position: absolute; left: 40px; bottom: 34px; }
+</style>
+</head>
+<body>
+<section class="tile" id="a">
+  <img src="../icon.svg" alt="" width="116" height="116">
+  <div>
+    <p>Hossam<br>PDF <span class="kern">V</span>iewer</p>
+    <svg width="200" height="14" viewBox="0 0 200 14" aria-hidden="true"><path d="M3 8q5-6 10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0t10 0"/></svg>
+  </div>
+</section>
+
+<section class="tile" id="b">
+  <img src="../icon.svg" alt="" width="112" height="112">
+  <p>Hossam PDF <span class="kern">V</span>iewer</p>
+</section>
+
+<section class="tile" id="c">
+  <img src="../icon.svg" alt="" width="132" height="132">
+  <p>Hossam<br>PDF <span class="kern">V</span>iewer</p>
+</section>
+</body>
+</html>
