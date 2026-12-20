@@ -153,8 +153,7 @@
 
 ## 설치
 
-- 크롬 웹 스토어에서 설치함. 크롬 125 이상이 필요함
-- 스토어 주소는 첫 등록 뒤에 소개 페이지([`docs/index.html`](docs/index.html)) 「설치 방법」에 적음
+- 크롬 웹 스토어(https://chromewebstore.google.com/detail/dogojfoafjnlkcejfhoeaeaheidppnee)에서 설치함. 크롬 125 이상이 필요함
 - 컴퓨터의 PDF를 열려면 확장의 「세부정보」에서 「파일 URL에 대한 액세스 허용」을 켬. 스토어에서 설치해도 처음에는 꺼져 있음
 
 ### 저장소에서 빌드해 설치
