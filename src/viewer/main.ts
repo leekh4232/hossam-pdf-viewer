@@ -157,6 +157,7 @@ const organizer = new Organizer(
     hint: byId('drop-hint'),
     pageMenu: byId('page-menu'),
     gapMenu: byId('gap-menu'),
+    side: thumbsEl,
   },
   () => nameEl.textContent ?? '',
 );
@@ -401,6 +402,8 @@ function allowsMode(mode: Mode): boolean {
   const needs = NEEDS[mode];
   return !needs || permissions.permit(needs);
 }
+
+organizer.mayEdit = () => allowsMode('pages');
 
 // a double click on a page of the 「쪽」 mode shows it in 보기
 organizer.onOpen = (page) => {
@@ -905,6 +908,10 @@ document.addEventListener('keydown', (event) => {
     if (action === 'board') void addBoard();
     else if (markup.fading) setMode('view'); // its key turns 지워지는 펜 off too
     else pickTool('fade');
+  } else if (action === 'blank') {
+    // the grid of the 「쪽」 mode adds it as its button does, the sidebar after its page in focus
+    if (shownMode === 'pages') organizer.act('blank');
+    else void addBoard(Number((event.target as Element).closest<HTMLElement>('#thumbs .thumb')?.dataset.page ?? view.page));
   } else if (action === 'view') {
     // in 발표 모드 the key that has nothing else to do ends it
     if (shownMode !== 'view') setMode('view');
@@ -998,10 +1005,10 @@ function stopPresenting(): void {
   void full?.then(() => document.exitFullscreen()).catch(() => {});
 }
 
-/** 빈 칠판 쪽: a blank page after the one shown, added as the 「쪽」 mode adds one, and on to it. */
-async function addBoard(): Promise<void> {
+/** 빈 칠판 쪽 and 빈 쪽 추가: a blank page after the one shown, or after `page`, added as the 「쪽」 mode adds one, and on to it. */
+async function addBoard(page = view.page): Promise<void> {
   if (!permissions.permit('assemble')) return;
-  const at = view.page + 1;
+  const at = page + 1;
   if (await organizer.addBlank(at)) view.goTo({ page: at, y: null });
 }
 
@@ -1077,9 +1084,11 @@ function useSettings(loaded: Settings): void {
   markup.fadeSeconds = settings.fadeSeconds;
   // the tools a key picks name their first key, as 「지우개 (D)」 in the PC판's 도구 menu
   for (const [action, name] of KEY_ACTIONS) {
-    const button = strip.querySelector<HTMLElement>(`[data-tool="${action}"]`);
+    const button = strip.querySelector<HTMLElement>(`[data-tool="${action}"], .pt[data-act="${action}"]`);
     const [key] = settings.shortcuts[action];
     if (button) button.title = key ? `${name} (${keyName(key)})` : name;
+    // and the menus show it, as 페이지 삽입 of the right button
+    for (const kbd of document.querySelectorAll(`.menu .kbd[data-key="${action}"]`)) kbd.textContent = key ? keyName(key) : '';
   }
 }
 

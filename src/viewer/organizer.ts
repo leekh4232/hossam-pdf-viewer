@@ -7,8 +7,9 @@
 // on a page cuts, deletes or turns it, or the picked pages it is one of; a
 // line shows the place between pages under the pointer, where the right
 // button pastes the pages cut or puts in a blank page. Pages cut stay where
-// they are, dimmed, until they are pasted. Each change is one step of the
-// undo history.
+// they are, dimmed, until they are pasted. The right button on the small
+// pages of the sidebar opens the same menus, for the page under it or the
+// place between pages. Each change is one step of the undo history.
 import type { Calls, Inserted, PageEdit, PageSize } from '../shared/protocol.ts';
 import { askPassword, PDF_TYPES, showSheet, showToast } from './dom.ts';
 import type { Edits } from './edits.ts';
@@ -38,6 +39,8 @@ type Parts = {
   /** The menus of the right button on a page, and between pages. */
   pageMenu: HTMLElement;
   gapMenu: HTMLElement;
+  /** The small pages of the sidebar, whose right button opens the same menus. */
+  side: HTMLElement;
 };
 
 /** Where a drag would drop: before or after the page `page`. */
@@ -67,6 +70,8 @@ export class Organizer {
   private cut: number[] = [];
   /** Hears of a double click on a page, which shows it in 보기. */
   onOpen: (page: number) => void = () => {};
+  /** Whether the document lets its pages change, saying why when it does not; the grid shows only when it does. */
+  mayEdit: () => boolean = () => true;
 
   constructor(worker: PdfWorker, edits: Edits, parts: Parts, name: () => string) {
     this.worker = worker;
@@ -102,7 +107,16 @@ export class Organizer {
     parts.gapMenu.addEventListener('toggle', (event) => {
       if (event.newState === 'closed') this.showPlace(null);
     });
-    parts.grid.addEventListener('contextmenu', (event) => this.menu(event));
+    parts.grid.addEventListener('contextmenu', (event) => {
+      const page = this.pageAt(event);
+      this.menu(event, page, page < 0 ? this.placeAt(event.clientX, event.clientY, true) : null, this.items);
+    });
+    parts.side.addEventListener('contextmenu', (event) => {
+      const page = this.pageAt(event);
+      const place = page < 0 ? this.sidePlace(event.clientY) : null;
+      if ((page >= 0 || place) && !this.mayEdit()) return event.preventDefault();
+      this.menu(event, page, place, this.sideItems);
+    });
     parts.pageMenu.addEventListener('click', (event) => {
       parts.pageMenu.hidePopover();
       act(event);
@@ -163,6 +177,10 @@ export class Organizer {
     return [...this.parts.grid.children] as HTMLElement[];
   }
 
+  private get sideItems(): HTMLElement[] {
+    return [...this.parts.side.children] as HTMLElement[];
+  }
+
   // ---------- picking ----------
 
   private click(page: number, event: MouseEvent): void {
@@ -203,7 +221,8 @@ export class Organizer {
 
   // ---------- tools ----------
 
-  private act(name: string | undefined): void {
+  /** Does what the tool `name` of the strip does: 빈 쪽 추가 has a key too. */
+  act(name: string | undefined): void {
     const pages = this.pages;
     if (name === 'cut') {
       this.setCut(pages);
@@ -378,19 +397,18 @@ export class Organizer {
   /** Dims the pages cut, `pages`, and lets the menu between pages paste them; none puts them back. */
   private setCut(pages: number[]): void {
     this.cut = pages;
-    this.items.forEach((item, i) => item.classList.toggle('cut', pages.includes(i)));
+    for (const item of [...this.items, ...this.sideItems]) item.classList.toggle('cut', pages.includes(Number(item.dataset.page)));
     this.parts.gapMenu.querySelector('[data-act=paste]')!.setAttribute('aria-disabled', String(!pages.length));
   }
 
   // ---------- the right button ----------
 
   /**
-   * Opens the menu of the page under the pointer, for it or for the picked
-   * pages it is one of, or the menu of the place between pages beside it.
+   * Opens the menu of the page under the pointer, `page`, for it or for the
+   * picked pages it is one of, or the menu of the place between pages
+   * `place`, whose line goes on the pages `items`.
    */
-  private menu(event: MouseEvent): void {
-    const page = this.pageAt(event);
-    const place = page < 0 ? this.placeAt(event.clientX, event.clientY, true) : null;
+  private menu(event: MouseEvent, page: number, place: Place | null, items: HTMLElement[]): void {
     if (page < 0 && !place) return; // under the rows the browser's own menu opens
     event.preventDefault();
     if (!place && !this.picked.has(page)) {
@@ -399,7 +417,7 @@ export class Organizer {
     }
     const menu = place ? this.parts.gapMenu : this.parts.pageMenu;
     const open = () => {
-      if (place) this.showPlace(place);
+      if (place) this.showPlace(place, false, items);
       menu.togglePopover(true);
       // at the pointer, kept in the window
       menu.style.left = `${Math.min(event.clientX, innerWidth - menu.offsetWidth - 4)}px`;
@@ -434,15 +452,25 @@ export class Organizer {
     return { page: best.page, after: best.after };
   }
 
-  /** Shows the line where a drag would drop, or of the place between pages under the pointer, and for a file what it would do (S11); null takes them away. */
-  private showPlace(place: Place | null, file = false): void {
+  /** The place above or below the sidebar's page nearest to a height of the window. */
+  private sidePlace(y: number): Place | null {
+    const items = this.sideItems;
+    if (!items.length) return null;
+    const page = items.findIndex((item) => y < item.getBoundingClientRect().bottom);
+    if (page < 0) return { page: items.length - 1, after: true };
+    const { top, height } = items[page].getBoundingClientRect();
+    return { page, after: y > top + height / 2 };
+  }
+
+  /** Shows the line where a drag would drop, or of the place between pages under the pointer, on the pages `items`, and for a file what it would do (S11); null takes them away. */
+  private showPlace(place: Place | null, file = false, items = this.items): void {
     this.place = place;
     const { hint } = this.parts;
     hint.hidden = !place || !file;
     if (!place) return this.line.remove();
     this.line.classList.toggle('after', place.after);
     // moved only when it goes to another page, as the pointer's every move asks for it
-    const item = this.items[place.page];
+    const item = items[place.page];
     if (this.line.parentElement !== item) item.append(this.line);
     const at = placeIndex(place);
     hint.textContent = at ? `${at}쪽 뒤에 넣습니다` : '1쪽 앞에 넣습니다';

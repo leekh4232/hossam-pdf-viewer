@@ -755,15 +755,12 @@ export class Markup {
       page,
       (_, e) => {
         const at = this.view.pointsOn(page);
-        const points = (events: PointerEvent[]) => events.map((c) => at(c.clientX, c.clientY));
-        const added = points(coalesced(e));
+        const added = coalesced(e).map((c) => at(c.clientX, c.clientY));
         line.push(...added);
         d += lineTo(added);
-        // where the browser expects the pointer next is drawn too, so the line keeps up with it; it is not kept
-        path.setAttribute('d', d + lineTo(points(e.getPredictedEvents())));
+        path.setAttribute('d', d);
       },
       (_, moved) => {
-        path.setAttribute('d', d);
         if (tool === 'fade') return this.fadeLater(svg);
         const change: Change =
           tool === 'eraser'

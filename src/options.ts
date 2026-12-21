@@ -107,7 +107,7 @@ keyError.setAttribute('role', 'alert');
 /** Shows each action's keys again. */
 const showKeys: (() => void)[] = [];
 /** The actions shown under 「쪽 넘기기와 발표」. */
-const PAGE_ACTIONS = ['next', 'prev', 'present', 'fade', 'board'];
+const PAGE_ACTIONS = ['next', 'prev', 'present', 'fade', 'board', 'blank'];
 
 /** A button showing `text` that waits for a key while pressed and gives it to `got`, '' for Backspace or Delete. */
 function keyButton(text: string, label: string, got: (code: string) => void): HTMLButtonElement {

@@ -53,7 +53,9 @@ export const KEY_ACTIONS: readonly (readonly [action: string, name: string, keys
   ['prev', '이전 쪽', ['BracketLeft', 'ArrowUp', 'ArrowLeft', 'PageUp']],
   ['present', '발표 모드', ['KeyF', 'F4']],
   ['fade', '지워지는 펜', ['KeyL']],
-  ['board', '빈 칠판 쪽', ['KeyW', 'Insert']],
+  ['board', '빈 칠판 쪽', ['KeyW']],
+  // a blank page after the one shown, or after the sidebar's page in focus (주인 지시 2026-12-21)
+  ['blank', '빈 쪽 추가', ['Insert']],
   ...Array.from({ length: MAX_COLORS }, (_, i) => [`color${i + 1}`, `색 ${i + 1}`, [`Digit${(i + 1) % 10}`]] as const),
 ];
 
@@ -102,7 +104,7 @@ export type Settings = {
   fadeSeconds: number;
   /** Which order of the color lists the kept tools' places are for: 2 since 묶음 C turned the lists round (see turnLists). */
   palette: number;
-  /** Which keys the kept shortcuts were given: 2 since 묶음 F gave 발표 모드 F4 too (see giveF4). */
+  /** Which keys the kept shortcuts were given: 2 since 묶음 F gave 발표 모드 F4 too (see giveF4), 3 since 0.1.2 gave Insert to 빈 쪽 추가 (see giveInsert). */
   keySet: number;
 };
 
@@ -119,14 +121,15 @@ export const DEFAULTS: Settings = {
   markerColors: MARKER_SWATCHES.map(([, hex]) => hex),
   fadeSeconds: 3,
   palette: 2,
-  keySet: 2,
+  keySet: 3,
 };
 
 export async function loadSettings(): Promise<Settings> {
   const saved: { id: string; value: unknown }[] = await read('settings', (store) => store.getAll()).catch(() => []);
   const kept: Partial<Settings> = Object.fromEntries(saved.map(({ id, value }) => [id, value]));
   if (kept.palette !== DEFAULTS.palette) keep(kept, turnLists(kept));
-  if (kept.keySet !== DEFAULTS.keySet) keep(kept, giveF4(kept));
+  if (!kept.keySet) keep(kept, giveF4(kept));
+  if (kept.keySet !== DEFAULTS.keySet) keep(kept, giveInsert(kept));
   const settings: Settings = { ...DEFAULTS, ...kept };
   return { ...settings, shortcuts: withAllActions(settings.shortcuts) };
 }
@@ -175,9 +178,21 @@ export function turnLists(kept: Partial<Settings>): Partial<Settings> {
  * once and F4 taken away afterwards stays away.
  */
 export function giveF4(kept: Partial<Settings>): Partial<Settings> {
-  const given: Partial<Settings> = { keySet: DEFAULTS.keySet };
+  const given: Partial<Settings> = { keySet: 2 };
   const { shortcuts } = kept;
   if (shortcuts?.present && !Object.values(shortcuts).flat().includes('F4')) given.shortcuts = { ...shortcuts, present: [...shortcuts.present, 'F4'] };
+  return given;
+}
+
+/**
+ * The settings that give 빈 쪽 추가 the Insert key 빈 칠판 쪽 had in the
+ * shortcuts kept before 0.1.2, to be kept in their place, so that it is done
+ * once; Insert given to another action stays there.
+ */
+export function giveInsert(kept: Partial<Settings>): Partial<Settings> {
+  const given: Partial<Settings> = { keySet: DEFAULTS.keySet };
+  const { shortcuts } = kept;
+  if (shortcuts?.board?.includes('Insert') && !shortcuts.blank) given.shortcuts = { ...shortcuts, board: shortcuts.board.filter((key) => key !== 'Insert'), blank: ['Insert'] };
   return given;
 }
 
