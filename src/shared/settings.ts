@@ -45,6 +45,8 @@ export const MAX_COLORS = 10;
 export const KEY_ACTIONS: readonly (readonly [action: string, name: string, keys: readonly string[]])[] = [
   ['pen', '펜', ['KeyP']],
   ['marker', '형광펜', ['KeyH']],
+  // as in the PC판 (주인 결정 2026-12-20)
+  ['eraser', '지우개', ['KeyD']],
   ['text', '글 상자', ['KeyT']],
   ['view', '보기(마우스)', ['Escape']],
   ['next', '다음 쪽', ['BracketRight', 'ArrowDown', 'ArrowRight', 'PageDown']],

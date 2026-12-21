@@ -99,15 +99,20 @@ export class Saver {
     }
     if (target.handle) return this.overwrite(target.handle, target.url);
     if (target.url && sourceKind(target.url) === 'file') return this.askFile(target, target.url);
+    // a document from the web, or dropped without its file, has no file of its own the browser lets the viewer write
+    showToast('웹에서 연 문서는 원래 자리에 저장할 수 없어 사본으로 저장합니다');
     return this.saveAs();
+  }
+
+  /** Says the document's own file cannot be written, with the way to a copy. */
+  private cannotWrite(name: string): false {
+    showToast(`「${name}」에 쓸 수 없어 저장하지 못했습니다. 고친 내용은 그대로 있습니다`, { label: '다른 이름으로 저장', run: () => void this.saveAs() });
+    return false;
   }
 
   /** Writes the document over `handle`, asking first to write it when the browser has not let it yet. */
   private async overwrite(handle: FileSystemFileHandle, url: string | null): Promise<boolean> {
-    if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') {
-      showToast(`「${handle.name}」에 쓸 수 없어 저장하지 못했습니다`);
-      return false;
-    }
+    if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') return this.cannotWrite(handle.name);
     const bytes = await this.bytes(null, false);
     return !!bytes && (await this.write(handle, bytes)) && this.commit(bytes, { name: handle.name, handle, url, inPlace: true });
   }
@@ -344,15 +349,21 @@ export class Saver {
     return bytes;
   }
 
+  /**
+   * Writes `bytes` to `handle` whole or not at all: the browser writes them
+   * aside and puts them in the file's place only as the writer closes, so a
+   * write that fails leaves the file as it was.
+   */
   private async write(handle: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer>): Promise<boolean> {
+    let file: FileSystemWritableFileStream | null = null;
     try {
-      const file = await handle.createWritable();
+      file = await handle.createWritable();
       await file.write(bytes);
       await file.close();
       return true;
     } catch {
-      showToast(`「${handle.name}」에 쓰지 못했습니다`);
-      return false;
+      await file?.abort().catch(() => {});
+      return this.cannotWrite(handle.name);
     }
   }
 

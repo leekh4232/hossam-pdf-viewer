@@ -26,7 +26,7 @@ const STATES: Record<State, [icon: string, word: string]> = { ok: ['check', '허
 
 const OPEN: Access = { encrypted: false, owner: false, denied: [] };
 
-type Parts = { banner: HTMLElement; text: HTMLElement; pop: HTMLElement; list: HTMLElement; unlock: HTMLElement };
+type Parts = { banner: HTMLElement; text: HTMLElement; pop: HTMLElement; list: HTMLElement; unlock: HTMLElement; close: HTMLElement };
 
 export class Permissions {
   private readonly worker: PdfWorker;
@@ -35,6 +35,8 @@ export class Permissions {
   private access = OPEN;
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
+  /** The banner was closed (×): it stays away until a document is opened again; what is denied stays denied. */
+  private closed = false;
 
   /** `onChange` hears of every change of what is allowed: another document, or the owner password. */
   constructor(worker: PdfWorker, parts: Parts, onChange: () => void) {
@@ -42,6 +44,11 @@ export class Permissions {
     this.parts = parts;
     this.onChange = onChange;
     parts.unlock.addEventListener('click', () => this.askOwner());
+    // the view takes the room back as it grows (PageView refits on a resize)
+    parts.close.addEventListener('click', () => {
+      this.closed = true;
+      parts.banner.hidden = true;
+    });
     // the list is made as it opens, from what the document allows then
     parts.pop.addEventListener('beforetoggle', (event) => {
       if (event.newState === 'open') parts.list.replaceChildren(...this.rows());
@@ -50,6 +57,7 @@ export class Permissions {
 
   show(doc: number, access: Access): void {
     this.doc = doc;
+    this.closed = false;
     this.set(access);
   }
 
@@ -91,7 +99,7 @@ export class Permissions {
       return state === 'ok' ? [] : [NAMES[state === 'low' ? 'print-hq' : feature]];
     });
     const { banner, text, pop } = this.parts;
-    banner.hidden = !blocked.length;
+    banner.hidden = this.closed || !blocked.length;
     text.textContent = `${blocked.join(', ')}${objectMark(blocked.at(-1) ?? '')} 쓸 수 없습니다. 보기와 찾기는 쓸 수 있습니다.`;
     pop.togglePopover(false);
     this.onChange();

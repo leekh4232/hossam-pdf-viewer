@@ -24,8 +24,12 @@ const KEEP = 3;
 const KEEP_PIXELS = 40_000_000;
 /** Pictures are redrawn once the zoom has held this long, not for every step of a pinch. */
 const SETTLE_MS = 120;
-/** Space left above a page the view jumps to. */
-const MARGIN = 8;
+/**
+ * Space left above a page the view jumps to: the padding above the first
+ * page and the gap between pages in app.css, so that a page fitted whole has
+ * as much room under it as above it, and the next page does not show there.
+ */
+const MARGIN = 22;
 /** Space left above the height a link leads to. */
 const LEAD = 40;
 /** Wheel events closer together than this belong to one wheel gesture. */
@@ -142,11 +146,9 @@ export class PageView {
   setFit(fit: 'width' | 'page', page = this.page): void {
     this.fit = fit;
     if (!this.hasPages) return;
-    const style = getComputedStyle(this.list);
-    const w = this.scroller.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const h = this.scroller.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    const { w, h } = this.room();
     const perRow = this.perRow;
-    const gaps = (perRow - 1) * parseFloat(style.columnGap);
+    const gaps = (perRow - 1) * parseFloat(getComputedStyle(this.list).columnGap);
     if (fit === 'width') {
       const widest = this.sizes.reduce((max, size) => Math.max(max, size.width), 0);
       this.applyZoom(fitWidth(w - gaps, widest * perRow));
@@ -157,6 +159,12 @@ export class PageView {
       const height = row.reduce((max, size) => Math.max(max, size.height), 0);
       this.applyZoom(fitPage(w - gaps, h, width, height));
     }
+  }
+
+  /** Whether the widest of `sizes` is wider at 100% than the room for one page, as a slide or a drawing laid on its side is. */
+  isWide(sizes: PageSize[]): boolean {
+    const { w } = this.room();
+    return sizes.some((size) => size.width * PX_PER_PT > w);
   }
 
   /** A zoom of its own (⌘+, ⌘-, pinch, 100%); window size changes no longer refit. */
@@ -280,6 +288,15 @@ export class PageView {
     place(mark, rect, this.sizes[i]);
     this.layer(i, name).append(mark);
     return mark;
+  }
+
+  /** The room for the pages: the view without the padding around them, the same above and below (app.css). */
+  private room(): { w: number; h: number } {
+    const style = getComputedStyle(this.list);
+    return {
+      w: this.scroller.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      h: this.scroller.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+    };
   }
 
   /** Pages side by side in a row. */

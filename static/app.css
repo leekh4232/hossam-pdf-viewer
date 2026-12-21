@@ -70,7 +70,8 @@ html,body{height:100%;margin:0}
    offsetTop and the scrollTop of .main use the same coordinates. */
 .main{position:relative;isolation:isolate;flex:1;min-width:0;overflow:auto;scrollbar-gutter:stable;background:var(--canvas)}
 .main:focus{outline:none}
-.pages{display:flex;flex-direction:column;align-items:center;gap:18px;width:max-content;min-width:100%;padding:22px 16px;user-select:none}
+/* the gap is the padding above and below, the space a page the view jumps to has above it (MARGIN, pages.ts) */
+.pages{display:flex;flex-direction:column;align-items:center;gap:22px;width:max-content;min-width:100%;padding:22px 16px;user-select:none}
 .page{position:relative;flex:none;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.18);cursor:text}
 .page canvas,.thumb .mini canvas{display:block;width:100%;height:100%}
 /* two pages to a row, meeting in the middle; one page at a time */
@@ -78,11 +79,11 @@ html,body{height:100%;margin:0}
 .pages.two .page:nth-child(odd){justify-self:end}
 .pages.two .page:nth-child(even){justify-self:start}
 .pages.single .page:not(.shown){display:none}
-/* reading themes change the page pictures only */
-.pages[data-theme=sepia] .page{background:#f4ecd8}
-.pages[data-theme=sepia] canvas{filter:url(#sepia)}
-.pages[data-theme=dark] .page{background:#1f1f1f}
-.pages[data-theme=dark] canvas{filter:invert(.88) hue-rotate(180deg)}
+/* reading themes change the page pictures only, and the small pages of the sidebar with them */
+:is(.pages[data-theme=sepia] .page,.thumbs[data-theme=sepia] .mini){background:#f4ecd8}
+:is(.pages,.thumbs)[data-theme=sepia] canvas{filter:url(#sepia)}
+:is(.pages[data-theme=dark] .page,.thumbs[data-theme=dark] .mini){background:#1f1f1f}
+:is(.pages,.thumbs)[data-theme=dark] canvas{filter:invert(.88) hue-rotate(180deg)}
 
 /* Layers over a page: links, find marks and the selection. The layers of
    marks multiply with the page as a whole, so the words under them stay readable. */
@@ -226,7 +227,8 @@ textarea.field{padding:.2em .4em;resize:none}
 .slist .go{display:flex;align-items:center;gap:6px;flex:1;min-width:0}
 .thumbs{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding:6px 0}
 .thumb{display:flex;flex-direction:column;align-items:center;gap:3px;padding:0;border:0;background:none;font-size:11px;color:var(--label2)}
-.thumb .mini{position:relative;display:block;width:84px;border-radius:3px;background:var(--paper);box-shadow:0 0 0 1px var(--sep);overflow:hidden}
+/* drawn and shaped as the pages of the view are */
+.thumb .mini{position:relative;display:block;width:84px;background:var(--paper);box-shadow:0 1px 3px rgba(0,0,0,.18);overflow:hidden}
 /* the ribbon of a page with a bookmark (S1, S10) */
 .thumb.marked .mini::after{content:"";position:absolute;right:6px;top:-1px;width:9px;height:13px;background:var(--red);clip-path:polygon(0 0,100% 0,100% 100%,50% 75%,0 100%)}
 .thumb[aria-current=page] .mini{box-shadow:0 0 0 3px var(--accent)}

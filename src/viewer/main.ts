@@ -14,7 +14,7 @@
 import { draftOf, fingerprint, type Draft } from '../shared/kept.ts';
 import type { Opened, PageSize } from '../shared/protocol.ts';
 import { keepPlace, recentById, recentList, recentOf, remember, type Place, type Recent, type Source } from '../shared/recent.ts';
-import { DEFAULTS, loadSettings, saveSetting, type Settings } from '../shared/settings.ts';
+import { DEFAULTS, KEY_ACTIONS, keyName, loadSettings, saveSetting, type Settings } from '../shared/settings.ts';
 import { extensionSettingsUrl, fileNameFromUrl, originPattern, sourceKind } from '../shared/source.ts';
 import { Permissions, type Feature } from './access.ts';
 import { Bookmarks } from './bookmarks.ts';
@@ -52,6 +52,8 @@ const strip = byId('strip');
 const menu = byId('view-menu');
 const moreMenu = byId('more-menu');
 const saveBtn = byId('save-btn');
+const saveAsBtn = byId('save-as-btn');
+const thumbsEl = byId('thumbs');
 const printBtn = byId('print-btn');
 const printLock = document.getElementById('print-lock')!;
 const printItem = moreMenu.querySelector('[data-act=print]')!;
@@ -92,7 +94,7 @@ const view = new PageView(
   },
   (page) => markup.load(page),
 );
-const thumbs = new Thumbs(byId('thumbs'), worker, (page) => view.goTo({ page, y: null }));
+const thumbs = new Thumbs(thumbsEl, worker, (page) => view.goTo({ page, y: null }));
 const outline = new Outline(byId('outline-list'), byId('outline-none'), ({ target, uri }) => {
   if (target) view.goTo(target);
   else if (uri) window.open(uri, '_blank', 'noopener,noreferrer');
@@ -105,6 +107,7 @@ const permissions = new Permissions(
     pop: byId('perm-pop'),
     list: byId('perm-list'),
     unlock: byId('unlock-btn'),
+    close: byId('banner-close'),
   },
   () => accessChanged(),
 );
@@ -245,10 +248,32 @@ function showDocument(doc: number, { pages, access }: Opened, file: Shown): void
   thumbs.show(doc, pages);
   organizer.show(doc, pages);
   outline.clear();
+  const wide = useWideLayout(pages);
   view.show(doc, pages);
   if (file.place) goToPlace(file.place);
+  else if (wide) view.setZoom(1);
   loadOutline(doc);
   main.focus();
+}
+
+/** The layout a wide document put aside for 한 쪽씩, which the next document that is not wide comes back to. */
+let layoutBeforeWide: Layout | null = null;
+
+/**
+ * A document wider at 100% than the room for a page, as slides are, opens
+ * one page at a time (한 쪽씩), at 100% when no zoom was kept for it (주인
+ * 요청 2026-12-21). Says whether it is wide.
+ */
+function useWideLayout(pages: PageSize[]): boolean {
+  const wide = view.isWide(pages);
+  if (wide) {
+    layoutBeforeWide ??= view.layout;
+    view.setLayout('single');
+  } else if (layoutBeforeWide) {
+    view.setLayout(layoutBeforeWide);
+    layoutBeforeWide = null;
+  }
+  return wide;
 }
 
 /** Shows every page again after a change of the pages themselves; the view keeps its zoom and, as far as it can, its page. */
@@ -773,7 +798,7 @@ menu.addEventListener('click', (event) => {
   if (!item) return;
   const { layout, theme, fit } = item.dataset;
   if (layout) view.setLayout(layout as Layout);
-  else if (theme) pagesEl.dataset.theme = theme;
+  else if (theme) pagesEl.dataset.theme = thumbsEl.dataset.theme = theme;
   else if (fit === 'actual') view.setZoom(1);
   else view.setFit(fit as 'width' | 'page');
   menu.hidePopover();
@@ -795,6 +820,7 @@ document.addEventListener('keydown', (event) => {
 // ---------- saving and printing ----------
 
 saveBtn.addEventListener('click', () => void saver.save());
+saveAsBtn.addEventListener('click', () => void saver.saveAs());
 printBtn.addEventListener('click', print);
 moreMenu.addEventListener('click', (event) => {
   const act = (event.target as Element).closest<HTMLElement>('[data-act]')?.dataset.act;
@@ -810,6 +836,8 @@ moreMenu.addEventListener('click', (event) => {
   else if (act === 'settings') void chrome.runtime.openOptionsPage();
 });
 for (const key of document.querySelectorAll('.menu .kbd')) key.textContent = shortcut(key.textContent!);
+saveBtn.title = `저장 (${shortcut('⌘S')})`;
+saveAsBtn.title = `다른 이름으로 저장 (${shortcut('⇧⌘S')})`;
 
 /** 문서 닫기: back to the empty viewer once the changes are saved or let go of (S18); the file stays as it was. */
 async function closeDocument(): Promise<void> {
@@ -886,13 +914,13 @@ document.addEventListener('keydown', (event) => {
     // only the 메모·펜 mode has colors to pick
     if (!markup.pickColor(Number(action.slice(5)) - 1)) return;
   } else {
-    pickTool(action as 'pen' | 'marker' | 'text');
+    pickTool(action as 'pen' | 'marker' | 'eraser' | 'text');
   }
   event.preventDefault();
 });
 
 /** Picks a tool of the 메모·펜 mode, turning the mode on, when the document allows it; when it does not, says why. */
-function pickTool(tool: 'pen' | 'marker' | 'text' | 'fade'): void {
+function pickTool(tool: 'pen' | 'marker' | 'eraser' | 'text' | 'fade'): void {
   if (!allowsMode('markup')) return;
   if (shownMode !== 'markup') setMode('markup');
   markup.pickTool(tool);
@@ -1047,6 +1075,12 @@ function useSettings(loaded: Settings): void {
   settings = loaded;
   markup.setColors(settings.penColors, settings.markerColors);
   markup.fadeSeconds = settings.fadeSeconds;
+  // the tools a key picks name their first key, as 「지우개 (D)」 in the PC판's 도구 menu
+  for (const [action, name] of KEY_ACTIONS) {
+    const button = strip.querySelector<HTMLElement>(`[data-tool="${action}"]`);
+    const [key] = settings.shortcuts[action];
+    if (button) button.title = key ? `${name} (${keyName(key)})` : name;
+  }
 }
 
 useSettings(await loadSettings());

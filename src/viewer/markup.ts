@@ -373,7 +373,7 @@ export class Markup {
   // ---------- tools ----------
 
   /** Picks `tool`, as its key does (단축키). */
-  pickTool(tool: 'pen' | 'marker' | 'text' | 'fade'): void {
+  pickTool(tool: 'pen' | 'marker' | 'eraser' | 'text' | 'fade'): void {
     if (tool !== this.tool) this.setTool(tool);
   }
 

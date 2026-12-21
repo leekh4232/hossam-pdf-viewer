@@ -49,6 +49,7 @@
   <symbol id="i-image" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="M4 17l5-5 4 4 3-3 4 4"/></symbol>
   <symbol id="i-sign" viewBox="0 0 24 24"><path d="M3 17c3-1 4-8 6-8s-1 9 2 9 3-5 5-5 1 4 5 3"/><path d="M3 21h18"/></symbol>
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 15v4h14v-4"/></symbol>
+  <symbol id="i-save-as" viewBox="0 0 24 24"><path d="M13 20H6V4h8l4 4v3"/><path d="M14 4v4h4"/><path d="M15 21l.6-2.6 4.5-4.5 2 2-4.5 4.5z"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></symbol>
   <symbol id="i-notes" viewBox="0 0 24 24"><path d="M5 5h14v10H10l-4 4v-4H5z"/><path d="M9 9h6M9 12h4"/></symbol>
   <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
@@ -77,6 +78,7 @@
       <button type="button" class="ibtn" id="view-btn" aria-label="보기 설정" title="보기 설정" aria-haspopup="menu" popovertarget="view-menu"><svg class="ic" aria-hidden="true"><use href="#i-zoom"/></svg></button>
       <button type="button" class="ibtn hide-n" id="print-btn" aria-label="인쇄" title="인쇄"><svg class="ic" aria-hidden="true"><use href="#i-print"/></svg><svg class="ic lockb" id="print-lock" aria-hidden="true" hidden><use href="#i-lock"/></svg></button>
       <button type="button" class="ibtn" id="save-btn" aria-label="저장" title="저장"><svg class="ic" aria-hidden="true"><use href="#i-save"/></svg><span class="lbl">저장</span></button>
+      <button type="button" class="ibtn hide-n" id="save-as-btn" aria-label="다른 이름으로 저장" title="다른 이름으로 저장"><svg class="ic" aria-hidden="true"><use href="#i-save-as"/></svg></button>
       <button type="button" class="ibtn" id="more-btn" aria-label="더 보기" title="더 보기" aria-haspopup="menu" popovertarget="more-menu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
       <button type="button" class="ibtn" id="present-btn" aria-label="발표 모드" title="발표 모드"><svg class="ic" aria-hidden="true"><use href="#i-present"/></svg></button>
     </div>
@@ -87,6 +89,7 @@
     <p><b>권한이 제한된 문서입니다</b><small id="banner-text"></small></p>
     <button type="button" class="btn plain" popovertarget="perm-pop">권한 보기</button>
     <button type="button" class="btn" id="unlock-btn"><svg class="ic sm" aria-hidden="true"><use href="#i-key"/></svg>소유자 암호로 풀기</button>
+    <button type="button" class="ibtn" id="banner-close" aria-label="알림 닫기" title="알림 닫기"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
   </div>
   <div class="strip" id="strip" role="toolbar" aria-label="메모·펜 도구" hidden>
     <button type="button" class="btn pt" data-act="blank"><svg class="ic sm" aria-hidden="true"><use href="#i-plus"/></svg>빈 쪽 추가</button>
