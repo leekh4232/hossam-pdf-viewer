@@ -169,6 +169,7 @@
 
 - 크롬 웹 스토어(https://chromewebstore.google.com/detail/dogojfoafjnlkcejfhoeaeaheidppnee)에서 설치함. 크롬 125 이상이 필요함
 - 컴퓨터의 PDF를 열려면 확장의 「세부정보」에서 「파일 URL에 대한 액세스 허용」을 켬. 스토어에서 설치해도 처음에는 꺼져 있음
+- 학생용 설치·기본 프로그램 안내: https://hpv.hossam.kr/install.html
 
 ### 저장소에서 빌드해 설치
 
