@@ -245,10 +245,15 @@ export class PageView {
 
   /** A pointer position as a place on page `i`, kept inside the page. */
   pointOn(i: number, clientX: number, clientY: number): Point {
+    return this.pointsOn(i)(clientX, clientY);
+  }
+
+  /** Turns pointer positions into places on page `i`, as pointOn, measuring the page once for all of them, as for the moves of one pen event. */
+  pointsOn(i: number): (clientX: number, clientY: number) => Point {
     const r = this.slots[i].box.getBoundingClientRect();
     const { width, height } = this.sizes[i];
     const within = (v: number, max: number) => Math.max(0, Math.min(max, v));
-    return [within(((clientX - r.left) / r.width) * width, width), within(((clientY - r.top) / r.height) * height, height)];
+    return (clientX, clientY) => [within(((clientX - r.left) / r.width) * width, width), within(((clientY - r.top) / r.height) * height, height)];
   }
 
   /** The layer called `name` over page `i`, made on first use. */

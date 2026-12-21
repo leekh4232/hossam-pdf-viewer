@@ -702,6 +702,8 @@ export class Markup {
     const svg = document.createElementNS(SVG, 'svg');
     svg.setAttribute('class', 'preview');
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    // stretched to the page box in each direction, as pointOn reads a place, so a line lies under the pointer
+    svg.setAttribute('preserveAspectRatio', 'none');
     const path = svg.appendChild(document.createElementNS(SVG, 'path'));
     this.view.layer(page, 'boxes').append(svg);
     return [svg, path];
@@ -743,17 +745,25 @@ export class Markup {
       path.setAttribute('stroke-opacity', String(opacity));
     }
     const line = [from];
-    path.setAttribute('d', pathOf([from, from]));
+    // grows by the new moves only, not written out again from the start at every move
+    let d = pathOf([from, from]);
+    path.setAttribute('d', d);
     // the lines of 지워지는 펜 drawn before wait for this one
     if (tool === 'fade') clearTimeout(this.fadeTimer);
     this.track(
       event,
       page,
       (_, e) => {
-        for (const c of coalesced(e)) line.push(this.view.pointOn(page, c.clientX, c.clientY));
-        path.setAttribute('d', pathOf(line));
+        const at = this.view.pointsOn(page);
+        const points = (events: PointerEvent[]) => events.map((c) => at(c.clientX, c.clientY));
+        const added = points(coalesced(e));
+        line.push(...added);
+        d += lineTo(added);
+        // where the browser expects the pointer next is drawn too, so the line keeps up with it; it is not kept
+        path.setAttribute('d', d + lineTo(points(e.getPredictedEvents())));
       },
       (_, moved) => {
+        path.setAttribute('d', d);
         if (tool === 'fade') return this.fadeLater(svg);
         const change: Change =
           tool === 'eraser'
@@ -1355,6 +1365,8 @@ export const css = ([r, g, b]: Color) => `rgb(${r * 255} ${g * 255} ${b * 255})`
 
 /** The SVG path of a line through `points`. */
 const pathOf = (points: Point[]) => points.map(([x, y], i) => `${i ? 'L' : 'M'}${x} ${y}`).join('');
+/** The SVG path that carries a line on through `points`. */
+const lineTo = (points: Point[]) => points.map(([x, y]) => `L${x} ${y}`).join('');
 
 /** Whether a press in 보기 picks `annot` (주인 요청 묶음 G): a drawing near its lines, a text box or a picture. */
 const pickedInView = (annot: Annot) => annot.kind === 'Ink' || annot.kind === 'FreeText' || annot.picture !== undefined;
