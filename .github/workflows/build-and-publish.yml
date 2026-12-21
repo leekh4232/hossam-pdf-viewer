@@ -1,0 +1,121 @@
+name: Build and Publish
+
+# As in Hossam MD Viewer: a push to main runs only when the commit message
+# contains "build", and the same message picks the bump: "major" / "minor",
+# else patch. Run by hand (Actions > Build and Publish > Run workflow), the
+# `bump` input picks it instead; `none` packs the version manifest.json has now.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Version bump: none packs the current manifest version as it is'
+        type: choice
+        options: [none, patch, minor, major]
+        default: none
+
+jobs:
+  build-and-publish:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'build')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      HAS_CWS: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY != '' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Bump version
+        id: pkg
+        env:
+          COMMIT_MSG: ${{ github.event.head_commit.message }}
+          BUMP: ${{ inputs.bump }}
+        run: |
+          if [ -n "$BUMP" ]; then
+            level=$BUMP
+          else
+            msg=$(printf '%s' "$COMMIT_MSG" | tr '[:upper:]' '[:lower:]')
+            if echo "$msg" | grep -qw major; then
+              level=major
+            elif echo "$msg" | grep -qw minor; then
+              level=minor
+            else
+              level=patch
+            fi
+          fi
+          if [ "$level" != none ]; then
+            echo "Bumping version ($level)"
+            npm version "$level" --no-git-tag-version
+            version=$(node -p "require('./package.json').version")
+            # only the version line changes, so the manifest keeps its layout
+            node -e "const f='static/manifest.json',fs=require('fs');fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace(/\"version\": \"[^\"]*\"/,'\"version\": \"$version\"'))"
+          fi
+          version=$(node -p "require('./static/manifest.json').version")
+          echo "Packing version $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "bumped=$([ "$level" != none ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+      - name: Build and pack
+        run: |
+          npm run build
+          npm run zip
+
+      - name: Upload zip artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: hossam-pdf-viewer-${{ steps.pkg.outputs.version }}
+          path: release/hossam-pdf-viewer-${{ steps.pkg.outputs.version }}.zip
+          if-no-files-found: error
+
+      - name: Publish to Chrome Web Store
+        if: env.HAS_CWS == 'true'
+        env:
+          CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
+          CWS_EXTENSION_ID: ${{ secrets.CWS_EXTENSION_ID }}
+          CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
+        run: node scripts/publish-cws.mjs "release/hossam-pdf-viewer-${{ steps.pkg.outputs.version }}.zip"
+
+      - name: Skip store publish
+        if: env.HAS_CWS != 'true'
+        run: echo "::warning::CWS_SERVICE_ACCOUNT_KEY is not set, so the Chrome Web Store step was skipped. The zip is still attached to the GitHub Release."
+
+      - name: Commit and tag version
+        env:
+          VERSION: ${{ steps.pkg.outputs.version }}
+        run: |
+          if [ "${{ steps.pkg.outputs.bumped }}" = true ]; then
+            git add package.json package-lock.json static/manifest.json
+            git commit -m "chore: release v$VERSION [skip ci]"
+            git push origin HEAD:main
+          fi
+          # a version packed again as it is keeps the tag it already has
+          if ! git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null; then
+            git tag "v$VERSION"
+            git push origin "v$VERSION"
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v${{ steps.pkg.outputs.version }}
+          name: v${{ steps.pkg.outputs.version }}
+          files: release/hossam-pdf-viewer-${{ steps.pkg.outputs.version }}.zip
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
