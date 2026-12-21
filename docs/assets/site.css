@@ -199,6 +199,9 @@ kbd {
 .doc ul { margin: 0 0 16px; padding-left: 1.15em; }
 .doc li { margin: 0 0 10px; }
 .doc li::marker { color: var(--dim); }
+/* step figures: simplified screens drawn as SVG, 720px wide, shrinking with the column */
+.doc .fig-note { margin: -20px 0 28px; font-size: 14px; color: var(--dim); }
+.fig { display: block; width: 100%; max-width: 720px; height: auto; margin: 2px 0 12px; border-radius: 6px; border: 1px solid var(--line); }
 .note { margin: 28px 0; padding: 18px 22px; border-radius: 12px; background: var(--canvas); }
 .doc table { width: 100%; border-collapse: collapse; margin: 18px 0 20px; font-size: 15px; line-height: 1.65; }
 .doc th, .doc td { padding: 12px 20px 12px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
