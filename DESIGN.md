@@ -1064,7 +1064,7 @@
 8. 배포: 스토어 제출이나 릴리스 전에 작업 지침(`AGENTS.md`)의 규칙대로 README.md, 앱 소개용 웹 페이지, 블로그 HossamApps 페이지의 카드를 갱신하거나 새로 씀. 카드 원본은 hossam-blog 저장소 `blog` 가지의 `_data/apps.yml`과 카드 그림 `assets/img/apps/hossam-pdf-viewer.jpg`(1600x840 jpg)
    - 2026-12-18: README.md와 `docs/`의 소개 페이지·개인정보처리방침을 씀. 소개 페이지 그림은 승인받은 headless 화면 확인 사진(1040x600)을 jpg로 바꾼 것
    - 2026-12-19(출시 준비): manifest에 아이콘·짧은 설명·`homepage_url`을 넣고, README·소개 페이지·환경 설정에 라이선스와 소스 위치 안내를, 소개 페이지에 크롬 웹 스토어 설치 절을 넣음. 스토어 스크린숏은 `store/screenshots/`, 출시용 zip은 `npm run zip`
-   - 남은 것: 저장소 공개, Pages 켜기와 주소, 스토어 제출, 소개 페이지의 스토어 링크(첫 등록 뒤), 블로그 카드
+   - 2026-12-19(게시): 크롬 웹 스토어에 게시됨(주인 말). README 「설치」와 소개 페이지 「설치 방법」에 스토어 주소(`https://chromewebstore.google.com/detail/dogojfoafjnlkcejfhoeaeaheidppnee`)를 넣음
 
 ## 정해지지 않은 것
 
@@ -1121,7 +1121,7 @@
 - 윈도우·리눅스 크롬에서 글꼴 목록과 글꼴 파일(.ttc 모음 포함), 글꼴 이름이 어떻게 오는지. 맥의 창 없는 크롬에서만 봄
 - 이 컴퓨터의 글꼴을 고른 글 상자가 Acrobat, 크롬 기본 뷰어, PDFKit(미리보기)에서 같은 모양으로 보이는지, 그 글꼴이 없는 컴퓨터에서 고칠 때 「기본 글꼴로 바꿈」이 실제로 도는지. 단위 시험(mupdf)으로만 확인함
 - 아주 큰 글꼴(수십 MB)이나 같은 글꼴 글 상자가 많은 문서에서 바꿀 때마다 다시 그리는 시간과 메모리
-- `https://hpv.hossam.kr`과 `/privacy.html`이 열리는지(출시 준비). 저장소가 비공개이고 Pages·DNS를 켜지 않아 manifest `homepage_url`, 환경 설정의 홈페이지 링크, 등록 글의 개인정보처리방침 주소가 아직 열리지 않음
+- `/privacy.html`이 열리는지(출시 준비). `https://hpv.hossam.kr`은 열림(200, 2026-12-21 담당 봇 전달)
 - 스토어 대시보드의 칸 이름, 데이터 사용 항목 이름, 이름과 요약을 manifest에서 가져오는지, 심사 통과 뒤 게시 방식. 등록 글 초안의 「확인 필요」 줄
 - 스토어에서 설치할 때 크롬이 보이는 권한 경고(`webNavigation`의 방문 기록 읽기)와 「파일 URL에 대한 액세스 허용」이 처음에 꺼져 있는지. 공식 문서로만 확인함(권한 목록의 「Read your browsing history」, 권한 선언 문서의 「users must give the extension access on its details page」)
 - 저장한 손글씨 서명(그림)을 스토어 데이터 사용의 어느 항목으로 볼지. 공식 문서에 예가 없음

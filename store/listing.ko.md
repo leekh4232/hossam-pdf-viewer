@@ -201,6 +201,7 @@ manifest의 'wasm-unsafe-eval'은 확장 패키지 안에 들어 있는 PDF 엔�
 6. 배포 탭: 공개 범위 「공개」와 지역을 고르고 저장함
 7. 검토를 위해 제출함. 심사 통과 뒤 바로 게시할지 직접 게시할지 고르는 칸이 있는지는 확인 필요
 8. 심사가 끝나면 스토어 주소를 담당 봇에 알림. 소개 페이지 「설치 방법」의 스토어 링크(`docs/index.html`, 한 곳)와 README 「설치」를 그 주소로 바꿈
+   - 게시됨(2026-12-19, 주인 말). 스토어 주소 `https://chromewebstore.google.com/detail/dogojfoafjnlkcejfhoeaeaheidppnee`를 두 곳에 넣음
 
 ## 근거
 
