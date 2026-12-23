@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import * as mupdf from 'mupdf';
 import type { OutlineNode, PageSize } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, lockedPdf, notPdf, squaresPdf } from './fixtures.ts';
+import { bookletPdf, lockedPdf, notPdf, saved, squaresPdf } from './fixtures.ts';
 
 after(() => engine.close());
 
@@ -165,6 +165,53 @@ test('the pages of another PDF go in at the drop place, as one step', () => {
   assert.deepEqual(inserted.sizes, [A4, A4, WIDE, A4, A4]);
   assert.deepEqual(titles(inserted.sizes!), [BOOKLET[0], 'Page 1', 'Page 2', BOOKLET[1], BOOKLET[2]]);
   assert.deepEqual(engine.undo(false).sizes, [A4, A4, A4]);
+});
+
+test('the pages of another PDF bring their annotations and web links, not its form fields, inner links or other pages', () => {
+  const source = reopen(bookletPdf(2)); // its first page links to its second page and to a web page
+  const page = source.loadPage(0);
+  const made = (['Ink', 'Highlight', 'FreeText', 'Square', 'Stamp', 'Text', 'Text'] as const).map((kind) => {
+    const annot = page.createAnnotation(kind);
+    if (kind === 'Ink') annot.setInkList([[[100, 700], [300, 700]]]);
+    else if (kind === 'Highlight') annot.setQuadPoints([[72, 138, 300, 138, 72, 152, 300, 152]]);
+    else annot.setRect([72, 400, 200, 450]);
+    annot.setContents(kind);
+    annot.update();
+    return annot;
+  });
+  const [note, answer] = made.slice(-2);
+  note.setPopup([200, 400, 400, 500]);
+  answer.getObject().put('IRT', note.getObject());
+  const first = source.findPage(0);
+  first.get('Annots').push(source.addObject({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: '(name)', Rect: [72, 700, 300, 722], P: first }));
+  const data = saved(source);
+  source.destroy();
+
+  open(squaresPdf([A4]));
+  const inserted = engine.insert(1, data, '');
+  assert.ok(inserted.ok);
+  assert.equal(inserted.whole, false);
+  assert.deepEqual(engine.overlay(1).annots.map((annot) => annot.contents), ['Ink', 'Highlight', 'FreeText', 'Square', 'Stamp', 'Text', 'Text']);
+  assert.deepEqual(engine.links(1).map((link) => link.target?.page ?? link.uri), ['https://www.example.org/']);
+
+  const doc = reopen(engine.save(null, false));
+  const annots: mupdf.PDFObject[] = [];
+  doc.findPage(1).get('Annots').forEach((annot) => annots.push(annot));
+  assert.ok(annots.every((annot) => annot.get('P').asIndirect() === doc.findPage(1).asIndirect()), 'each names its new page');
+  const popup = annots.find((annot) => annot.get('Subtype').asName() === 'Popup')!;
+  const [newNote, newAnswer] = annots.filter((annot) => annot.get('Subtype').asName() === 'Text');
+  assert.equal(newNote.get('Popup').asIndirect(), popup.asIndirect());
+  assert.equal(popup.get('Parent').asIndirect(), newNote.asIndirect());
+  assert.equal(newAnswer.get('IRT').asIndirect(), newNote.asIndirect());
+  // the pages of the source are in the file once each, not again behind an annotation
+  let pages = 0;
+  for (let n = 1; n < doc.countObjects(); n++) if (doc.newIndirect(n).get('Type').asName() === 'Page') pages++;
+  assert.equal(pages, 3);
+  doc.destroy();
+
+  assert.deepEqual(engine.undo(false).sizes, [A4]);
+  const plain = engine.insert(1, squaresPdf([A4]), '');
+  assert.ok(plain.ok && plain.whole);
 });
 
 test('a locked PDF to put in needs its open password, its owner password when it denies copying, and a file that is not a PDF is refused', () => {
