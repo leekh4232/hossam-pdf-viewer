@@ -638,19 +638,69 @@ export function insert(at: number, data: ArrayBuffer | Uint8Array, password: str
       // a page tree that mupdf cannot read counts as broken
     }
     if (!count) return { ok: false, reason: 'broken' };
+    let whole = true;
     const edited = pageStep('insert', (pdf) => {
       // the map copies what the pages share, as fonts, only once
       const map = pdf.newGraftMap();
       try {
-        for (let k = 0; k < count; k++) map.graftPage(at + k, from, k);
+        for (let k = 0; k < count; k++) {
+          map.graftPage(at + k, from, k);
+          if (!bringAnnots(map, from.findPage(k), pdf.findPage(at + k))) whole = false;
+        }
       } finally {
         map.destroy();
       }
     });
-    return { ok: true, count, ...edited };
+    return { ok: true, count, whole, ...edited };
   } finally {
     from.destroy();
   }
+}
+
+/** Keys not taken along from another PDF: they lead to its pages, which would come whole, to its scripts or to its structure tree. */
+const STAYS = new Set(['P', 'Popup', 'IRT', 'Parent', 'A', 'AA', 'Dest', 'Next', 'StructParent']);
+
+/**
+ * Puts the annotations of page `from` of another PDF, which `graftPage`
+ * leaves out, on its copy `to`, and tells whether all came. Form fields stay
+ * behind, as they need the form of their document, and so do links other
+ * than those to the web.
+ */
+function bringAnnots(map: mupdf.PDFGraftMap, from: mupdf.PDFObject, to: mupdf.PDFObject): boolean {
+  const pdf = opened();
+  const take = (source: mupdf.PDFObject): mupdf.PDFObject => {
+    const copy = pdf.newDictionary();
+    source.forEach((value, key) => {
+      if (!STAYS.has(String(key))) copy.put(key, map.graftObject(value));
+    });
+    return copy;
+  };
+  let whole = true;
+  const taken: { annot: mupdf.PDFObject; copy: mupdf.PDFObject }[] = [];
+  from.get('Annots').forEach((annot) => {
+    if (!annot.isDictionary()) return;
+    const kind = annot.get('Subtype').asName();
+    if (kind === 'Widget' || (kind === 'Link' && annot.get('A', 'S').asName() !== 'URI')) {
+      whole = false;
+      return;
+    }
+    const copy = pdf.addObject(take(annot));
+    copy.put('P', to);
+    if (kind === 'Link') copy.put('A', take(annot.get('A')));
+    taken.push({ annot, copy });
+  });
+  if (!taken.length) return whole;
+  // a note and its popup, and an answer and its note, lead to each other's copies
+  const copies = new Map(taken.map(({ annot, copy }) => [annot.asIndirect(), copy]));
+  for (const { annot, copy } of taken) {
+    for (const key of ['Popup', 'IRT', 'Parent']) {
+      const other = annot.get(key);
+      const target = other.isIndirect() && copies.get(other.asIndirect());
+      if (target) copy.put(key, target);
+    }
+  }
+  to.put('Annots', taken.map(({ copy }) => copy));
+  return whole;
 }
 
 /**

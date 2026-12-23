@@ -675,6 +675,8 @@
 - 쪽 회전: `findPage(index)`로 얻은 쪽 객체의 `/Rotate`(쪽 트리에서 물려받은 값 포함)에 90을 더해 `put`(전용 함수는 없음)
 - 순서 바꾸기: 옮길 쪽이 쪽 트리 부모에게서 물려받던 `Resources`·`MediaBox`·`CropBox`·`Rotate`를 쪽 객체에 써 둔 뒤 `deletePage`로 빼고 `insertPage`로 다시 넣음. 제자리로 옮기면 단계를 만들지 않음
 - 다른 PDF 끼워 넣기: 바깥 파일을 `Document.openDocument`로 열고 `newGraftMap()`의 `graftPage(to, srcDoc, srcPage)`로 모든 쪽을 넣음. 공용 자원은 한 번만 복사됨
+  - `graftPage`는 주석(`Annots`)을 옮기지 않아 같은 graft map으로 따로 옮김. 판서·메모·강조·글 상자·도형·그림·웹 링크(`URI`)를 옮기고, 양식 칸과 그 밖의 링크(넣는 PDF의 안쪽 링크 등)는 뺌. 뺀 것이 있으면 넣은 뒤의 알림에 적음
+  - 주석의 `P`·`Popup`·`IRT`·`Parent`는 원본 쪽을 통째로 끌고 올 수 있어 그대로 옮기지 않고, 새 쪽과 함께 옮긴 주석에 새로 이음
 - 추출: 열린 문서는 저장하지 않음. 열 때 받은 파일을 다시 열어 사본을 만들고, 열린 문서의 문서 사전(`Root`)을 `graftObject`로 사본에 옮겨 심어 사본의 문서 사전으로 삼음. 그다음 `rearrangePages(pages)`로 고른 쪽만 남기고 `garbage,encrypt=keep`으로 저장함. 사본에는 원래 파일의 암호 사전과 ID가 그대로라 암호와 권한이 유지됨
   - 열린 문서를 `saveToBuffer`로 저장하면 그 뒤의 실행 취소가 저장 전 단계를 되돌리지 못함(6단계 단위 시험 1회차). 그래서 7단계 저장도 같은 사본 방식으로 함(「저장 흐름」)
   - 열 때 받은 파일의 바이트는 문서가 열려 있는 동안 작업자에 둠

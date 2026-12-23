@@ -187,7 +187,7 @@ export type PageEdit =
  * password with `password`, and for its owner password with `denied`, when
  * the file does not allow copying.
  */
-export type Inserted = (Edited & { ok: true; count: number }) | { ok: false; reason: 'password' | 'denied' | 'broken' };
+export type Inserted = (Edited & { ok: true; count: number; whole: boolean }) | { ok: false; reason: 'password' | 'denied' | 'broken' };
 
 /** What a new lock lets someone without the owner password do: a permission, or changing the content itself. */
 export type Grant = Permission | 'edit';

@@ -304,7 +304,8 @@ export class Organizer {
     if (result.ok) {
       this.edits.edited(result);
       this.showNew(at, result.count);
-      showToast(`${name}에서 ${result.count}쪽을 넣었습니다`, this.undo);
+      const left = result.whole ? '' : '. 양식 칸이나 문서 안쪽 링크는 빠졌습니다';
+      showToast(`${name}에서 ${result.count}쪽을 넣었습니다${left}`, this.undo);
       return;
     }
     if (result.reason === 'broken') {
