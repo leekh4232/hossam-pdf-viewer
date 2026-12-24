@@ -671,10 +671,12 @@ try {
     const lines = viewer.locator('.page').nth(1).locator('.layer.annots .hit');
     await waitForCount(lines, 1);
     await shot(viewer, 'present-pen');
-    // Esc ends 발표 모드 in the 보기 mode, with a tool on too
+    // Esc turns off the tool picked in 발표 모드 first, then ends it
+    await viewer.keyboard.press('Escape');
+    await viewer.locator('#strip').waitFor({ state: 'hidden' });
+    assert.equal(await presenting.count(), 1);
     await viewer.keyboard.press('Escape');
     await presenting.waitFor({ state: 'detached' });
-    assert.ok(await viewer.locator('#strip').isHidden());
     if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
     // back to the layout and zoom before, on the page shown last
     assert.ok(await viewer.locator('.tb').isVisible());
@@ -694,24 +696,23 @@ try {
       await presenting.waitFor({ state: 'detached' });
       if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
     }
-    // with the marker, the text tool or the eraser on before 발표 모드 too, one Esc ends it in the 보기 mode
+    // with the marker, the text tool or the eraser on before, 발표 모드 starts in the 보기 mode, and one Esc ends it
     for (const tool of ['marker', 'text', 'eraser']) {
       await viewer.keyboard.press('p');
       await viewer.click(`#strip [data-tool=${tool}]`);
       await viewer.keyboard.press('f');
       await presenting.waitFor();
-      await viewer.locator('#strip').waitFor();
+      assert.ok(await viewer.locator('#strip').isHidden(), tool);
       await viewer.keyboard.press('Escape');
       await presenting.waitFor({ state: 'detached' });
-      assert.ok(await viewer.locator('#strip').isHidden(), tool);
       if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
     }
     // where the browser takes Esc itself, without Keyboard Lock, full screen ends before the page hears of it:
-    // 발표 모드 ends in the 보기 mode all the same
+    // 발표 모드 ends at once in the 보기 mode, with a tool on too
     if (full) {
-      await viewer.keyboard.press('p');
       await viewer.keyboard.press('f');
       await presenting.waitFor();
+      await viewer.keyboard.press('p');
       // the viewer hears of the full screen a frame after fullscreenElement is set, and its button shows it
       await viewer.locator('#full-btn[aria-pressed=true]').waitFor({ state: 'attached' });
       await viewer.evaluate(() => document.exitFullscreen());

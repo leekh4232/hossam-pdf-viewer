@@ -917,9 +917,10 @@ document.addEventListener('keydown', (event) => {
     if (shownMode === 'pages') organizer.act('blank');
     else void addBoard(Number((event.target as Element).closest<HTMLElement>('#thumbs .thumb')?.dataset.page ?? view.page));
   } else if (action === 'view') {
-    if (shownMode === 'view' && !presenting) return;
-    setMode('view');
-    stopPresenting();
+    // in 발표 모드 a tool picked there goes first, and the next press ends it
+    if (shownMode !== 'view') setMode('view');
+    else if (presenting) stopPresenting();
+    else return;
   } else if (action.startsWith('color')) {
     // only the 메모·펜 mode has colors to pick
     if (!markup.pickColor(Number(action.slice(5)) - 1)) return;
@@ -955,8 +956,9 @@ document.addEventListener('fullscreenchange', () => {
     navigator.keyboard?.unlock();
     // as when Esc is held: 발표 모드 is on the whole screen. The news of a full
     // screen left just before may come after another 발표 모드 has started,
-    // which goes on until a full screen of its own ends. It ends in the 보기
-    // mode, as with Esc, which the browser takes itself without Keyboard Lock.
+    // which goes on until a full screen of its own ends. Where the browser
+    // takes Esc itself, without Keyboard Lock, 발표 모드 ends at once in the
+    // 보기 mode, with a tool on too (주인 결정 2026-12-24).
     if (!presenting?.inFull) return;
     setMode('view');
     stopPresenting();
@@ -981,7 +983,8 @@ document.addEventListener('fullscreenchange', () => {
 let presenting: { layout: Layout; fit: Fit; zoom: number; full: Promise<void> | null; inFull: boolean } | null = null;
 
 function startPresenting(): void {
-  if (shownMode === 'pages') setMode('view');
+  // a tool on before goes off, so that one Esc ends 발표 모드 (주인 결정 2026-12-24)
+  if (shownMode !== 'view') setMode('view');
   find.close();
   const inFull = document.fullscreenElement !== null;
   const full = inFull ? null : document.documentElement.requestFullscreen().catch(() => {});
