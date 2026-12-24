@@ -70,7 +70,9 @@ export class Organizer {
   private cut: number[] = [];
   /** Hears of a double click on a page, which shows it in 보기. */
   onOpen: (page: number) => void = () => {};
-  /** Whether the document lets its pages change, saying why when it does not; the grid shows only when it does. */
+  /** Whether the document lets its pages change; when it does not, the grid still shows them, to pick and to open. */
+  canEdit: () => boolean = () => true;
+  /** The same, saying why when it does not. */
   mayEdit: () => boolean = () => true;
 
   constructor(worker: PdfWorker, edits: Edits, parts: Parts, name: () => string) {
@@ -99,7 +101,7 @@ export class Organizer {
     });
     // the line stays at the place its menu is for while the menu is open
     parts.grid.addEventListener('pointermove', (event) => {
-      if (!parts.gapMenu.matches(':popover-open')) this.showPlace(this.pageAt(event) < 0 ? this.placeAt(event.clientX, event.clientY, true) : null);
+      if (!parts.gapMenu.matches(':popover-open')) this.showPlace(this.canEdit() && this.pageAt(event) < 0 ? this.placeAt(event.clientX, event.clientY, true) : null);
     });
     parts.grid.addEventListener('pointerleave', () => {
       if (!parts.gapMenu.matches(':popover-open')) this.showPlace(null);
@@ -113,9 +115,7 @@ export class Organizer {
     });
     parts.side.addEventListener('contextmenu', (event) => {
       const page = this.pageAt(event);
-      const place = page < 0 ? this.sidePlace(event.clientY) : null;
-      if ((page >= 0 || place) && !this.mayEdit()) return event.preventDefault();
-      this.menu(event, page, place, this.sideItems);
+      this.menu(event, page, page < 0 ? this.sidePlace(event.clientY) : null, this.sideItems);
     });
     parts.pageMenu.addEventListener('click', (event) => {
       parts.pageMenu.hidePopover();
@@ -221,8 +221,9 @@ export class Organizer {
 
   // ---------- tools ----------
 
-  /** Does what the tool `name` of the strip does: 빈 쪽 추가 has a key too. */
+  /** Does what the tool `name` of the strip does, when the document lets its pages change: 빈 쪽 추가 has a key too. */
   act(name: string | undefined): void {
+    if (!name || !this.mayEdit()) return;
     const pages = this.pages;
     if (name === 'cut') {
       this.setCut(pages);
@@ -350,6 +351,7 @@ export class Organizer {
   private dragStart(event: DragEvent): void {
     const item = (event.target as Element).closest<HTMLElement>('.thumb');
     if (!item || !event.dataTransfer) return;
+    if (!this.mayEdit()) return event.preventDefault();
     const page = Number(item.dataset.page);
     if (!this.picked.has(page)) this.pick([page]);
     event.dataTransfer.setData(PAGES_TYPE, this.pages.join());
@@ -364,7 +366,8 @@ export class Organizer {
 
   private dragOver(event: DragEvent): void {
     const kind = Organizer.carries(event);
-    if (!kind || !this.sizes.length) return;
+    // where the pages may not change, a file opens in place of the document, as in 보기
+    if (!kind || !this.sizes.length || !this.canEdit()) return;
     // the window opens a dropped file in place of the document; here it goes in
     event.preventDefault();
     event.stopPropagation();
@@ -407,11 +410,13 @@ export class Organizer {
   /**
    * Opens the menu of the page under the pointer, `page`, for it or for the
    * picked pages it is one of, or the menu of the place between pages
-   * `place`, whose line goes on the pages `items`.
+   * `place`, whose line goes on the pages `items`; where the pages may not
+   * change, says why instead.
    */
   private menu(event: MouseEvent, page: number, place: Place | null, items: HTMLElement[]): void {
     if (page < 0 && !place) return; // under the rows the browser's own menu opens
     event.preventDefault();
+    if (!this.mayEdit()) return;
     if (!place && !this.picked.has(page)) {
       this.pick([page]);
       this.anchor = page;

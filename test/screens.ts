@@ -671,12 +671,10 @@ try {
     const lines = viewer.locator('.page').nth(1).locator('.layer.annots .hit');
     await waitForCount(lines, 1);
     await shot(viewer, 'present-pen');
-    // Esc goes back to the 보기 mode first, then ends 발표 모드
-    await viewer.keyboard.press('Escape');
-    await viewer.locator('#strip').waitFor({ state: 'hidden' });
-    assert.equal(await presenting.count(), 1);
+    // Esc ends 발표 모드 in the 보기 mode, with a tool on too
     await viewer.keyboard.press('Escape');
     await presenting.waitFor({ state: 'detached' });
+    assert.ok(await viewer.locator('#strip').isHidden());
     if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
     // back to the layout and zoom before, on the page shown last
     assert.ok(await viewer.locator('.tb').isVisible());
@@ -688,7 +686,7 @@ try {
     await waitForCount(lines, 0);
     await viewer.locator('#doc-dirty').waitFor({ state: 'hidden' });
     // its keys turn it on and off too
-    for (const key of ['f', 'F4']) {
+    for (const key of ['f', 'F4', 'F11']) {
       await viewer.keyboard.press(key);
       await presenting.waitFor();
       if (full) await viewer.waitForFunction(() => document.fullscreenElement !== null);
@@ -696,7 +694,7 @@ try {
       await presenting.waitFor({ state: 'detached' });
       if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
     }
-    // with the marker, the text tool or the eraser too, Esc goes back to the 보기 mode first, then ends 발표 모드
+    // with the marker, the text tool or the eraser on before 발표 모드 too, one Esc ends it in the 보기 mode
     for (const tool of ['marker', 'text', 'eraser']) {
       await viewer.keyboard.press('p');
       await viewer.click(`#strip [data-tool=${tool}]`);
@@ -704,14 +702,12 @@ try {
       await presenting.waitFor();
       await viewer.locator('#strip').waitFor();
       await viewer.keyboard.press('Escape');
-      await viewer.locator('#strip').waitFor({ state: 'hidden' });
-      assert.equal(await presenting.count(), 1, tool);
-      await viewer.keyboard.press('Escape');
       await presenting.waitFor({ state: 'detached' });
+      assert.ok(await viewer.locator('#strip').isHidden(), tool);
       if (full) await viewer.waitForFunction(() => document.fullscreenElement === null);
     }
     // where the browser takes Esc itself, without Keyboard Lock, full screen ends before the page hears of it:
-    // the tool goes, 발표 모드 stays in the window, and the next Esc ends it
+    // 발표 모드 ends in the 보기 mode all the same
     if (full) {
       await viewer.keyboard.press('p');
       await viewer.keyboard.press('f');
@@ -719,10 +715,8 @@ try {
       // the viewer hears of the full screen a frame after fullscreenElement is set, and its button shows it
       await viewer.locator('#full-btn[aria-pressed=true]').waitFor({ state: 'attached' });
       await viewer.evaluate(() => document.exitFullscreen());
-      await viewer.locator('#strip').waitFor({ state: 'hidden' });
-      assert.equal(await presenting.count(), 1);
-      await viewer.keyboard.press('Escape');
       await presenting.waitFor({ state: 'detached' });
+      assert.ok(await viewer.locator('#strip').isHidden());
     }
     return `전체 화면 ${full ? '들어감' : '되지 않음'}`;
   });
@@ -2243,12 +2237,25 @@ try {
 
   await check('잠긴 쪽 편집', async () => {
     const pages = viewer.locator('#modes [data-mode=pages]');
-    assert.equal(await pages.getAttribute('aria-disabled'), 'true');
-    assert.equal(await pages.locator('use').getAttribute('href'), '#i-lock');
-    await pages.click({ force: true }); // Playwright waits for a button marked aria-disabled to be enabled
-    await toastSays('문서를 만든 사람이 쪽 편집을 막아 두었습니다.');
-    assert.ok(await viewer.locator('#organizer').isHidden());
+    const items = viewer.locator('#grid .thumb');
+    // the pages show, to pick and to open; what changes them or takes them out only says why
+    await pages.click();
+    await viewer.locator('#organizer').waitFor();
+    await waitForCount(items, 3);
+    await items.nth(1).locator('.mini').click();
+    await viewer.locator('#gbar').waitFor();
     await shot(viewer, 'pages-locked');
+    for (const tool of ['#strip [data-act=blank]', '#gbar [data-act=extract]']) {
+      assert.equal(await viewer.locator(tool).getAttribute('aria-disabled'), 'true');
+      await viewer.locator(tool).click({ force: true }); // Playwright waits for a button marked aria-disabled to be enabled
+      await toastSays('문서를 만든 사람이 쪽 편집을 막아 두었습니다.');
+    }
+    await items.nth(1).locator('.mini').click({ button: 'right' });
+    assert.ok(await viewer.locator('#page-menu').isHidden());
+    assert.equal(await items.count(), 3);
+    await items.nth(1).locator('.mini').dblclick();
+    await viewer.locator('#organizer').waitFor({ state: 'hidden' });
+    await pageShown(viewer, '2 / 3쪽');
   });
 
   await check('잠긴 인쇄', async () => {

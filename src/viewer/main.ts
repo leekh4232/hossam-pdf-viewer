@@ -366,7 +366,7 @@ byId('side-tabs').addEventListener('click', (event) => {
 type Mode = 'view' | 'markup' | 'pages';
 let shownMode: Mode = 'view';
 /** What a mode needs the document to allow. A mode it denies shows a lock, and pressed only says why (S17). */
-const NEEDS: Partial<Record<Mode, Feature>> = { markup: 'annotate', pages: 'assemble' };
+const NEEDS: Partial<Record<Mode, Feature>> = { markup: 'annotate' };
 const modes = byId('modes');
 /** Each mode button with its own title and icon, which a lock takes the place of. */
 const modeButtons = [...modes.querySelectorAll<HTMLElement>('[data-mode]')].map((button) => ({
@@ -403,7 +403,8 @@ function allowsMode(mode: Mode): boolean {
   return !needs || permissions.permit(needs);
 }
 
-organizer.mayEdit = () => allowsMode('pages');
+organizer.canEdit = () => permissions.allows('assemble');
+organizer.mayEdit = () => permissions.permit('assemble');
 
 // a double click on a page of the 「쪽」 mode shows it in 보기
 organizer.onOpen = (page) => {
@@ -428,6 +429,8 @@ function accessChanged(): void {
     button.title = locked ? `${title} (권한 없음)` : title;
     button.querySelector('use')!.setAttribute('href', locked ? '#i-lock' : icon);
   }
+  // the 「쪽」 mode shows the pages of any document; its tools go grey where the pages may not change
+  for (const tool of document.querySelectorAll('.pt[data-act], #gbar [data-act]')) tool.setAttribute('aria-disabled', String(!permissions.allows('assemble')));
   document.body.toggleAttribute('data-no-forms', !permissions.allows('form'));
   // 보기 picks drawings, text boxes and pictures only where 메모·펜 is allowed (app.css)
   document.body.toggleAttribute('data-no-annotate', !permissions.allows('annotate'));
@@ -892,7 +895,8 @@ window.addEventListener('beforeunload', (event) => {
 // note, let go of an annotation or took a selection away.
 document.addEventListener('keydown', (event) => {
   if (!docOpen || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  const action = Object.keys(settings.shortcuts).find((name) => settings.shortcuts[name].includes(event.code));
+  // Esc ends 발표 모드 even when 보기 has been given other keys
+  const action = presenting && event.code === 'Escape' ? 'view' : Object.keys(settings.shortcuts).find((name) => settings.shortcuts[name].includes(event.code));
   const dir = action === 'next' ? 1 : action === 'prev' ? -1 : 0;
   if (!action || (event.repeat && !dir) || isTyping(event.target) || document.querySelector('.sheet[open], :popover-open')) return;
   if (dir) {
@@ -913,10 +917,9 @@ document.addEventListener('keydown', (event) => {
     if (shownMode === 'pages') organizer.act('blank');
     else void addBoard(Number((event.target as Element).closest<HTMLElement>('#thumbs .thumb')?.dataset.page ?? view.page));
   } else if (action === 'view') {
-    // in 발표 모드 the key that has nothing else to do ends it
-    if (shownMode !== 'view') setMode('view');
-    else if (presenting) stopPresenting();
-    else return;
+    if (shownMode === 'view' && !presenting) return;
+    setMode('view');
+    stopPresenting();
   } else if (action.startsWith('color')) {
     // only the 메모·펜 mode has colors to pick
     if (!markup.pickColor(Number(action.slice(5)) - 1)) return;
@@ -946,19 +949,17 @@ document.addEventListener('fullscreenchange', () => {
   fullBtn.title = full ? '전체 화면 끝내기' : '전체 화면';
   fullBtn.querySelector('use')!.setAttribute('href', full ? '#i-unfull' : '#i-full');
   if (full) {
-    void navigator.keyboard?.lock(['Escape']).catch(() => {});
+    void navigator.keyboard?.lock(['Escape', 'F11']).catch(() => {});
     if (presenting) presenting.inFull = true;
   } else {
     navigator.keyboard?.unlock();
     // as when Esc is held: 발표 모드 is on the whole screen. The news of a full
     // screen left just before may come after another 발표 모드 has started,
-    // which goes on until a full screen of its own ends. A tool of the 메모·펜
-    // mode goes first, as with Esc (주인 요청 2026-12-19): where the browser
-    // takes Esc itself, without Keyboard Lock, 발표 모드 stays in the window
-    // with the 보기 mode, and the next Esc, which comes to the page, ends it.
+    // which goes on until a full screen of its own ends. It ends in the 보기
+    // mode, as with Esc, which the browser takes itself without Keyboard Lock.
     if (!presenting?.inFull) return;
-    if (shownMode === 'markup') setMode('view');
-    else stopPresenting();
+    setMode('view');
+    stopPresenting();
   }
 });
 
@@ -1014,6 +1015,22 @@ async function addBoard(page = view.page): Promise<void> {
 
 // in 발표 모드 Alt brings its button too, which ends it as its key does
 byId('present-btn').addEventListener('click', () => (presenting ? stopPresenting() : startPresenting()));
+
+// F11 goes straight into 발표 모드 and out of it, in place of the browser's own
+// full screen, which exitFullscreen does not end; from the full screen of the
+// button it only leaves that. It is no key of 단축키: it works while
+// typing too, and with keys changed there. Without a document, or while a
+// sheet asks something, it stays the browser's.
+document.addEventListener('keydown', (event) => {
+  if (event.code !== 'F11' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+  if (!docOpen || document.querySelector('.sheet[open]')) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  if (presenting) return stopPresenting();
+  if (document.fullscreenElement) return void document.exitFullscreen().catch(() => {});
+  for (const popover of document.querySelectorAll<HTMLElement>(':popover-open')) popover.hidePopover();
+  startPresenting();
+});
 
 // Alt held in 발표 모드 (⌥ on a Mac) brings the toolbar and the sidebar over
 // the page, for the mouse, until it is let go (CSS); a menu or a sheet opened

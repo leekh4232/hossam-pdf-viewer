@@ -57,7 +57,7 @@ html,body{height:100%;margin:0}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 12px;border:1px solid var(--sep);border-radius:7px;background:var(--bg);white-space:nowrap;flex:none}
 .btn.main{border-color:transparent;background:var(--accent);color:var(--on-accent);font-weight:600}
 .btn.plain{border-color:transparent;background:transparent;color:var(--accent-text)}
-.btn:disabled{opacity:.5}
+.btn:is(:disabled,[aria-disabled=true]){opacity:.5}
 
 /* above a restricted document (S15) */
 .banner{display:flex;align-items:center;gap:10px;padding:8px 14px;border-bottom:1px solid var(--sep);background:var(--bg2);flex:none;min-width:0;anchor-name:--banner}
