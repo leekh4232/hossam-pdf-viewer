@@ -1,10 +1,10 @@
 // Toolbar popup (mockup S30): opens the PDF in this tab in the viewer, opens an
 // empty viewer for a file on this computer or a recent document, says when
 // file URL access is off, and else turns 웹 PDF 자동으로 열기 on or off; 설정
-// opens 환경 설정. Clicking the icon grants activeTab, which lets the popup
-// read this tab's address.
+// opens 환경 설정, and 도움말 opens the manual on the web. Clicking the icon
+// grants activeTab, which lets the popup read this tab's address.
 import { recentList } from './shared/recent.ts';
-import { extensionSettingsUrl, isPdfUrl, setWebAuto, sourceKind, viewerHref, webAutoOn } from './shared/source.ts';
+import { extensionSettingsUrl, HELP_URL, isPdfUrl, setWebAuto, sourceKind, viewerHref, webAutoOn } from './shared/source.ts';
 import { byId, isOn, recentRow, setOn } from './viewer/dom.ts';
 
 const VIEWER = chrome.runtime.getURL('viewer.html');
@@ -60,5 +60,10 @@ if (!fileAccess) {
 
 byId('open-options').addEventListener('click', () => {
   void chrome.runtime.openOptionsPage();
+  window.close();
+});
+
+byId('open-help').addEventListener('click', () => {
+  void chrome.tabs.create({ url: HELP_URL });
   window.close();
 });

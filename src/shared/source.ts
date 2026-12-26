@@ -43,6 +43,9 @@ export function extensionSettingsUrl(id: string): string {
   return `chrome://extensions/?id=${id}`;
 }
 
+/** The manual on the web, which 도움말 opens in a new tab. */
+export const HELP_URL = 'https://hpv.hossam.kr/help.html';
+
 function decode(text: string): string {
   try {
     return decodeURIComponent(text);

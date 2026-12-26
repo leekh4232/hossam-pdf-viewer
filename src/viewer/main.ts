@@ -15,7 +15,7 @@ import { draftOf, fingerprint, type Draft } from '../shared/kept.ts';
 import type { Opened, PageSize } from '../shared/protocol.ts';
 import { keepPlace, recentById, recentList, recentOf, remember, type Place, type Recent, type Source } from '../shared/recent.ts';
 import { DEFAULTS, KEY_ACTIONS, keyName, loadSettings, saveSetting, type Settings } from '../shared/settings.ts';
-import { extensionSettingsUrl, fileNameFromUrl, originPattern, sourceKind } from '../shared/source.ts';
+import { extensionSettingsUrl, fileNameFromUrl, HELP_URL, originPattern, sourceKind } from '../shared/source.ts';
 import { Permissions, type Feature } from './access.ts';
 import { Bookmarks } from './bookmarks.ts';
 import { Capture } from './capture.ts';
@@ -840,6 +840,7 @@ moreMenu.addEventListener('click', (event) => {
   else if (act === 'translate') void translation.run();
   else if (act === 'close') void closeDocument();
   else if (act === 'settings') void chrome.runtime.openOptionsPage();
+  else if (act === 'help') void chrome.tabs.create({ url: HELP_URL });
 });
 for (const key of document.querySelectorAll('.menu .kbd')) key.textContent = shortcut(key.textContent!);
 saveBtn.title = `저장 (${shortcut('⌘S')})`;
