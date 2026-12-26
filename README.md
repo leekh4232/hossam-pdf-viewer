@@ -275,8 +275,9 @@
 - `.github/workflows/build-and-publish.yml`이 크롬 웹 스토어에 올림. Hossam MD Viewer와 같은 방식임
 - 자동 실행: `main`에 push한 커밋 메시지에 `build`가 있을 때만 돎. 메시지에 `major`·`minor`가 있으면 그 자리, 없으면 patch로 판을 올림
 - 손으로 실행: GitHub Actions 「Build and Publish」 → 「Run workflow」에서 입력 `bump`를 고름. `none`(기본)은 판을 올리지 않고 지금 `static/manifest.json`의 판을 그대로 묶어 올림. `patch`·`minor`·`major`는 그 자리를 올림
-- 하는 일: `npm ci` → 판 올림(`package.json`·`package-lock.json`·`static/manifest.json`) → `npm run build` → `npm run zip` → `release/hossam-pdf-viewer-<판>.zip`을 Chrome Web Store API v2로 올리고 심사 요청(`scripts/publish-cws.mjs`)
-- 기록: 판을 올렸으면 `chore: release vX.Y.Z [skip ci]` 커밋을 push함. 태그 `vX.Y.Z`를 push하고(이미 있으면 그대로 둠) GitHub Release에 zip을 붙임
+- 하는 일: `npm ci` → 판 올림(`package.json`·`package-lock.json`·`static/manifest.json`) → `npm run build` → `npm run zip` → `release/hossam-pdf-viewer-<판>.zip`을 Chrome Web Store API v2로 올리고 심사 요청(`scripts/publish-cws.mjs`). 한 번에 하나씩만 돎
+- 기록: 스토어에 올리기 전에 `chore: release vX.Y.Z [skip ci]` 커밋(판을 올렸을 때)과 태그 `vX.Y.Z`(이미 있으면 그대로 둠)를 한 번에 push함. 그동안 `main`이 바뀌어 push가 거절되면 스토어에 올리지 않고 멈춤. 스토어까지 끝나면 GitHub Release에 zip을 붙임
+- 스토어가 올리기나 심사 요청을 받지 않으면 판 올림 커밋을 되돌리는 커밋을 push하고 새로 붙인 태그를 지움. 다시 돌리기 전에 「Chrome Web Store manage」의 `status`로 스토어 상태를 봄
 - 저장소 Settings → Secrets and variables → Actions에 비밀값 3개가 있어야 스토어에 올림. 없으면 스토어 단계만 건너뛰고 경고를 남기며 Release는 만듦
   - `CWS_PUBLISHER_ID`: 개발자 대시보드 Publisher → Settings의 게시자 ID
   - `CWS_EXTENSION_ID`: 스토어 항목 ID(32자)

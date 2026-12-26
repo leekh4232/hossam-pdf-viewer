@@ -18,6 +18,8 @@ on:
 jobs:
   build-and-publish:
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, 'build')
+    # One release at a time; a waiting one starts from what the last one pushed.
+    concurrency: release
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -26,6 +28,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          ref: main
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -83,7 +87,31 @@ jobs:
           path: release/hossam-pdf-viewer-${{ steps.pkg.outputs.version }}.zip
           if-no-files-found: error
 
+      # Before the store, where a version cannot be taken back: when main has
+      # moved on, this push is refused and nothing is submitted. Then run the job again.
+      - name: Commit and tag version
+        id: tag
+        env:
+          VERSION: ${{ steps.pkg.outputs.version }}
+        run: |
+          refs=()
+          if [ "${{ steps.pkg.outputs.bumped }}" = true ]; then
+            git add package.json package-lock.json static/manifest.json
+            git commit -m "chore: release v$VERSION [skip ci]"
+            refs+=(HEAD:main)
+          fi
+          # a version packed again as it is keeps the tag it already has
+          if ! git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null; then
+            git tag "v$VERSION"
+            refs+=("v$VERSION")
+            echo "tagged=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "${#refs[@]}" -gt 0 ]; then
+            git push --atomic origin "${refs[@]}"
+          fi
+
       - name: Publish to Chrome Web Store
+        id: store
         if: env.HAS_CWS == 'true'
         env:
           CWS_PUBLISHER_ID: ${{ secrets.CWS_PUBLISHER_ID }}
@@ -91,24 +119,32 @@ jobs:
           CWS_SERVICE_ACCOUNT_KEY: ${{ secrets.CWS_SERVICE_ACCOUNT_KEY }}
         run: node scripts/publish-cws.mjs "release/hossam-pdf-viewer-${{ steps.pkg.outputs.version }}.zip"
 
-      - name: Skip store publish
-        if: env.HAS_CWS != 'true'
-        run: echo "::warning::CWS_SERVICE_ACCOUNT_KEY is not set, so the Chrome Web Store step was skipped. The zip is still attached to the GitHub Release."
-
-      - name: Commit and tag version
+      # A version the store refused would leave its number and tag behind.
+      - name: Take the version back
+        if: failure() && steps.store.outcome == 'failure'
         env:
           VERSION: ${{ steps.pkg.outputs.version }}
         run: |
+          refs=()
           if [ "${{ steps.pkg.outputs.bumped }}" = true ]; then
-            git add package.json package-lock.json static/manifest.json
-            git commit -m "chore: release v$VERSION [skip ci]"
-            git push origin HEAD:main
+            release=$(git rev-parse HEAD)
+            git fetch origin main
+            git checkout --detach FETCH_HEAD
+            git revert --no-commit "$release"
+            git commit -m "chore: take back v$VERSION, which the store did not take [skip ci]"
+            refs+=(HEAD:main)
           fi
-          # a version packed again as it is keeps the tag it already has
-          if ! git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" > /dev/null; then
-            git tag "v$VERSION"
-            git push origin "v$VERSION"
+          if [ "${{ steps.tag.outputs.tagged }}" = true ]; then
+            refs+=(":refs/tags/v$VERSION")
           fi
+          if [ "${#refs[@]}" -gt 0 ]; then
+            git push --atomic origin "${refs[@]}"
+          fi
+          echo "::error::The Chrome Web Store did not take v$VERSION. Look at the item with the Chrome Web Store manage workflow before running this again."
+
+      - name: Skip store publish
+        if: env.HAS_CWS != 'true'
+        run: echo "::warning::CWS_SERVICE_ACCOUNT_KEY is not set, so the Chrome Web Store step was skipped. The zip is still attached to the GitHub Release."
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
