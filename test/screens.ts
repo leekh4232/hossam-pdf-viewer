@@ -2918,6 +2918,118 @@ try {
       await tab.locator('body[data-present]').waitFor({ state: 'detached', timeout: 5_000 });
     }));
 
+  await check('빠르게 그은 글자 맞춤 형광펜', () =>
+    withOpen(bookletPdf(3), 3, async (tab) => {
+      const marks = tab.locator('.page').first().locator('.layer.annots .hit');
+      await tab.click('#modes [data-mode=markup]');
+      await tab.click('#strip [data-tool=marker]');
+      const at = await firstPageAt(tab);
+      const [from, to] = [at(80, 146), at(400, 146)];
+      // the whole drag comes before the worker answers its first move
+      await tab.evaluate(
+        ([from, to]) => {
+          const on = document.elementFromPoint(from[0], from[1])!;
+          const send = (kind: string, [clientX, clientY]: number[]) => {
+            const how = { clientX, clientY, bubbles: true, cancelable: true, detail: 1, pointerId: 1, isPrimary: true, buttons: 1 };
+            on.dispatchEvent(kind.startsWith('pointer') ? new PointerEvent(kind, how) : new MouseEvent(kind, how));
+          };
+          send('pointerdown', from);
+          send('mousedown', from);
+          for (let i = 1; i <= 4; i++) send('mousemove', [from[0] + ((to[0] - from[0]) * i) / 4, from[1]]);
+          send('mouseup', to);
+          send('pointerup', to);
+        },
+        [from, to],
+      );
+      await waitForCount(marks, 1);
+      const { width } = await boxOf(marks.first());
+      assert.ok(width > (to[0] - from[0]) * 0.9, `marked ${width} of ${to[0] - from[0]}`);
+    }));
+
+  await check('크기가 섞인 문서의 발표 모드', () =>
+    withOpen(squaresPdf([{ width: 595, height: 842 }, { width: 842, height: 595 }, { width: 300, height: 300 }]), 3, async (tab) => {
+      await tab.keyboard.press('f');
+      await tab.locator('body[data-present]').waitFor();
+      for (const key of ['', 'ArrowRight', 'ArrowRight', 'ArrowLeft']) {
+        if (key) await tab.keyboard.press(key);
+        await tab.waitForTimeout(100);
+        const filled = await tab.evaluate(() => {
+          const [room, shown] = ['#main', '.page.shown'].map((name) => document.querySelector(name)!.getBoundingClientRect());
+          return Math.max(shown.width / room.width, shown.height / room.height);
+        });
+        assert.ok(filled > 0.9 && filled <= 1.001, `after ${key || 'the start'} the page fills ${filled}`);
+      }
+    }));
+
+  await check('한글 조합 중의 Esc와 Enter', () =>
+    withOpen(bookletPdf(3), 3, async (tab) => {
+      /** A key that ends a Korean letter being put together, as the browser tells of it. */
+      const composing = (key: string) =>
+        tab.evaluate((key) => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, isComposing: true, bubbles: true, cancelable: true })), key);
+      await tab.keyboard.press('Control+f');
+      await tab.locator('#find-box input').fill('compost');
+      await composing('Escape');
+      assert.ok(await tab.locator('#find-box').isVisible());
+      const look = await tab.locator('#find-box input').evaluate((input) => [getComputedStyle(input, '::placeholder').color, getComputedStyle(document.querySelector('#doc-sub')!).color]);
+      assert.equal(look[0], look[1]); // as dark as the other small text
+      await tab.keyboard.press('Escape');
+      await tab.locator('#find-box').waitFor({ state: 'hidden' });
+      await tab.click('#modes [data-mode=markup]');
+      await tab.click('#strip [data-tool=note]');
+      const at = await firstPageAt(tab);
+      await tab.mouse.click(...at(300, 200));
+      const note = tab.locator('.note-pop textarea');
+      await note.fill('한글');
+      await composing('Escape');
+      assert.ok(await note.isVisible());
+      await tab.keyboard.press('Escape');
+      await note.waitFor({ state: 'detached' });
+    }));
+
+  await check('설정과 서명을 저장하지 못할 때, 도구를 처음 값으로 되돌릴 때', () =>
+    withOpen(bookletPdf(3), 3, async (tab) => {
+      const options = await newPage(context, 'options');
+      /** Has the store refuse what `page` writes, as a full disk does. */
+      const full = (page: Page) =>
+        page.evaluate(() => {
+          IDBObjectStore.prototype.put = () => {
+            throw new DOMException('full', 'QuotaExceededError');
+          };
+        });
+      try {
+        const thickness = () => tab.locator('#pens [aria-pressed=true]').first().getAttribute('title');
+        await tab.click('#modes [data-mode=markup]');
+        await tab.click('#strip [data-tool=pen]');
+        const swatches = tab.locator('#strip > .sw');
+        const picked = () => swatches.evaluateAll((all) => all.findIndex((one) => one.getAttribute('aria-pressed') === 'true'));
+        const [color, first] = [await picked(), await thickness()];
+        await swatches.nth(color === 0 ? 1 : 0).click();
+        await tab.waitForTimeout(800);
+        await options.goto(`chrome-extension://${id}/options.html`);
+        await options.getByRole('tab', { name: '펜과 메모' }).click();
+        await options.click('#reset-tools');
+        await options.waitForTimeout(200);
+        await tab.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+        await tab.waitForTimeout(300);
+        assert.equal(await picked(), color);
+        assert.equal(await thickness(), first);
+
+        await full(options);
+        await options.click('#remember-tools');
+        await options.waitForFunction(() => document.querySelector('#toast span')?.textContent?.startsWith('설정을 저장하지 못했습니다'), null, { timeout: 3_000 });
+        await shot(options, 'options-full');
+        await full(tab);
+        await tab.click('#sign-btn');
+        const pad = await boxOf(tab.locator('.sheet .pad'));
+        await drag(tab, [pad.x + 40, pad.y + 40], [pad.x + 160, pad.y + 60]);
+        await tab.locator('.sheet').getByRole('button', { name: '저장하고 넣기' }).click();
+        await waitForCount(tab.locator('.page').first().locator('.layer.annots .hit'), 1);
+        await tab.waitForFunction(() => document.querySelector('#toast span')?.textContent?.startsWith('서명을 문서에 넣었지만'), null, { timeout: 3_000 });
+      } finally {
+        await options.close();
+      }
+    }));
+
   await check('웹 PDF 자동으로 열기와 멈춘 서버', async () => {
     const { context, id } = await launch(await buildAllowing('http://*/*', 'https://*/*'));
     // the background hears of addresses once it has started
