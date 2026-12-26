@@ -75,6 +75,28 @@ test('notes, drawings and shapes stay through every way of writing a damaged fil
   }
 });
 
+test('a note stays while the damage lies on a page read only after it, by turning to it, by find or by the small pages', () => {
+  const file = bookletPdf(30);
+  const doc = new mupdf.PDFDocument(file);
+  const contents = doc.findPage(24).get('Contents').asIndirect();
+  doc.destroy();
+  const looks: Record<string, () => void> = {
+    turning: () => Array.from({ length: 27 }, (_, i) => engine.render(i, 1)),
+    find: () => Array.from({ length: 30 }, (_, i) => engine.find(i, 'soil', { matchCase: false, wholeWord: false })),
+    'small pages': () => Array.from({ length: 30 }, (_, i) => engine.render(i, 0.2)),
+    nothing: () => {},
+  };
+  for (const [name, look] of Object.entries(looks)) {
+    engine.open(misplaced(file, contents));
+    engine.change(NOTE);
+    look();
+    assert.equal(engine.overlay(0).annots.length, 1, `${name}, the open document`);
+    assert.deepEqual(reopened(engine.save(null, false), kinds)[0], ['Text'], `${name}, saved`);
+    assert.equal(engine.undo(false).history.undo, false, name);
+    assert.equal(engine.overlay(0).annots.length, 0, `${name}, undone`);
+  }
+});
+
 test('page changes stay in a damaged file, and a damaged file goes whole into another', () => {
   for (const n of objects(booklet)) {
     const file = misplaced(booklet, n);
