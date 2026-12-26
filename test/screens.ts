@@ -3432,6 +3432,22 @@ try {
       assert.equal(await tab.locator('#main').evaluate((main) => main.scrollTop), top);
     }));
 
+  await check('문서를 열자마자 넣은 북마크', async () => {
+    await inTab(async (tab) => {
+      // the numbers of the pages come late, as from a busy worker
+      await tab.evaluate(() => {
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message: { type?: string }, ...rest: []) {
+          setTimeout(() => post.call(this, message, ...rest), message.type === 'pageRefs' ? 1000 : 0);
+        };
+      });
+      await openFile(tab, 'early.pdf', ownPdf());
+      await tab.click('#tab-bookmarks');
+      await tab.locator('#bookmark-list li.add button').click();
+      await waitForCount(rowsOf(tab), 1);
+    });
+  });
+
   await check('좁은 창의 도구 줄', () =>
     withOpen(bookletPdf(3), 3, async (tab) => {
       await tab.click('#modes [data-mode=markup]');

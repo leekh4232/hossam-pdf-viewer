@@ -33,6 +33,8 @@ export class Bookmarks {
   private marks: Mark[] = [];
   /** Each page's object number, in page order. */
   private refs: number[] = [];
+  /** Settles when `refs` tells the pages the document has now. */
+  private asking: Promise<unknown> = Promise.resolve();
   /** The page being read. */
   private page = 0;
   /** The bookmark being dragged, by its place in `marks`; -1 for none. */
@@ -48,7 +50,7 @@ export class Bookmarks {
       const target = event.target as Element;
       const li = target.closest<HTMLElement>('li');
       if (!li) return;
-      if (li.classList.contains('add')) this.add();
+      if (li.classList.contains('add')) void this.add();
       else if (target.closest('.del')) this.remove(Number(li.dataset.i));
       else if (target.closest('.go')) this.go(Number(li.dataset.page));
     });
@@ -88,7 +90,9 @@ export class Bookmarks {
   async show(doc: number, id: string, name: string, draft?: DraftPages): Promise<void> {
     this.clear();
     this.doc = doc;
-    const [refs, stored] = await Promise.all([this.worker.request('pageRefs', doc, {}).catch(() => []), bookmarksOf(id).catch(() => [])]);
+    const asking = Promise.all([this.worker.request('pageRefs', doc, {}).catch(() => []), bookmarksOf(id).catch(() => [])]);
+    this.asking = asking;
+    const [refs, stored] = await asking;
     if (doc !== this.doc) return;
     this.refs = refs;
     const fileRefs = draft ? Array.from({ length: draft.count }, (_, page) => -1 - page) : refs;
@@ -107,7 +111,9 @@ export class Bookmarks {
   /** After a change of the pages, or one taken back: each bookmark goes with its page. */
   async repaged(): Promise<void> {
     const doc = this.doc;
-    const refs = await this.worker.request('pageRefs', doc, {}).catch(() => null);
+    const asking = this.worker.request('pageRefs', doc, {}).catch(() => null);
+    this.asking = asking;
+    const refs = await asking;
     if (!refs || doc !== this.doc) return;
     this.refs = refs;
     this.paint();
@@ -175,10 +181,13 @@ export class Bookmarks {
   }
 
   /** 이 쪽에 북마크 추가: the page being read gets a bookmark, named after its part of the outline; a page has one at most. */
-  private add(): void {
-    const ref = this.refs[this.page];
+  private async add(): Promise<void> {
+    const { doc, page } = this;
+    await this.asking; // pressed as soon as the document shows, it waits for the pages
+    if (doc !== this.doc) return;
+    const ref = this.refs[page];
     if (ref === undefined || this.marks.some((mark) => mark.ref === ref)) return;
-    this.marks.push({ ref, title: this.titleAt(this.page) || `${this.page + 1}쪽` });
+    this.marks.push({ ref, title: this.titleAt(page) || `${page + 1}쪽` });
     this.changed();
   }
 
