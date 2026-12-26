@@ -13,9 +13,9 @@ export async function signatures(): Promise<Signature[]> {
   return all.sort((a, b) => b.savedAt - a.savedAt);
 }
 
-export async function saveSignature(strokes: Point[][]): Promise<Signature> {
+export function signatureOf(strokes: Point[][]): Signature {
   const [x0, y0, x1, y1] = bounds(strokes.flat());
-  const signature: Signature = {
+  return {
     id: crypto.randomUUID(),
     strokes: strokes.map((stroke) => stroke.map(([x, y]): Point => [x - x0, y - y0])),
     // a signature that is one dot or one straight line still has some size
@@ -23,8 +23,10 @@ export async function saveSignature(strokes: Point[][]): Promise<Signature> {
     height: Math.max(1, y1 - y0),
     savedAt: Date.now(),
   };
+}
+
+export async function saveSignature(signature: Signature): Promise<void> {
   await write('signatures', (saved) => saved.put(signature));
-  return signature;
 }
 
 export async function deleteSignature(id: string): Promise<void> {

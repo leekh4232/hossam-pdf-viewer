@@ -21,7 +21,7 @@ import { showFields } from './forms.ts';
 import { PX_PER_PT } from './geometry.ts';
 import { place, placeAt, points, type PageView } from './pages.ts';
 import type { TextSelection } from './select.ts';
-import { deleteSignature, saveSignature, signatures, type Signature } from './signatures.ts';
+import { deleteSignature, saveSignature, signatureOf, signatures, type Signature } from './signatures.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 type TextTool = 'hl' | 'ul' | 'st';
@@ -1174,7 +1174,11 @@ export class Markup {
       });
       const del = iconButton('x', '이 서명 지우기');
       del.addEventListener('click', async () => {
-        await deleteSignature(signature.id);
+        try {
+          await deleteSignature(signature.id);
+        } catch {
+          return showToast('서명을 지우지 못했습니다');
+        }
         item.remove();
         counted();
       });
@@ -1195,7 +1199,10 @@ export class Markup {
           main: true,
           run: async () => {
             if (!strokes.length) return false; // nothing drawn yet
-            await this.putSignature(await saveSignature(strokes));
+            const signature = signatureOf(strokes);
+            const kept = await saveSignature(signature).then(() => true, () => false);
+            await this.putSignature(signature);
+            if (!kept) showToast('서명을 문서에 넣었지만 다음에 쓰도록 저장하지는 못했습니다');
           },
         },
       ],

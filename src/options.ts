@@ -6,7 +6,7 @@
 import { bookmarkList, draftList, dropDraft, keepBookmarks } from './shared/kept.ts';
 import { DEFAULTS, KEY_ACTIONS, keyName, loadSettings, MAX_COLORS, saveSetting, SHORTCUT_KEYS, SWATCHES, type Settings } from './shared/settings.ts';
 import { setWebAuto, webAutoOn } from './shared/source.ts';
-import { byId, icon, isOn, sayError, setOn } from './viewer/dom.ts';
+import { byId, icon, isOn, sayError, setOn, showToast } from './viewer/dom.ts';
 import { ago, sizeLabel } from './viewer/save.ts';
 
 const { version } = chrome.runtime.getManifest();
@@ -27,19 +27,24 @@ nav.addEventListener('click', (event) => {
 
 const settings = await loadSettings();
 
+/** Keeps setting `id`, and says so when the browser could not. */
+function keep<K extends keyof Settings>(id: K, value: Settings[K]): void {
+  saveSetting(id, value).catch(() => showToast('설정을 저장하지 못했습니다. 디스크에 빈 공간이 있는지 확인해 주세요.'));
+}
+
 /** A switch that keeps setting `id`. */
 function switchFor(button: HTMLElement, id: 'fileRedirect' | 'rememberTools' | 'drafts'): void {
   setOn(button, settings[id]);
   button.addEventListener('click', () => {
     setOn(button, !isOn(button));
-    void saveSetting(id, isOn(button));
+    keep(id, isOn(button));
   });
 }
 
 /** A list that keeps setting `id`. */
 function choiceFor<K extends 'layout' | 'side' | 'saveTo'>(select: HTMLSelectElement, id: K): void {
   select.value = settings[id];
-  select.addEventListener('change', () => void saveSetting(id, select.value as Settings[K]));
+  select.addEventListener('change', () => keep(id, select.value as Settings[K]));
 }
 
 switchFor(byId('file-redirect'), 'fileRedirect');
@@ -48,10 +53,10 @@ switchFor(byId('drafts'), 'drafts');
 choiceFor(byId<HTMLSelectElement>('layout'), 'layout');
 choiceFor(byId<HTMLSelectElement>('side'), 'side');
 choiceFor(byId<HTMLSelectElement>('save-to'), 'saveTo');
-byId('reset-tools').addEventListener('click', () => void saveSetting('tools', null));
+byId('reset-tools').addEventListener('click', () => keep('tools', null));
 const fadeSeconds = byId<HTMLSelectElement>('fade-seconds');
 fadeSeconds.value = String(settings.fadeSeconds);
-fadeSeconds.addEventListener('change', () => void saveSetting('fadeSeconds', Number(fadeSeconds.value)));
+fadeSeconds.addEventListener('change', () => keep('fadeSeconds', Number(fadeSeconds.value)));
 
 // ---------- the colors of the pen and the marker ----------
 
@@ -61,9 +66,9 @@ const MORE_COLORS = [...SWATCHES.map(([, hex]) => hex), '#ff9500', '#af52de', '#
 /** The color list of setting `id` in `box`, whose colors are changed, taken out and added to; gives what sets it back to the first list. */
 function colorList(box: HTMLElement, id: 'penColors' | 'markerColors', name: string): () => void {
   let colors = settings[id];
-  const keep = (next: string[]) => {
+  const use = (next: string[]) => {
     colors = next;
-    void saveSetting(id, colors);
+    keep(id, colors);
     show();
   };
   const show = () => {
@@ -72,22 +77,22 @@ function colorList(box: HTMLElement, id: 'penColors' | 'markerColors', name: str
         const chip = Object.assign(document.createElement('span'), { className: 'chip' });
         const input = Object.assign(document.createElement('input'), { type: 'color', value: hex });
         input.setAttribute('aria-label', `${name} ${i + 1}`);
-        input.addEventListener('change', () => keep(colors.with(i, input.value)));
+        input.addEventListener('change', () => use(colors.with(i, input.value)));
         // a list keeps one color at least
         const out = Object.assign(document.createElement('button'), { type: 'button', className: 'x', title: '빼기', hidden: colors.length === 1 });
         out.setAttribute('aria-label', `${name} ${i + 1} 빼기`);
         out.append(icon('x'));
-        out.addEventListener('click', () => keep(colors.toSpliced(i, 1)));
+        out.addEventListener('click', () => use(colors.toSpliced(i, 1)));
         chip.append(input, out);
         return chip;
       }),
     );
     const add = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: '색 더하기', disabled: colors.length >= MAX_COLORS });
-    add.addEventListener('click', () => keep([...colors, MORE_COLORS.find((hex) => !colors.includes(hex))!]));
+    add.addEventListener('click', () => use([...colors, MORE_COLORS.find((hex) => !colors.includes(hex))!]));
     box.append(add);
   };
   show();
-  return () => keep(DEFAULTS[id]);
+  return () => use(DEFAULTS[id]);
 }
 
 const resets = [colorList(byId('pen-colors'), 'penColors', '펜 색'), colorList(byId('marker-colors'), 'markerColors', '형광펜 색')];
@@ -157,7 +162,7 @@ for (const [action, name] of KEY_ACTIONS) {
       sayError(keyError, `${keyName(code)} 키는 이미 「${other[1]}」에 쓰고 있습니다`);
     } else if (!keys.includes(code)) {
       shortcuts[action] = code ? keys.toSpliced(i, 1, code) : keys.toSpliced(i, 1);
-      void saveSetting('shortcuts', { ...shortcuts });
+      keep('shortcuts', { ...shortcuts });
     }
     show(i);
   };
@@ -168,7 +173,7 @@ for (const [action, name] of KEY_ACTIONS) {
 }
 byId('reset-keys').addEventListener('click', () => {
   Object.assign(shortcuts, DEFAULTS.shortcuts);
-  void saveSetting('shortcuts', { ...shortcuts });
+  keep('shortcuts', { ...shortcuts });
   sayError(keyError, '');
   for (const show of showKeys) show();
 });
