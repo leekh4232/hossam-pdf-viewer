@@ -1128,4 +1128,4 @@ const file = params.get('file');
 const recent = params.get('recent');
 if (file) void openUrl(file);
 else if (recent) void recentById(recent).then((entry) => (entry ? openRecent(entry) : showEmpty()), () => showEmpty());
-else showEmpty();
+else if (!openCount) showEmpty(); // a file may have been dropped while the settings were read
