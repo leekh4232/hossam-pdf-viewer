@@ -403,14 +403,17 @@ function lines(page: mupdf.StructuredText): Glyph[][] {
   return all;
 }
 
+/** What goes on the letter before it once letters are taken apart: the vowels and final consonants of Korean, accents, and the voicing marks of Japanese. */
+const JOINS = /[\u1160-\u11ff\u0300-\u036f\u3099\u309a]/;
 const isWordChar = (c: string | undefined) => c !== undefined && /[\p{L}\p{N}_]/u.test(c);
 
 /**
  * Every match of `needle` on page `index`. A match does not run from one line
  * into the next; mupdf's own search does, but it gives no words around a match.
+ * Letters are compared taken apart, as a PDF made on a Mac may hold Korean.
  */
 export function find(index: number, needle: string, { matchCase, wholeWord }: FindOptions): FindHit[] {
-  const fold = (s: string) => (matchCase ? s : s.toLowerCase());
+  const fold = (s: string) => (matchCase ? s : s.toLowerCase()).normalize('NFD');
   const wanted = fold(needle);
   if (!wanted) return [];
   // The plain text, folded character by character as the lines are below, tells
@@ -428,6 +431,7 @@ export function find(index: number, needle: string, { matchCase, wholeWord }: Fi
       for (let k = 0; k < f.length; k++) charAt.push(i);
     });
     for (let at = folded.indexOf(wanted); at >= 0; at = folded.indexOf(wanted, at + wanted.length)) {
+      if (JOINS.test(folded[at + wanted.length] ?? '')) continue; // 가 is not in 각
       const first = charAt[at];
       const last = charAt[at + wanted.length - 1];
       if (wholeWord && (isWordChar(line[first - 1]?.c) || isWordChar(line[last + 1]?.c))) continue;

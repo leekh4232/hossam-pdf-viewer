@@ -48,6 +48,18 @@ export function squaresPdf(pages: PageSpec[] = [A4, { width: 842, height: 595 }]
   return makePdf(pages, (i, { height }) => `0 0 1 rg 100 100 200 200 re f BT /F1 24 Tf 72 ${height - 72} Td ${pdfString(`Page ${i + 1}`)} Tj ET`, saveOptions);
 }
 
+/** A page of A4 that says 한글 각도 with its letters taken apart into vowels and consonants, as macOS writes names. */
+export function apartPdf(): Uint8Array<ArrayBuffer> {
+  const letters = '한글 각도'.normalize('NFD');
+  const codes = [...letters].map((_, i) => String.fromCharCode(65 + i)).join('');
+  return makePdf([A4], (_, { height }) => `BT /F1 24 Tf 72 ${height - 72} Td ${pdfString(codes)} Tj ET`, '', (doc) => {
+    const hex = (text: string) => [...text].map((c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+    const names = [...letters].map((letter, i) => `<${(65 + i).toString(16)}> <${hex(letter)}>`).join('\n');
+    const map = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Apart def /CMapType 2 def\n1 begincodespacerange <00> <ff> endcodespacerange\n${letters.length} beginbfchar\n${names}\nendbfchar\nendcmap end end`;
+    doc.findPage(0).get('Resources', 'Font', 'F1').put('ToUnicode', doc.addStream(map, {}));
+  });
+}
+
 const SECTIONS = ['Getting started', 'Soil and compost', 'Watering', 'Crops by season', 'Tools', 'Pests', 'Harvest', 'Notes'];
 const SENTENCES = [
   'A single planter box on a balcony is enough to start a small vegetable garden.',

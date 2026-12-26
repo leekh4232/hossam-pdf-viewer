@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, LINKS, notPdf, scanPdf, squaresPdf } from './fixtures.ts';
+import { apartPdf, bookletPdf, LINKS, notPdf, scanPdf, squaresPdf } from './fixtures.ts';
 
 after(() => engine.close());
 
@@ -88,6 +88,15 @@ test('find gives each match with the words around it', () => {
   const [x0, y0, x1, y1] = hits[0].rect;
   assert.ok(x0 > 72 && x1 > x0 && y1 > y0 && y0 > 150, `rect ${hits[0].rect}`);
   assert.equal(engine.find(0, 'COMPOST', { matchCase: true, wholeWord: false }).length, 0);
+});
+
+test('find finds Korean written as whole letters in a page that has them taken apart, and a letter only whole', () => {
+  engine.open(apartPdf());
+  const find = (needle: string) => engine.find(0, needle, { matchCase: true, wholeWord: false });
+  assert.deepEqual(find('한글').map(({ match }) => match.normalize('NFC')), ['한글']);
+  assert.equal(find('각도'.normalize('NFD')).length, 1);
+  assert.equal(find('각').length, 1);
+  assert.equal(find('가').length, 0);
 });
 
 test('find by whole word skips a match inside a longer word', () => {
