@@ -470,7 +470,7 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
   // checked before the worker gets the data: the worker keeps one document,
   // and it has to be the one the latest open asked for
   if (ticket !== openCount) return;
-  if (!data) return cannotOpen(name, `「${name}」를 읽지 못했습니다`, unreadable);
+  if (!data) return cannotOpen(name, `「${name}」 파일을 읽지 못했습니다`, unreadable);
   // read before the bytes go to the worker, which takes them
   const id = await fingerprint(data);
   const [draft, entry] = await Promise.all([draftOf(id).catch(() => undefined), recentOf(source).catch(() => undefined)]);
@@ -641,7 +641,7 @@ function cannotOpen(name: string, title: string, text: string): void {
 
 /** A file that is not a PDF or is damaged (S28). */
 function showBroken(name: string): void {
-  cannotOpen(name, `「${name}」를 열 수 없습니다`, '파일이 손상됐거나 PDF가 아닙니다. 파일을 만든 프로그램에서 PDF로 다시 저장해 보세요.');
+  cannotOpen(name, `「${name}」 파일을 열 수 없습니다`, '파일이 손상됐거나 PDF가 아닙니다. 파일을 만든 프로그램에서 PDF로 다시 저장해 보세요.');
 }
 
 function engineFailed(): void {

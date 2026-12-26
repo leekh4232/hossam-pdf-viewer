@@ -48,6 +48,9 @@ type Place = { page: number; after: boolean };
 /** The place between pages `place` is, counted from 0 before the first page. */
 const placeIndex = ({ page, after }: Place) => page + (after ? 1 : 0);
 
+/** For a file moved, deleted or shut to the viewer since it was picked. */
+const UNREADABLE = '파일을 읽지 못했습니다. 옮기거나 지웠을 수 있습니다';
+
 export class Organizer {
   private readonly worker: PdfWorker;
   private readonly edits: Edits;
@@ -289,12 +292,15 @@ export class Organizer {
 
   private async pickFile(at: number): Promise<void> {
     const [handle] = await window.showOpenFilePicker({ types: PDF_TYPES }).catch(() => []);
-    if (handle) await this.insertFile(await handle.getFile(), at);
+    const file = await handle?.getFile().catch(() => null);
+    if (file) await this.insertFile(file, at);
+    else if (handle) showToast(UNREADABLE);
   }
 
   /** Puts the pages of `file` in at the place `at`, asking for its passwords when it has them. */
   private async insertFile(file: File, at: number): Promise<void> {
-    const data = await file.arrayBuffer();
+    const data = await file.arrayBuffer().catch(() => null);
+    if (!data) return showToast(UNREADABLE);
     const put = (password: string) => this.request('insert', { at, data, password });
     const result = await put('');
     if (result) this.inserted(file.name, at, result, put);
@@ -310,13 +316,13 @@ export class Organizer {
       return;
     }
     if (result.reason === 'broken') {
-      showSheet({ icon: 'warn', title: `「${name}」를 넣을 수 없습니다`, text: '파일이 손상됐거나 PDF가 아닙니다.', actions: [{ label: '닫기' }] });
+      showSheet({ icon: 'warn', title: `「${name}」 파일을 넣을 수 없습니다`, text: '파일이 손상됐거나 PDF가 아닙니다.', actions: [{ label: '닫기' }] });
       return;
     }
     const owner = result.reason === 'denied';
     askPassword({
       icon: 'lock',
-      title: owner ? `「${name}」은 글 복사가 막혀 있습니다` : `「${name}」에 암호가 걸려 있습니다`,
+      title: owner ? `「${name}」 파일은 글 복사가 막혀 있습니다` : `「${name}」에 암호가 걸려 있습니다`,
       text: owner ? '파일을 만든 사람이 막아 두어 이 파일의 쪽은 넣을 수 없습니다. 이 파일의 소유자 암호를 넣으면 넣을 수 있습니다.' : '이 파일의 쪽을 넣으려면 파일을 열 암호를 넣어 주세요.',
       label: owner ? '소유자 암호' : '열기 암호',
       submit: '넣기',
