@@ -9,6 +9,5 @@
 이 저장소에서 세 곳은 아래와 같음
 
 - README.md: 저장소 맨 위의 `README.md`. 없으면 새로 씀
-- 앱 소개용 웹 페이지: 자리와 주소는 주인이 정함(`DESIGN.md` 「정해지지 않은 것」). 없으면 새로 씀
-  - 참고: 주인의 다른 앱은 저장소 `main` 가지의 `docs/` 폴더를 GitHub Pages로 씀
+- 앱 소개용 웹 페이지: https://hossam.kr/apps/hossam-pdf-viewer/ , 원본은 [hossam-main](https://github.com/leekh4232/hossam-main) 저장소의 `apps/hossam-pdf-viewer/` 폴더(2026-12-26에 이 저장소의 `docs/`에서 옮김)
 - 블로그의 HossamApps 페이지: https://blog.hossam.kr/apps/ , 원본은 `hossam-blog` 저장소 `blog` 가지의 `_data/apps.yml`에 있는 「Hossam PDF Viewer」 카드와 카드 그림 `assets/img/apps/hossam-pdf-viewer.jpg`(1600x840 jpg). 카드가 없으면 새로 만듦

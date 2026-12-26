@@ -81,13 +81,13 @@ Hossam PDF Viewer는 크롬에서 PDF를 읽으면서 메모하고 펜으로 판
 - 스크린숏(필수): 1장 이상 5장까지, 1280x800 또는 640x400, 네모 모서리에 여백 없이 꽉 채움. 1280x800을 권장함
   - `store/screenshots/`에 1280x800 PNG를 찍어 둠(출시 준비 묶음, `npm run store-shots`). 주인이 보고 확정함
   - 상세 설명 「주요 기능」의 읽기, 메모, 펜, 발표, 쪽 관리 줄에 한 장씩 맞춰 이 차례로 올림: `01-reading.png`(찾기), `02-notes.png`(메모와 주석 목록), `03-pen.png`(펜 판서), `04-present.png`(발표 모드), `05-pages.png`(쪽 관리)
-  - 소개 페이지의 그림(`docs/assets/*.jpg`)은 1040x600이라 그대로 쓰지 않음
+  - 소개 페이지의 그림(`apps/hossam-pdf-viewer/assets/*.jpg`)은 1040x600이라 그대로 쓰지 않음
 - 작은 홍보 타일 440x280(선택): `store/promo/small-440x280-c.png`(남보라 바탕, 2026-12-19 주인이 시안 세 장 가운데 고름). 원본은 `store/promo/small-440x280.html`의 `#c`이고, 대시보드에는 주인이 직접 올리기로 함. 공식 문서에 「작은 홍보 그림이 없는 확장은 있는 확장 뒤에 보인다」고 적혀 있음. 글자를 피하고 채도 높은 색으로 꽉 채우라고 권함
 - 마키 홍보 타일 1400x560(선택), YouTube 동영상(선택)
 
 ### 추가 칸
 
-- 홈페이지 URL: `https://hpv.hossam.kr`. manifest `homepage_url`도 같은 주소임
+- 홈페이지 URL: `https://hpv.hossam.kr`(스토어에 넣은 주소). 2026-12-26부터 https://hossam.kr/apps/hossam-pdf-viewer/ 로 넘어가며 manifest `homepage_url`은 새 주소임
   - DESIGN.md 기준 GitHub Pages와 `CNAME`은 아직 설정 전임. 제출 전에 주소가 열려야 함
 - 지원 URL: `https://github.com/leekh4232/hossam-pdf-viewer/issues`. 저장소를 공개한 뒤에 넣음. 비워 두면 스토어의 기본 지원 화면만 씀
 - 공식 URL: Search Console에서 소유를 인증한 사이트만 고를 수 있는 선택 칸. hossam.kr 인증 여부는 주인이 대시보드에서 봄
@@ -164,7 +164,7 @@ manifest의 'wasm-unsafe-eval'은 확장 패키지 안에 들어 있는 PDF 엔�
 | 사용자 활동 | 단축키와 펜 입력을 그 자리에서 쓰기만 하고 기록하지 않음 | 체크 안 함 |
 | 개인 식별 정보, 건강, 금융, 개인 통신, 위치 | 따로 다루지 않음. 문서 안에 든 내용은 웹사이트 콘텐츠로 봄 | 체크 안 함 |
 
-- 주인 결정(2026-12-19): 위 세 항목 체크. 개인정보처리방침(`docs/privacy.html`) 「기기 안에서만 다루는 정보」 절에 같은 세 항목을 기기 안에서만 다룬다고 적음. 대시보드에 밝힌 것은 사용자에게 보이고 개인정보처리방침과 맞아야 한다고 공식 문서에 적혀 있음
+- 주인 결정(2026-12-19): 위 세 항목 체크. 개인정보처리방침(`apps/hossam-pdf-viewer/privacy.html`) 「기기 안에서만 다루는 정보」 절에 같은 세 항목을 기기 안에서만 다룬다고 적음. 대시보드에 밝힌 것은 사용자에게 보이고 개인정보처리방침과 맞아야 한다고 공식 문서에 적혀 있음
 - 표의 「다루는 것」은 코드(`src/shared/recent.ts`, `src/background.ts`, `src/viewer/main.ts`의 `fetch`)에 맞춤
 - 글 상자 글꼴: 크롬의 Local Font Access(`queryLocalFonts`)로 이 컴퓨터의 글꼴 목록(이름)과 고른 글꼴 파일을 기기 안에서 읽음. 공식 FAQ의 사용자 데이터 예(개인 식별 정보, 금융·결제, 건강, 인증, 웹사이트 콘텐츠, 양식 데이터, 웹 탐색 활동, 개인 통신, 사용자가 만든 콘텐츠)에 들지 않아 체크를 더하지 않음. 개인정보처리방침에는 읽는 때와 다루는 데이터를 적음
 - 저장한 손글씨 서명(그림)은 브라우저(IndexedDB)에만 둠. 공식 FAQ 예의 「사용자가 만든 콘텐츠」에 들 수 있으나 대시보드에 맞는 칸이 있는지는 확인 필요
@@ -172,9 +172,9 @@ manifest의 'wasm-unsafe-eval'은 확장 패키지 안에 들어 있는 PDF 엔�
 
 ### 개인정보처리방침 주소
 
-- `https://hpv.hossam.kr/privacy.html`. 저장소 `docs/privacy.html`이 GitHub Pages로 이 주소에 열린다고 보고 적음. Pages와 DNS 설정 뒤 주소가 열리는지 확인 필요
+- `https://hpv.hossam.kr/privacy.html`(스토어에 넣은 주소). 2026-12-26부터 https://hossam.kr/apps/hossam-pdf-viewer/privacy.html 로 넘어감. 원본은 hossam-main 저장소의 `apps/hossam-pdf-viewer/privacy.html`
 - 제한적 사용 고지: 공식 사용자 데이터 FAQ(「Limited uses of user data」 1번)는 사용자 데이터를 다루는 확장이 모두 홈페이지나 홈페이지에서 한 번 눌러 가는 쪽(예: 개인정보처리방침)에 제한적 사용 고지를 보여야 한다고 함. 데이터 사용 세 항목을 체크하므로 이 확장도 해당함
-- 고지는 `docs/privacy.html` 「제한적 사용」 절에 넣음. 소개 페이지 머리말에서 개인정보처리방침으로 한 번에 감
+- 고지는 `apps/hossam-pdf-viewer/privacy.html` 「제한적 사용」 절에 넣음. 소개 페이지 머리말에서 개인정보처리방침으로 한 번에 감
 
 ## 배포 탭
 
@@ -200,7 +200,7 @@ manifest의 'wasm-unsafe-eval'은 확장 패키지 안에 들어 있는 PDF 엔�
 5. 개인정보 탭: 단일 목적, 권한 사유(`activeTab`, `webNavigation`, 호스트 권한), 원격 코드 「아니요」, 데이터 사용 세 항목(웹사이트 콘텐츠, 웹 기록, 인증 정보) 체크와 인증 세 가지, 개인정보처리방침 주소를 넣고 저장함
 6. 배포 탭: 공개 범위 「공개」와 지역을 고르고 저장함
 7. 검토를 위해 제출함. 심사 통과 뒤 바로 게시할지 직접 게시할지 고르는 칸이 있는지는 확인 필요
-8. 심사가 끝나면 스토어 주소를 담당 봇에 알림. 소개 페이지 「설치 방법」의 스토어 링크(`docs/index.html`, 한 곳)와 README 「설치」를 그 주소로 바꿈
+8. 심사가 끝나면 스토어 주소를 담당 봇에 알림. 소개 페이지 「설치 방법」의 스토어 링크(`apps/hossam-pdf-viewer/index.html`, 한 곳)와 README 「설치」를 그 주소로 바꿈
    - 게시됨(2026-12-19, 주인 말). 스토어 주소 `https://chromewebstore.google.com/detail/dogojfoafjnlkcejfhoeaeaheidppnee`를 두 곳에 넣음
 
 ## 근거
