@@ -25,7 +25,8 @@ export class Printer {
   private readonly sizeOf: (page: number) => PageSize;
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
-  private busy = false;
+  /** What the print being made ready is up to, and whether it was called off; null while there is none. */
+  private making: { done: number; count: number; stopped: boolean } | null = null;
 
   /** `sizeOf` gives the size of a page in points. */
   constructor(worker: PdfWorker, out: HTMLElement, sizeOf: (page: number) => PageSize) {
@@ -44,6 +45,7 @@ export class Printer {
    * document that allows low resolution only.
    */
   ask(count: number, page: number, picked: number[], low: boolean): void {
+    if (this.making) return this.tell();
     let range: (typeof RANGES)[number][0] = 'all';
     const seg = Object.assign(document.createElement('div'), { className: 'seg' });
     seg.setAttribute('role', 'group');
@@ -96,20 +98,27 @@ export class Printer {
     });
   }
 
+  /** Says how far the print being made ready is, and offers to call it off. */
+  private tell(): void {
+    const making = this.making!;
+    showToast(`인쇄할 쪽을 준비하는 중 · ${making.done} / ${making.count}`, { label: '취소', run: () => (making.stopped = true) });
+  }
+
   private async print(pages: number[], annots: boolean, dpi: number): Promise<void> {
-    if (this.busy) return;
-    this.busy = true;
+    const making = (this.making = { done: 0, count: pages.length, stopped: false });
     const doc = this.doc;
     const urls: string[] = [];
     const first = this.sizeOf(pages[0]);
     this.out.append(Object.assign(document.createElement('style'), { textContent: `@page{size:${first.width}pt ${first.height}pt;margin:0}` }));
     try {
       // one page at a time: drawn, turned into a PNG, and its pixels let go of before the next
-      for (const [k, page] of pages.entries()) {
-        showToast(`인쇄할 쪽을 준비하는 중 · ${k + 1} / ${pages.length}`);
+      for (const page of pages) {
+        making.done++;
+        this.tell();
         const { width, height } = this.sizeOf(page);
         const blob = await pngOf(await this.worker.request('render', doc, { page, scale: printScale(width, height, dpi), annots }));
         if (doc !== this.doc) return;
+        if (making.stopped) return showToast('인쇄를 취소했습니다');
         const url = URL.createObjectURL(blob);
         urls.push(url);
         const picture = new Image();
@@ -129,7 +138,7 @@ export class Printer {
       document.body.classList.remove('printing');
       this.out.replaceChildren();
       for (const url of urls) URL.revokeObjectURL(url);
-      this.busy = false;
+      this.making = null;
     }
   }
 }

@@ -219,15 +219,19 @@ let toastTimer: ReturnType<typeof setTimeout> | 0 = 0;
 /** A short note at the bottom of the window (S12), with a text button when `action` is given. */
 export function showToast(text: string, action?: { label: string; run: () => void }): void {
   const toast = document.getElementById('toast')!;
-  toast.replaceChildren(Object.assign(document.createElement('span'), { textContent: text }));
+  // the same button stays where only the text goes on, as while pages are made ready, so that a press on it is not lost
+  let button = toast.hidden ? null : toast.querySelector('button');
+  if (button?.textContent !== action?.label) button = null;
   if (action) {
-    const button = Object.assign(document.createElement('button'), { type: 'button', className: 'btn plain', textContent: action.label });
-    button.addEventListener('click', () => {
+    button ??= Object.assign(document.createElement('button'), { type: 'button', className: 'btn plain', textContent: action.label });
+    button.onclick = () => {
       hideToast();
       action.run();
-    });
-    toast.append(button);
+    };
   }
+  const says = toast.querySelector('span') ?? document.createElement('span');
+  says.textContent = text;
+  if (button?.parentElement !== toast || !button) toast.replaceChildren(says, ...(button ? [button] : []));
   toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, action ? 6000 : 4000);
