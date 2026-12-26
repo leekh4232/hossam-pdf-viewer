@@ -993,11 +993,13 @@ document.addEventListener('fullscreenchange', () => {
     // which goes on until a full screen of its own ends. Where the browser
     // takes Esc itself, without Keyboard Lock, 발표 모드 ends at once in the
     // 보기 mode, with a tool on too (주인 결정 2026-12-24).
-    if (!presenting?.inFull) return;
-    setMode('view');
-    stopPresenting();
+    if (presenting?.inFull) leftFull();
   }
 });
+function leftFull(): void {
+  setMode('view');
+  stopPresenting();
+}
 
 // ---------- 발표 모드 ----------
 
@@ -1021,8 +1023,14 @@ function startPresenting(): void {
   if (shownMode !== 'view') setMode('view');
   find.close();
   const inFull = document.fullscreenElement !== null;
-  const full = inFull ? null : document.documentElement.requestFullscreen().catch(() => {});
-  presenting = { layout: view.layout, fit: view.fit, zoom: view.zoom, full, inFull };
+  const full = inFull ? null : document.documentElement.requestFullscreen();
+  const started = { layout: view.layout, fit: view.fit, zoom: view.zoom, full, inFull };
+  presenting = started;
+  full?.then(() => {
+    started.inFull = true;
+    // left at once, before fullscreenchange told of either
+    if (presenting === started && !document.fullscreenElement) leftFull();
+  }, () => {});
   document.body.toggleAttribute('data-present', true);
   view.setFit('page');
   view.setLayout('single');
