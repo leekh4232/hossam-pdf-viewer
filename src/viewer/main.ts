@@ -11,7 +11,7 @@
 // shows one page at a time on the whole screen. A document opens again where
 // it was being read (읽던 쪽), and the text selected can be translated on this
 // device (고른 글 번역).
-import { draftOf, fingerprint, type Draft } from '../shared/kept.ts';
+import { draftOf, fileOf, fingerprint, type Draft } from '../shared/kept.ts';
 import type { Opened, PageSize } from '../shared/protocol.ts';
 import { keepPlace, recentById, recentList, recentOf, remember, type Place, type Recent, type Source } from '../shared/recent.ts';
 import { DEFAULTS, KEY_ACTIONS, keyName, loadSettings, saveSetting, type Settings } from '../shared/settings.ts';
@@ -70,10 +70,11 @@ let sideBefore = true;
 /** Whether the sidebar was open before the 「쪽」 mode, whose grid shows the pages in its place (S10). */
 let sideBeforePages = true;
 /**
- * The document's file: what was kept of the changes it is brought back with, and
- * where it was being read when it was last shown (읽던 쪽).
+ * The document's file: the fingerprint of what it holds now, which is not that
+ * of `id` when it changed since the changes brought back were made; what was kept of
+ * those; and where it was being read when it was last shown (읽던 쪽).
  */
-type Shown = Target & { draft?: Pick<Draft, 'id' | 'keptAt' | 'pages'>; place?: Place };
+type Shown = Target & { onDisk: string; draft?: Pick<Draft, 'id' | 'keptAt' | 'pages'>; place?: Place };
 /** The file of the document shown, null for none. */
 let current: Target | null = null;
 /** 환경 설정 (S31), read at the start and whenever this tab shows again. */
@@ -241,7 +242,7 @@ function showDocument(doc: number, { pages, access }: Opened, file: Shown): void
   current = file;
   markup.show(doc); // before the pages, which ask it for their annotations as they are drawn
   edits.show(doc, !!file.draft);
-  keeper.show(doc, file.id, file.name, file.draft);
+  keeper.show(doc, file, file.draft);
   saver.show(doc);
   printer.show(doc);
   setMode('view');
@@ -249,7 +250,7 @@ function showDocument(doc: number, { pages, access }: Opened, file: Shown): void
   docOpen = true;
   lockEl.toggleAttribute('hidden', !access.encrypted);
   permissions.show(doc, access); // the banner goes in before the pages fit the room left
-  void bookmarks.show(doc, file.id, file.name, file.draft?.pages);
+  void bookmarks.show(doc, file.onDisk, file.name, file.draft?.pages);
   notes.show(doc);
   layoutSide();
   thumbs.show(doc, pages);
@@ -479,18 +480,20 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
   if (!data) return cannotOpen(name, `「${name}」를 읽지 못했습니다`, unreadable);
   // read before the bytes go to the worker, which takes them
   const id = await fingerprint(data);
-  const [draft, entry] = await Promise.all([draftOf(id, name).catch(() => undefined), recentOf(source).catch(() => undefined)]);
+  const [draft, entry] = await Promise.all([draftOf(id, name, source).catch(() => undefined), recentOf(source).catch(() => undefined)]);
   if (ticket !== openCount) return;
   let kept: Draft | undefined;
+  const changed = !!draft && fileOf(draft) !== id;
   if (draft) {
     showEmpty(name, '임시 보관된 변경 있음');
-    const choice = await askRestore(draft);
+    const choice = await askRestore(draft, changed);
     if (ticket !== openCount) return;
     if (!choice) return showEmpty();
     if (choice === 'restore') kept = draft;
   }
-  const file: Shown = { name, handle: source.handle ?? null, url: source.url ?? null, size: data.byteLength, id, draft: kept && { id: kept.id, keptAt: kept.keptAt, pages: kept.pages }, place: entry?.place };
-  const opened = await (kept ? worker.open(kept.data, data) : worker.open(data)).catch(() => null);
+  const file: Shown = { name, handle: source.handle ?? null, url: source.url ?? null, size: data.byteLength, id: kept ? fileOf(kept) : id, onDisk: id, draft: kept && { id: kept.id, keptAt: kept.keptAt, pages: kept.pages }, place: entry?.place };
+  // changes to what the file held before are saved from what was kept; a save over the file then asks, as it holds something else
+  const opened = await (kept ? worker.open(kept.data, changed ? kept.data.slice(0) : data) : worker.open(data)).catch(() => null);
   if (ticket !== openCount) return;
   if (!opened) return engineFailed();
   const { doc, result } = opened;
@@ -561,7 +564,7 @@ function saved({ name, handle, url, size, lock, id, inPlace, refs }: Saved): voi
   Object.assign(current, { name, handle, url, size, id });
   nameEl.textContent = document.title = name;
   lockEl.toggleAttribute('hidden', !lock.encrypted);
-  keeper.moved(id, name);
+  keeper.moved(current);
   bookmarks.moved(id, name, inPlace, refs);
   rememberFile(current, lock.open);
 }

@@ -2,6 +2,7 @@
 // file: the changes not saved yet (임시 보관) and the bookmarks (S4). Both are
 // in the extension's IndexedDB only; passwords are never kept.
 import { read, write } from './db.ts';
+import { sameFile, type Source } from './recent.ts';
 
 /** The SHA-256 of a file's bytes, in hex. */
 export async function fingerprint(data: ArrayBuffer | Uint8Array<ArrayBuffer>): Promise<string> {
@@ -12,9 +13,13 @@ export async function fingerprint(data: ArrayBuffer | Uint8Array<ArrayBuffer>): 
 /**
  * The document as it was when last kept, saved with the passwords of its file
  * (DESIGN 「저장 전 변경의 임시 보관」). `id` starts with the fingerprint of the
- * file it was opened from, and ends with the window that kept it.
+ * file it was opened from, and ends with the window that kept it; `url` and
+ * `handle` tell where that file is.
  */
-export type Draft = { id: string; name: string; keptAt: number; size: number; data: ArrayBuffer; pages?: DraftPages };
+export type Draft = Source & { id: string; name: string; keptAt: number; size: number; data: ArrayBuffer; pages?: DraftPages };
+
+/** The fingerprint of the file `draft` was opened from. */
+export const fileOf = ({ id }: Pick<Draft, 'id'>): string => id.split(' ')[0];
 
 /**
  * How the pages of a kept document go with those of its file, whose numbers
@@ -23,10 +28,25 @@ export type Draft = { id: string; name: string; keptAt: number; size: number; da
  */
 export type DraftPages = { from: number[]; count: number; added: Bookmark[] };
 
-/** What was kept last of the file with fingerprint `file`, by any window: of one named `name`, before a copy of the same content with another name. */
-export async function draftOf(file: string, name: string): Promise<Draft | undefined> {
-  const drafts: Draft[] = await read('drafts', (store) => store.getAll(IDBKeyRange.bound(file, `${file}\uffff`)));
-  return drafts.sort((a, b) => Number(b.name === name) - Number(a.name === name) || b.keptAt - a.keptAt)[0];
+/**
+ * What a window closed since kept last of the file `name` from `source`, whose
+ * fingerprint is `file`: of its content as it is now, or else of what it held
+ * before another window or program changed it. Files whose places cannot be
+ * compared go by their names. A copy of the same content with another name comes last.
+ */
+export async function draftOf(file: string, name: string, source: Source): Promise<Draft | undefined> {
+  const ids = (await read('drafts', (store) => store.getAllKeys())) as string[];
+  // a window holds a lock of its name as long as it is open (keeper.ts)
+  const open = new Set((await navigator.locks.query()).held?.map((lock) => lock.name));
+  const drafts: { draft: Draft; rank: number }[] = [];
+  for (const id of ids.filter((id) => !open.has(id.split(' ')[1]))) {
+    const draft: Draft | undefined = await read('drafts', (store) => store.get(id));
+    if (!draft) continue;
+    const same = (await sameFile(draft, source)) ?? draft.name === name;
+    if (fileOf(draft) === file) drafts.push({ draft, rank: same ? 0 : 2 });
+    else if (same) drafts.push({ draft, rank: 1 });
+  }
+  return drafts.sort((a, b) => a.rank - b.rank || b.draft.keptAt - a.draft.keptAt)[0]?.draft;
 }
 export const draftList = (): Promise<Draft[]> => read('drafts', (store) => store.getAll());
 export const keepDraft = (draft: Draft): Promise<void> => write('drafts', (store) => store.put(draft));

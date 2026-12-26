@@ -31,6 +31,13 @@ export async function recentById(id: string): Promise<Recent | undefined> {
   return read('recent', (recent) => recent.get(id));
 }
 
+/** Whether two documents come from the same file; null when one has no address or handle to compare with the other's. */
+export async function sameFile(a: Source, b: Source): Promise<boolean | null> {
+  if (a.url && b.url) return a.url === b.url;
+  if (a.handle && b.handle) return a.handle.isSameEntry(b.handle).catch(() => null);
+  return null;
+}
+
 /** The entry in `list` of the same address as `source`, or else of the same file. */
 async function sameIn(list: Recent[], { url, handle }: Source): Promise<Recent | undefined> {
   if (url) return list.find((old) => old.url === url);
