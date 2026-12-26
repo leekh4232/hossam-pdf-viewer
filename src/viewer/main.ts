@@ -599,10 +599,30 @@ function readFileUrl(url: string): Promise<ArrayBuffer> {
 
 /** A web PDF, read with the site's cookies, which the site permission allows. */
 async function fetchBytes(url: string): Promise<ArrayBuffer> {
-  const response = await fetch(url, { credentials: 'include' });
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return response.arrayBuffer();
+  const stalled = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | 0 = 0;
+  const wait = () => {
+    clearTimeout(timer);
+    timer = setTimeout(() => stalled.abort(), STALLED_MS);
+  };
+  wait();
+  try {
+    const response = await fetch(url, { credentials: 'include', signal: stalled.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const heard = new TransformStream<Uint8Array<ArrayBuffer>, Uint8Array<ArrayBuffer>>({
+      transform(chunk, passed) {
+        wait();
+        passed.enqueue(chunk);
+      },
+    });
+    return await new Response(response.body?.pipeThrough(heard)).arrayBuffer();
+  } finally {
+    clearTimeout(timer);
+  }
 }
+
+/** How long a site may send nothing before its PDF is given up. */
+const STALLED_MS = 30_000;
 
 // ---------- sheets ----------
 
