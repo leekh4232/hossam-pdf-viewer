@@ -193,7 +193,7 @@ export class Saver {
               const [handle] = await window.showOpenFilePicker({ types: PDF_TYPES, startIn: WELL_KNOWN[folder.toLowerCase()] }).catch(() => []);
               if (!handle) return false; // the sheet stays for another try
               const wrong = await this.wrongFile(handle, target, url);
-              sayError(error, wrong ? `「${handle.name}」은 지금 연 문서의 파일이 아닙니다. 「${target.name}」을 골라 주세요` : '');
+              sayError(error, wrong ? `「${handle.name}」는 지금 연 문서의 파일이 아닙니다. 「${target.name}」를 골라 주세요` : '');
               if (wrong) return false;
               resolve(await this.overwrite(handle, url));
             },

@@ -3161,11 +3161,11 @@ try {
       };
       const wrong = ownPdf();
       await pick('wrong.pdf', wrong);
-      await tab.locator('.sheet .errtxt', { hasText: '「wrong.pdf」은 지금 연 문서의 파일이 아닙니다. 「right.pdf」을 골라 주세요' }).waitFor();
+      await tab.locator('.sheet .errtxt', { hasText: '「wrong.pdf」는 지금 연 문서의 파일이 아닙니다. 「right.pdf」를 골라 주세요' }).waitFor();
       await shot(tab, 'wrong-file');
       assert.ok(same(await privateFile(tab, 'wrong.pdf'), wrong), 'the other file is written');
       await pick('right.pdf', wrong); // of the same name, in another folder
-      await tab.locator('.sheet .errtxt', { hasText: '「right.pdf」은 지금 연' }).waitFor();
+      await tab.locator('.sheet .errtxt', { hasText: '「right.pdf」는 지금 연' }).waitFor();
       assert.ok(same(await privateFile(tab, 'right.pdf'), wrong));
       await pick('right.pdf', bytes);
       await toast(tab, '「right.pdf」에 저장했습니다');
