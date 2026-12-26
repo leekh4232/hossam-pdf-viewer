@@ -216,6 +216,6 @@ test('bytes without the changes are never handed over, and the changes stay unsa
     mock.mock.restore();
   }
   assert.throws(() => engine.commit(booklet), 'there is no save to take');
-  assert.deepEqual(engine.unsaved(), { steps: ['note 0'], passwords: false });
+  assert.deepEqual(engine.unsaved(), { steps: ['note 0'], passwords: false, signed: false });
   assert.deepEqual(reopened(engine.save(null, false), kinds)[0], ['Text']);
 });

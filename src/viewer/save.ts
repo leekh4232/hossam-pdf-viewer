@@ -82,6 +82,8 @@ export class Saver {
   private saves: Promise<unknown> = Promise.resolve();
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
+  /** The document whose electronic signature the user let go of, or a save here undid already. */
+  private unsigned = 0;
 
   /** `target` gives the document's file; `onSaved` hears of every save the document now goes by. */
   constructor(worker: PdfWorker, edits: Edits, permissions: Permissions, target: () => Target | null, onSaved: (saved: Saved) => void, settings: () => Settings, readUrl: (url: string) => Promise<ArrayBuffer>) {
@@ -110,11 +112,37 @@ export class Saver {
       showToast('저장할 변경이 없습니다');
       return false;
     }
+    const source = target.url && sourceKind(target.url);
+    if ((target.handle || source === 'file') && unsaved?.signed && this.unsigned !== this.doc) return this.askSigned(target.name);
     if (target.handle) return this.overwrite(target.handle, target.url);
-    if (target.url && sourceKind(target.url) === 'file') return this.askFile(target, target.url);
+    if (target.url && source === 'file') return this.askFile(target, target.url);
     // a document from the web, or dropped without its file, has no file of its own the browser lets the viewer write
-    showToast('웹에서 연 문서는 원래 자리에 저장할 수 없어 사본으로 저장합니다');
+    showToast(`${source === 'web' ? '웹에서 연 문서는 원래 자리에 저장할 수 없어' : '브라우저가 이 문서의 원래 파일을 알려 주지 않아'} 사본으로 저장합니다`);
     return this.saveAs();
+  }
+
+  /** A document signed electronically: a save writes the whole file anew, and the signature no longer fits it. */
+  private askSigned(name: string): Promise<boolean> {
+    const { doc } = this;
+    return new Promise((resolve) =>
+      showSheet({
+        title: '전자 서명이 든 문서입니다',
+        text: `「${name}」 파일에 저장하면 전자 서명이 깨져 더는 확인되지 않습니다. 다른 이름으로 저장하면 서명된 원본은 그대로 남습니다.`,
+        actions: [
+          {
+            label: '원본에 저장',
+            look: 'danger',
+            apart: true,
+            run: async () => {
+              this.unsigned = doc;
+              resolve(await this.save());
+            },
+          },
+          { label: '취소', run: () => resolve(false) },
+          { label: '다른 이름으로 저장', main: true, run: () => void this.saveAs().then(resolve) },
+        ],
+      }),
+    );
   }
 
   /** Says the document's own file cannot be written, with the way to a copy. */
@@ -487,6 +515,7 @@ export class Saver {
       return false;
     }
     this.edits.set(committed.history);
+    this.unsigned = doc;
     this.onSaved({ ...where, size, lock: committed.lock, id, refs });
     showToast(`「${where.name}」에 저장했습니다`);
     return true;

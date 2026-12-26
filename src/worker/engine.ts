@@ -1176,7 +1176,25 @@ export function snapshot(): Uint8Array<ArrayBuffer> {
 /** The steps since the last save, when none of them was undone past it, and whether new passwords wait for the next save. */
 export function unsaved(): Unsaved {
   const { position, steps } = opened().getJournal();
-  return { steps: savedAt >= 0 && savedAt <= position ? steps.slice(savedAt, position) : null, passwords: pending !== null };
+  return { steps: savedAt >= 0 && savedAt <= position ? steps.slice(savedAt, position) : null, passwords: pending !== null, signed: signed() };
+}
+
+/** Whether a signature field of the document holds a signature. */
+function signed(): boolean {
+  const seen = new Set<number>();
+  const fields = [opened().getTrailer().get('Root', 'AcroForm', 'Fields')];
+  while (fields.length) {
+    const list = fields.pop()!;
+    for (let i = 0; i < list.length; i++) {
+      const field = list.get(i);
+      // a damaged form may loop
+      if (!field.isDictionary() || seen.has(field.asIndirect())) continue;
+      if (field.isIndirect()) seen.add(field.asIndirect());
+      if (field.getInheritable('FT').asName() === 'Sig' && field.getInheritable('V').isDictionary()) return true;
+      if (field.get('Kids').isArray()) fields.push(field.get('Kids'));
+    }
+  }
+  return false;
 }
 
 /**

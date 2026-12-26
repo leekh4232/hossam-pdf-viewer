@@ -10,7 +10,7 @@ import { GRANTS, type Change, type Color, type FileLock, type Lock, type Locks }
 import { pageRange, printScale, rangeText } from '../src/viewer/print.ts';
 import { ago, changesOf, lockChoices, sizeLabel } from '../src/viewer/save.ts';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, lockedPdf, saved } from './fixtures.ts';
+import { bookletPdf, lockedPdf, saved, signedPdf } from './fixtures.ts';
 
 after(() => engine.close());
 
@@ -77,9 +77,9 @@ test('a save comes from a copy of the file, and once written the history counts 
   assert.ok(kinds(doc).includes('Text'), 'the note is in the saved file');
   doc.destroy();
   // not written yet: the document still differs from its file
-  assert.deepEqual(engine.unsaved(), { steps: ['note 0'], passwords: false });
+  assert.deepEqual(engine.unsaved(), { steps: ['note 0'], passwords: false, signed: false });
   assert.deepEqual(engine.commit(bytes), { history: { undo: true, redo: false, dirty: false }, lock: UNLOCKED });
-  assert.deepEqual(engine.unsaved(), { steps: [], passwords: false });
+  assert.deepEqual(engine.unsaved(), { steps: [], passwords: false, signed: false });
   // the open document itself was not saved, so its undo still takes the note back
   const undone = engine.undo(false);
   assert.deepEqual(undone.history, { undo: false, redo: true, dirty: true });
@@ -100,7 +100,7 @@ test('a save the document moved on from, or undid, is not where its file is', ()
   // an undo past the save and a new change: nothing leads back to it
   engine.undo(false);
   assert.equal(engine.change({ ...NOTE, at: [100, 100] }).history.dirty, true);
-  assert.deepEqual(engine.unsaved(), { steps: null, passwords: false });
+  assert.deepEqual(engine.unsaved(), { steps: null, passwords: false, signed: false });
   // a save undone before it is written
   const second = engine.save(null, false);
   engine.undo(false);
@@ -134,7 +134,7 @@ test('the owner puts new passwords on with the next save, which later saves keep
   const lock: Lock = { user: 'new', owner: 'boss', allow: ['print', 'copy'] };
   assert.deepEqual(engine.secure(lock), { ...CLEAN, dirty: true });
   assert.deepEqual(engine.locks().next, { encrypted: true, open: true, allow: ['print', 'copy'] });
-  assert.deepEqual(engine.unsaved(), { steps: [], passwords: true });
+  assert.deepEqual(engine.unsaved(), { steps: [], passwords: true, signed: false });
   const bytes = engine.save(null, false);
   const doc = reopen(bytes);
   assert.equal(doc.authenticatePassword('user'), 0, 'the old open password no longer opens it');
@@ -158,7 +158,7 @@ test('passwords set while a save is being written wait for the next save', () =>
   const bytes = engine.save(null, false);
   engine.secure({ user: 'new', owner: 'boss', allow: ['print'] });
   assert.equal(engine.commit(bytes).history.dirty, true);
-  assert.deepEqual(engine.unsaved(), { steps: [], passwords: true });
+  assert.deepEqual(engine.unsaved(), { steps: [], passwords: true, signed: false });
   reopen(engine.save(null, false), 'new').destroy();
 });
 
@@ -245,7 +245,7 @@ test('a document kept in this browser comes back with its changes and its file\'
   assert.ok(engine.password('user').ok);
   assert.equal(engine.overlay(0).annots.filter((annot) => annot.kind === 'Text').length, 1);
   // it differs from its file from the start, with no steps to name
-  assert.deepEqual(engine.unsaved(), { steps: null, passwords: false });
+  assert.deepEqual(engine.unsaved(), { steps: null, passwords: false, signed: false });
   const bytes = engine.save(null, false);
   assert.deepEqual(engine.commit(bytes), { history: CLEAN, lock: { encrypted: true, open: true, allow: GRANTS } });
 });
@@ -327,4 +327,13 @@ test('the times, sizes and page numbers the sheets show', async () => {
   assert.ok(a2 < 300 / 72 && Math.abs(1191 * 1684 * a2 ** 2 - 25e6) < 1, String(a2));
   // the key the kept changes and bookmarks of a file go by
   assert.equal(await fingerprint(new TextEncoder().encode('abc')), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+});
+
+test('a document signed electronically is told apart from one with an empty signature field', () => {
+  engine.open(signedPdf());
+  assert.equal(engine.unsaved().signed, true);
+  engine.assemble({ op: 'delete', pages: [2] }); // with the page it is signed on, the signature goes
+  assert.equal(engine.unsaved().signed, false);
+  engine.open(signedPdf(false));
+  assert.equal(engine.unsaved().signed, false);
 });

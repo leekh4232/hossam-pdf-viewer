@@ -208,8 +208,8 @@ export type FileLock = { encrypted: boolean; open: boolean; allow: Grant[] };
 export type Locks = { file: FileLock; next: FileLock | null; changeable: boolean };
 /** What writing a save did: the history, which now counts from it, and the file's passwords. */
 export type Committed = { history: History; lock: FileLock };
-/** The changes since the last save: the names of their steps in order, when none of them was undone past it; and whether new passwords wait for the next save. */
-export type Unsaved = { steps: string[] | null; passwords: boolean };
+/** The changes since the last save: the names of their steps in order, when none of them was undone past it; whether new passwords wait for the next save; and whether the document is signed electronically, which a save undoes. */
+export type Unsaved = { steps: string[] | null; passwords: boolean; signed: boolean };
 /** An annotation as the 주석 list shows it (S5), with the text it holds or marks. */
 export type Listed = Annot & { text: string };
 
