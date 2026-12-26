@@ -465,6 +465,7 @@ function setAddress(source: { file?: string; recent?: string } = {}): void {
 }
 
 const LOCAL_UNREADABLE = '파일을 옮기거나 지웠을 수 있습니다. 파일을 다시 열어 보세요.';
+const NETWORK_FOLDER = '크롬은 확장 프로그램이 네트워크 폴더를 직접 읽지 못하게 합니다. 「다른 파일 열기」에서 이 파일을 고르면 열립니다.';
 const WEB_UNREADABLE = '주소가 바뀌었거나 연결이 끊겼을 수 있습니다. 원래 페이지에서 다시 열어 보세요.';
 
 /**
@@ -591,6 +592,8 @@ async function openUrl(url: string): Promise<void> {
   if (!kind) return showEmpty();
   const name = fileNameFromUrl(url);
   if (kind === 'file') {
+    // Chrome grants file:///* for this computer only, not for an address with a host (\\server\folder on Windows)
+    if (new URL(url).host) return cannotOpen(name, '네트워크 폴더의 PDF는 바로 열 수 없습니다', NETWORK_FOLDER);
     // the file picked once to save over it (S19) is saved over again
     let handle = (await recentList().catch((): Recent[] => [])).find((entry) => entry.url === url)?.handle;
     if (handle?.name.normalize() !== name.normalize()) handle = undefined; // another file, picked by mistake in an earlier version

@@ -3776,6 +3776,17 @@ try {
       assert.equal(await text(tab, '#toast span'), '브라우저가 이 문서의 원래 파일을 알려 주지 않아 사본으로 저장합니다');
     }, '안내서-메모.pdf'.normalize('NFD')));
 
+  await check('네트워크 폴더의 PDF', async () => {
+    const page = await newPage(context, 'network folder');
+    await page.goto(viewerHref(viewerUrl, 'file://server/share/guide.pdf'));
+    await page.locator('.sheet[open]').waitFor();
+    assert.equal(await text(page, '#sheet-title'), '네트워크 폴더의 PDF는 바로 열 수 없습니다');
+    await stubPicker(page, 'guide.pdf', bookletPdf());
+    await page.getByRole('button', { name: '다른 파일 열기' }).click();
+    await firstPicture(page);
+    await page.close();
+  });
+
   await check('시크릿 창', async () => {
     const { context, id } = await launch(dist);
     const settings = await context.newPage();
