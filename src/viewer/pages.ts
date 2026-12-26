@@ -6,7 +6,7 @@
 // they follow the zoom by themselves; text on them is sized from --k, the CSS
 // pixels of one point at the current zoom.
 import type { PageLink, PageSize, Point, Rect, Target } from '../shared/protocol.ts';
-import { drawBitmap, freeCanvas, perFrame } from './dom.ts';
+import { drawBitmap, freeCanvas, onEmptied, perFrame } from './dom.ts';
 import { clampZoom, fitPage, fitWidth, pageAt, PX_PER_PT, renderScale, visibleRange } from './geometry.ts';
 import type { PdfWorker } from './worker-client.ts';
 
@@ -93,6 +93,7 @@ export class PageView {
     scroller.addEventListener('scroll', this.queueUpdate, { passive: true });
     scroller.addEventListener('wheel', (event) => this.wheel(event), { passive: false });
     new ResizeObserver(() => this.refit()).observe(scroller);
+    onEmptied(list, (canvas) => this.refresh([this.pageOf(canvas)]));
   }
 
   get count(): number {

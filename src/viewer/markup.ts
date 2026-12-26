@@ -1447,7 +1447,8 @@ async function pictureData(file: File): Promise<{ data: ArrayBuffer; width: numb
     const jpeg = bytes[0] === 0xff && bytes[1] === 0xd8;
     if (png || (jpeg && orientation(bytes) === 1)) return { data, width, height };
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    canvas.getContext('2d')!.drawImage(bitmap, 0, 0);
+    // kept off the GPU, as in pngOf
+    canvas.getContext('2d', { willReadFrequently: true })!.drawImage(bitmap, 0, 0);
     const blob = await canvas.convertToBlob(jpeg ? { type: 'image/jpeg', quality: 0.92 } : { type: 'image/png' });
     return { data: await blob.arrayBuffer(), width, height };
   } finally {

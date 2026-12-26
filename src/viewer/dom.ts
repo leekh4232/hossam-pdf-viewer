@@ -270,9 +270,20 @@ export function freeCanvas(canvas: HTMLCanvasElement): void {
   canvas.remove();
 }
 
+/**
+ * Has `redraw` draw a canvas in `list` again once Chrome gives it back empty:
+ * the pictures go when the GPU process dies. The event does not bubble, so it
+ * is caught on its way down, by one listener for all the canvases to come.
+ */
+export function onEmptied(list: HTMLElement, redraw: (canvas: Element) => void): void {
+  list.addEventListener('contextrestored', (event) => redraw(event.target as Element), true);
+}
+
 /** `bitmap` as a PNG file; the bitmap and its pixels are let go of on the way. */
 export async function pngOf(bitmap: ImageBitmap): Promise<Blob> {
   const canvas = document.createElement('canvas');
+  // kept off the GPU: were its process to die now, the picture would come out empty without an error
+  canvas.getContext('2d', { willReadFrequently: true });
   drawBitmap(canvas, bitmap);
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve));
   freeCanvas(canvas);

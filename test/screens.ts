@@ -1266,6 +1266,48 @@ try {
     await waitForCount(hits(), 1);
   });
 
+  await check('GPU가 죽었다 살아난 뒤의 그림', async () => {
+    /** The dark or colored pixels of each picture of a page, large and small, read from a copy: read itself, a picture would leave the GPU. */
+    const inks = () =>
+      viewer.locator('.page canvas, #thumbs .thumb canvas').evaluateAll((pictures: HTMLCanvasElement[]) =>
+        pictures.map((picture) => {
+          const copy = new OffscreenCanvas(picture.width, picture.height).getContext('2d', { willReadFrequently: true })!;
+          copy.drawImage(picture, 0, 0);
+          const { data } = copy.getImageData(0, 0, picture.width, picture.height);
+          return data.filter((value, i) => i % 4 === 1 && value < 200 && data[i + 2] === 255).length;
+        }),
+      );
+    await tool('pen').click();
+    const before = await inks();
+    assert.ok(before.length > 2 && before.every((ink) => ink > 0), `before: ${before}`);
+    await viewer.evaluate(() => document.addEventListener('contextrestored', () => (document.body.dataset.restored = ''), { capture: true, once: true }));
+    // in the middle of a pen line
+    const at = await firstPageAt(viewer);
+    await viewer.mouse.move(...at(100, 760));
+    await viewer.mouse.down();
+    await viewer.mouse.move(...at(175, 760), { steps: 5 });
+    const cdp = await context.newCDPSession(viewer);
+    await cdp.send('Browser.crashGpuProcess');
+    await viewer.locator('body[data-restored]').waitFor();
+    let after = await inks();
+    for (let i = 0; i < 50 && after.join() !== before.join(); i++) {
+      await viewer.waitForTimeout(100);
+      after = await inks();
+    }
+    // the line goes on, and the changes not saved yet are there
+    await viewer.mouse.move(...at(250, 760), { steps: 5 });
+    await viewer.mouse.up();
+    assert.deepEqual(after, before);
+    await waitForCount(hits(), 2);
+    for (const x of [110, 190]) await waitForPixels(viewer, RED, [x, 758, x + 50, 762], 100);
+    assert.ok(await viewer.locator('#doc-dirty').isVisible());
+    await shot(viewer, 'gpu-back');
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(hits(), 1);
+    await cdp.detach();
+    return `그림 ${before.length}장`;
+  });
+
   const markupTool = (page: Page) => page.evaluate(() => (document.body.hasAttribute('data-markup') ? document.body.dataset.markupTool : 'view'));
   const pressedColor = () => viewer.locator('#strip .sw[aria-pressed=true]').getAttribute('aria-label');
 

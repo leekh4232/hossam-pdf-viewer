@@ -4,7 +4,7 @@
 // the main view never wait long behind them in the worker's queue; pictures
 // that scroll far away are dropped again.
 import type { PageSize } from '../shared/protocol.ts';
-import { drawBitmap, freeCanvas } from './dom.ts';
+import { drawBitmap, freeCanvas, onEmptied } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 /** Width of a small page in the sidebar in CSS pixels, as in the mockup. */
@@ -37,6 +37,7 @@ export class Thumbs {
     this.watcher = new IntersectionObserver((entries) => this.seen(entries), { root: list, rootMargin: '300px 0px' });
     // the list changes size when it shows again, after the marked page may have changed
     new ResizeObserver(() => this.follow()).observe(list);
+    onEmptied(list, (canvas) => this.refresh([Number(canvas.closest<HTMLElement>('.thumb')!.dataset.page)]));
     list.addEventListener('click', (event) => {
       const item = (event.target as Element).closest<HTMLElement>('.thumb');
       if (item) go(Number(item.dataset.page), event);
