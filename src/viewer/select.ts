@@ -14,7 +14,10 @@ export class TextSelection {
   private from: Point = [0, 0];
   private to: Point = [0, 0];
   private mode: SelectMode = 'chars';
+  /** From the press until the text up to where it ended is selected. */
   private dragging = false;
+  /** While the mouse is down. */
+  private following = false;
   /** Bumped by every new selection, so a late answer about an older one is dropped. */
   private serial = 0;
   private asking = false;
@@ -36,14 +39,15 @@ export class TextSelection {
     // Mouse events, not pointer events: only mousedown counts the clicks of a double or triple click.
     scroller.addEventListener('mousedown', (event) => this.start(event));
     addEventListener('mousemove', (event) => {
-      if (!this.dragging) return;
+      if (!this.following) return;
       this.to = view.pointOn(this.page, event.clientX, event.clientY);
       void this.ask();
     });
     addEventListener('mouseup', () => {
-      if (!this.dragging) return;
-      this.dragging = false;
-      onChange();
+      if (!this.following) return;
+      this.following = false;
+      // the worker may still be looking up the last moves of a fast drag
+      if (!this.asking) this.finish();
     });
     scroller.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
@@ -59,6 +63,11 @@ export class TextSelection {
     });
   }
 
+  private finish(): void {
+    this.dragging = false;
+    this.onChange();
+  }
+
   /** Where the selected text is, and the text, once the mouse is up; null for none. */
   get current(): { page: number; rects: Rect[]; text: string } | null {
     return this.dragging || !this.rects.length ? null : { page: this.page, rects: this.rects, text: this.text };
@@ -67,7 +76,7 @@ export class TextSelection {
   clear(): void {
     this.serial++;
     this.page = -1;
-    this.dragging = false;
+    this.dragging = this.following = false;
     this.marks?.replaceChildren();
     this.marks = null;
     this.rects = [];
@@ -85,7 +94,7 @@ export class TextSelection {
     this.page = page;
     this.from = this.to = this.view.pointOn(page, event.clientX, event.clientY);
     this.mode = event.detail >= 3 ? 'lines' : event.detail === 2 ? 'words' : 'chars';
-    this.dragging = true;
+    this.dragging = this.following = true;
     if (this.mode !== 'chars') void this.ask();
   }
 
@@ -107,6 +116,8 @@ export class TextSelection {
     if (this.askAgain) {
       this.askAgain = false;
       void this.ask();
+    } else if (this.dragging && !this.following) {
+      this.finish();
     }
   }
 
