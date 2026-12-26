@@ -15,6 +15,6 @@ interface DataTransferItem {
 type FilePickerTypes = { description?: string; accept: Record<string, string[]> }[];
 
 interface Window {
-  showOpenFilePicker(options?: { types?: FilePickerTypes }): Promise<FileSystemFileHandle[]>;
+  showOpenFilePicker(options?: { types?: FilePickerTypes; startIn?: 'desktop' | 'documents' | 'downloads' }): Promise<FileSystemFileHandle[]>;
   showSaveFilePicker(options?: { suggestedName?: string; types?: FilePickerTypes; startIn?: 'desktop' | 'documents' | 'downloads' }): Promise<FileSystemFileHandle>;
 }

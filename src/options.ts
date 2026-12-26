@@ -214,7 +214,7 @@ async function showKept(): Promise<void> {
   const [bookmarks, drafts] = await Promise.all([bookmarkList().catch(() => []), draftList().catch(() => [])]);
   const now = Date.now();
   byId('bookmark-docs').replaceChildren(...bookmarks.map(({ id, name, marks }) => keptRow(name, `북마크 ${marks.length}개`, () => keepBookmarks(id, name, []))));
-  byId('draft-docs').replaceChildren(...drafts.map(({ id, name, keptAt, size }) => keptRow(name, `${ago(keptAt, now)} 보관 · ${sizeLabel(size)}`, () => dropDraft(id))));
+  byId('draft-docs').replaceChildren(...drafts.map(({ id, name, keptAt, size }) => keptRow(name, `${ago(keptAt, now)} 보관 · ${sizeLabel(size)}`, () => dropDraft(id, keptAt))));
   byId('bookmark-docs').hidden = !bookmarks.length;
   byId('bookmarks-none').hidden = bookmarks.length > 0;
   byId('draft-docs').hidden = !drafts.length;

@@ -2,8 +2,8 @@
 // (dist/) into Playwright's Chromium without a window, takes pictures of the
 // viewer and the popup and of the matching mockup boards, and checks what the
 // pages show. Usage: node test/screens.ts <folder for pictures and result.json>
-// [built extension, dist/ when left out] [part, 1 to 4]
-// Without a part all four run side by side, each in a browser of its own.
+// [built extension, dist/ when left out] [part, 1 to 5]
+// Without a part all five run side by side, each in a browser of its own.
 // Uses the Chromium already in Playwright's cache; it downloads nothing.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -20,12 +20,12 @@ import { originPattern, viewerHref } from '../src/shared/source.ts';
 import { reduction } from '../src/viewer/compress.ts';
 import { sizeLabel } from '../src/viewer/save.ts';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, choicesPdf, formPdf, keptValues, lockedPdf, notPdf, redOverBluePng, scanPdf, squaresPdf } from './fixtures.ts';
+import { bookletPdf, choicesPdf, formPdf, keptValues, lockedPdf, misplaced, notPdf, redOverBluePng, scanPdf, squaresPdf } from './fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.resolve(process.argv[3] ?? path.join(root, 'dist'));
 const out = path.resolve(process.argv[2] ?? path.join(tmpdir(), 'hpv-shots'));
-const PARTS = 4;
+const PARTS = 5;
 /** The part to run, 0 for all of them. */
 const only = Number(process.argv[4] ?? 0);
 /** The part the checks from here on belong to; one starts where a new document is opened. */
@@ -1975,7 +1975,7 @@ try {
     await sheet.waitFor();
     assert.equal(await text(viewer, '#sheet-title'), '다른 이름으로 저장');
     assert.equal(await sheetField('파일 이름').inputValue(), MEMO);
-    assert.equal(await sheetField('위치').inputValue(), 'downloads');
+    assert.equal(await sheetField('위치').inputValue(), 'pick');
     assert.deepEqual(await sheetField('암호와 권한').locator('option').allTextContents(), ['정한 새 암호 걸기', '원래대로 유지', '새 암호 걸기…']);
     assert.equal(await sheetField('메모·판서').inputValue(), 'keep');
     await shot(viewer, 'save-as');
@@ -1985,7 +1985,6 @@ try {
     assert.equal(await text(viewer, '.sheet .errtxt'), '파일 이름을 넣어 주세요');
     await sheetField('파일 이름').fill(MEMO);
     await viewer.locator('.sheet .errtxt').waitFor({ state: 'hidden' });
-    await sheetField('위치').selectOption('pick');
     await sheetButton('저장').click();
     await toastSays(`「${MEMO}」에 저장했습니다`);
     assert.equal(await text(viewer, '#doc-name'), MEMO);
@@ -2051,8 +2050,9 @@ try {
     assert.deepEqual(await sheetField('암호와 권한').locator('option').allTextContents(), ['원래대로 유지', '새 암호 걸기…', '암호 없애기']);
     await sheetField('암호와 권한').selectOption('none');
     await sheetField('메모·판서').selectOption('flat');
+    await sheetField('위치').selectOption('downloads');
     const [download] = await Promise.all([viewer.waitForEvent('download'), sheetButton('저장').click()]);
-    await toastSays(`메모·판서를 쪽에 굳혀 「${MEMO}」에 저장했습니다`);
+    await toastSays('내려받기를 시작했습니다');
     assert.equal(download.suggestedFilename(), MEMO);
     const file = path.join(await temp('hpv-download-'), MEMO);
     await download.saveAs(file);
@@ -2091,8 +2091,9 @@ try {
     assert.equal(await sheetField('메모·판서').inputValue(), 'keep');
     assert.ok(await sheetField('메모·판서').isDisabled());
     await shot(viewer, 'compress');
+    await sheetField('위치').selectOption('downloads');
     const [download] = await Promise.all([viewer.waitForEvent('download'), sheetButton('저장').click()]);
-    await toastSays(`크기를 줄여 「${smaller}」에 저장했습니다`);
+    await toastSays('내려받기를 시작했습니다');
     assert.equal(download.suggestedFilename(), smaller);
     const file = path.join(await temp('hpv-download-'), smaller);
     await download.saveAs(file);
@@ -2566,7 +2567,7 @@ try {
     await viewer.click('#open-btn');
     await viewer.locator('.sheet').waitFor();
     await shot(viewer, 'broken');
-    assert.equal(await text(viewer, '#sheet-title'), '「broken.pdf」를 열 수 없습니다');
+    assert.equal(await text(viewer, '#sheet-title'), '「broken.pdf」 파일을 열 수 없습니다');
     await viewer.getByRole('button', { name: '닫기' }).click();
     await viewer.locator('#dropzone').waitFor();
   });
@@ -2616,10 +2617,10 @@ try {
       assert.equal(await text(tab, '#sheet-title'), '원본 파일에 저장하려면 한 번 골라 주세요');
       assert.match(await text(tab, '.sheet .lrow small'), /^hpv-files-\w+ 폴더 · \d+KB$/);
       await shot(tab, 'save-pick');
-      await stubSavePicker(tab, 'picked.pdf');
+      await stubPicker(tab, 'Urban garden guide.pdf', await readFile(booklet));
       await tab.locator('.sheet').getByRole('button', { name: '파일 고르기' }).click();
-      await tab.waitForFunction(() => document.querySelector('#toast span')?.textContent === '「picked.pdf」에 저장했습니다');
-      assert.equal(await text(tab, '#doc-name'), 'picked.pdf');
+      await tab.waitForFunction(() => document.querySelector('#toast span')?.textContent === '「Urban garden guide.pdf」에 저장했습니다');
+      assert.equal(await text(tab, '#doc-name'), 'Urban garden guide.pdf');
       assert.ok(await tab.locator('#doc-dirty').isHidden());
     } finally {
       await tab.close();
@@ -2651,7 +2652,605 @@ try {
     assert.equal(await text(tab, '#doc-sub'), '1 / 2쪽');
   });
 
+  // ---------- nothing written is lost: each check in tabs of its own ----------
   part = 4;
+  /** A PDF of its own, which no kept changes or bookmarks of another check go with. */
+  let copies = 0;
+  const ownPdf = (bytes: Uint8Array = bookletPdf(3)) => new Uint8Array([...bytes, ...Buffer.from(`\n% ${++copies}\n`)]);
+  /** Runs `run` in a new tab, closed after without a question. */
+  const inTab = async (run: (tab: Page) => Promise<void>, url = viewerUrl) => {
+    const tab = await newPage(context, 'loss');
+    try {
+      await tab.goto(url);
+      await run(tab);
+    } finally {
+      await tab.close();
+    }
+  };
+  const openFile = async (tab: Page, name: string, bytes: Uint8Array) => {
+    await stubPicker(tab, name, bytes);
+    await tab.click('#open-btn');
+    await firstPicture(tab);
+  };
+  /** Writes a note on the first page, one below the other for each `n`. */
+  const addNote = async (tab: Page, n = 1) => {
+    if (!(await tab.locator('#strip').isVisible())) await tab.click('#modes [data-mode=markup]');
+    await tab.click('#strip [data-tool=note]');
+    await tab.mouse.click(...(await firstPageAt(tab))(450, 200 + 60 * n));
+    await tab.locator('.note-pop textarea').waitFor();
+    await tab.keyboard.type(`메모 ${n}`);
+    await tab.keyboard.press('Escape');
+    await waitForCount(tab.locator('.hit.note'), n);
+  };
+  const notesIn = (bytes: Uint8Array) => withPdf(bytes, (doc) => (doc.loadPage(0) as mupdf.PDFPage).getAnnotations().filter((annot) => annot.getType() === 'Text').length);
+  const toast = (tab: Page, says: string) => tab.waitForFunction((says) => document.querySelector('#toast span')?.textContent === says, says);
+  const sheetOf = (tab: Page) => tab.locator('.sheet');
+  const press = (tab: Page, name: string) => sheetOf(tab).getByRole('button', { name, exact: true }).click();
+  const titled = (tab: Page, title: string) => tab.waitForFunction((title) => document.getElementById('sheet-title')?.textContent === title, title);
+  const isDirty = (tab: Page) => tab.locator('#doc-dirty').isVisible();
+  const clean = (tab: Page) => tab.locator('#doc-dirty').waitFor({ state: 'hidden' });
+  /** As when another tab is put in front: what is not saved is kept in this browser. */
+  const hide = (tab: Page) =>
+    tab.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete (document as { hidden?: boolean }).hidden;
+    });
+  /** Makes the next `times` writes to a file fail, as on a full disk. */
+  const failWrites = (tab: Page, times: number) =>
+    tab.evaluate((times) => {
+      const { createWritable } = FileSystemFileHandle.prototype;
+      FileSystemFileHandle.prototype.createWritable = async function (...args) {
+        if (times-- > 0) throw new DOMException('full', 'QuotaExceededError');
+        return createWritable.apply(this, args);
+      };
+    }, times);
+  /** Has the picker for saving hand over the private file `name`, emptied as Chrome does with a file that is there. */
+  const emptyingPicker = (tab: Page, name: string) =>
+    tab.evaluate((name) => {
+      const { createWritable } = FileSystemFileHandle.prototype;
+      window.showSaveFilePicker = async () => {
+        const handle = await (await navigator.storage.getDirectory()).getFileHandle(name, { create: true });
+        await (await createWritable.call(handle)).close();
+        return handle;
+      };
+    }, name);
+  const same = (a: Uint8Array, b: Uint8Array) => Buffer.from(a).equals(Buffer.from(b));
+  /** Opens the file at `url` by its address, with a note on it, and comes to the sheet that asks for the file. */
+  const firstSave = async (tab: Page) => {
+    await firstPicture(tab);
+    await addNote(tab);
+    await tab.keyboard.press('Control+s');
+    await titled(tab, '원본 파일에 저장하려면 한 번 골라 주세요');
+  };
+  const onDisk = async (name: string) => {
+    const bytes = ownPdf();
+    const file = path.join(files, name);
+    await writeFile(file, bytes);
+    return { bytes, url: viewerHref(viewerUrl, pathToFileURL(file).href) };
+  };
+  const needsFileAccess = () => {
+    if (!access) throw new Skip('file URL access is off in the test profile');
+  };
+  const rowsOf = (tab: Page) => tab.locator('#bookmark-list li[data-i]');
+  const rowsSay = async (tab: Page, pages: string[]) => {
+    await tab.click('#tab-bookmarks');
+    await waitForCount(rowsOf(tab), pages.length);
+    assert.deepEqual(await rowsOf(tab).locator('small').allInnerTexts(), pages);
+  };
+  const bookmarkPage = async (tab: Page, page: number, count: number) => {
+    await tab.click('#tab-thumbs');
+    await tab.locator('#thumbs .thumb').nth(page).click();
+    await tab.waitForFunction((start) => document.getElementById('doc-sub')?.textContent?.startsWith(start), `${page + 1} / `);
+    await tab.click('#tab-bookmarks');
+    await tab.locator('#bookmark-list li.add button').click();
+    await waitForCount(rowsOf(tab), count);
+  };
+
+  await check('첫 저장의 쓰기 실패와 원본', async () => {
+    needsFileAccess();
+    const { bytes, url } = await onDisk('first-save.pdf');
+    await inTab(async (tab) => {
+      await firstSave(tab);
+      await stubPicker(tab, 'first-save.pdf', bytes);
+      await emptyingPicker(tab, 'first-save.pdf');
+      await failWrites(tab, 1);
+      await press(tab, '파일 고르기');
+      await toast(tab, '「first-save.pdf」에 쓸 수 없어 저장하지 못했습니다. 고친 내용은 그대로 있습니다');
+      assert.ok(same(await privateFile(tab, 'first-save.pdf'), bytes), 'the original changed');
+      assert.ok(await isDirty(tab));
+    }, url);
+  });
+
+  await check('다른 이름으로 원본을 골랐을 때의 쓰기 실패', async () => {
+    const bytes = ownPdf();
+    await inTab(async (tab) => {
+      await openFile(tab, 'own.pdf', bytes);
+      await addNote(tab);
+      await emptyingPicker(tab, 'own.pdf');
+      await failWrites(tab, 1);
+      await tab.keyboard.press('Control+Shift+s');
+      await sheetOf(tab).getByLabel('위치', { exact: true }).selectOption('pick');
+      await press(tab, '저장');
+      await toast(tab, '「own.pdf」에 쓸 수 없어 저장하지 못했습니다. 고친 내용은 그대로 있습니다');
+      assert.ok(same(await privateFile(tab, 'own.pdf'), bytes), 'the original is not put back');
+      assert.ok(await isDirty(tab));
+    });
+  });
+
+  await check('저장 창이 열리지 않을 때 한 번 더 누르기', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'late.pdf', ownPdf());
+      await addNote(tab);
+      await tab.evaluate(() => {
+        let tries = 0;
+        window.showSaveFilePicker = async () => {
+          if (!tries++) throw new DOMException('Must be handling a user gesture', 'SecurityError');
+          return (await navigator.storage.getDirectory()).getFileHandle('late-copy.pdf', { create: true });
+        };
+      });
+      await tab.keyboard.press('Control+Shift+s');
+      await sheetOf(tab).getByLabel('위치', { exact: true }).selectOption('pick');
+      await press(tab, '저장');
+      await tab.locator('.sheet .errtxt', { hasText: '한 번 더 눌러 주세요' }).waitFor();
+      await press(tab, '저장');
+      await toast(tab, '「late-copy.pdf」에 저장했습니다');
+      assert.equal(notesIn(await privateFile(tab, 'late-copy.pdf')), 1);
+    });
+  });
+
+  await check('연 뒤에 다른 프로그램이 바꾼 파일', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'changed.pdf', ownPdf());
+      await addNote(tab);
+      const theirs = ownPdf();
+      await stubPicker(tab, 'changed.pdf', theirs);
+      await tab.keyboard.press('Control+s');
+      await titled(tab, '「changed.pdf」의 내용이 문서를 열 때와 다릅니다');
+      await shot(tab, 'changed-outside');
+      assert.ok(same(await privateFile(tab, 'changed.pdf'), theirs));
+      await press(tab, '취소');
+      await sheetOf(tab).waitFor({ state: 'detached' });
+      assert.ok(await isDirty(tab));
+      await tab.keyboard.press('Control+s');
+      await press(tab, '덮어쓰기');
+      await toast(tab, '「changed.pdf」에 저장했습니다');
+      assert.equal(notesIn(await privateFile(tab, 'changed.pdf')), 1);
+      // the file is the one the last save wrote: no question for the next
+      await addNote(tab, 2);
+      await tab.keyboard.press('Control+s');
+      await clean(tab);
+      assert.equal(notesIn(await privateFile(tab, 'changed.pdf')), 2);
+    });
+  });
+
+  await check('내려받기로 저장한 뒤의 변경 표시와 임시 보관', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'download.pdf', ownPdf());
+      await addNote(tab);
+      await hide(tab);
+      await waitForDraft(tab, 'download.pdf');
+      await tab.keyboard.press('Control+Shift+s');
+      await sheetOf(tab).getByLabel('위치', { exact: true }).selectOption('downloads');
+      await press(tab, '저장');
+      await toast(tab, '내려받기를 시작했습니다');
+      assert.ok(await isDirty(tab), 'counts as saved');
+      assert.ok((await draftNames(tab)).includes('download.pdf'), 'nothing kept');
+    });
+  });
+
+  await check('저장하는 동안 넣은 메모', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'overlap.pdf', ownPdf());
+      await addNote(tab);
+      await tab.evaluate(() => {
+        const { createWritable } = FileSystemFileHandle.prototype;
+        const waiting = new Promise<void>((resolve) => Object.assign(window, { letWrite: resolve }));
+        // the first write is a slow one
+        FileSystemFileHandle.prototype.createWritable = async function (...args) {
+          if (!document.body.dataset.writing) {
+            document.body.dataset.writing = 'yes';
+            await waiting;
+          }
+          return createWritable.apply(this, args);
+        };
+      });
+      await tab.keyboard.press('Control+s');
+      await tab.waitForFunction(() => document.body.dataset.writing);
+      await addNote(tab, 2);
+      await tab.keyboard.press('Control+s');
+      await tab.waitForTimeout(500); // the second save asks the worker, or waits for the first
+      await tab.evaluate(() => (window as unknown as { letWrite(): void }).letWrite());
+      await clean(tab);
+      await tab.waitForTimeout(500);
+      assert.equal(notesIn(await privateFile(tab, 'overlap.pdf')), 2);
+    });
+  });
+
+  await check('쓰는 중인 글과 다른 PDF', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'typing.pdf', ownPdf());
+      await tab.click('#modes [data-mode=markup]');
+      await tab.click('#strip [data-tool=text]');
+      await tab.mouse.click(...(await firstPageAt(tab))(300, 250));
+      await tab.locator('.tbox').waitFor();
+      await tab.keyboard.type('half written');
+      await dropOnWindow(tab, 'other.pdf', ownPdf());
+      await titled(tab, '저장하지 않은 변경이 있습니다');
+      await press(tab, '저장');
+      await tab.waitForFunction(() => document.getElementById('doc-name')?.textContent === 'other.pdf');
+      const saved = withPdf(await privateFile(tab, 'typing.pdf'), (doc) => (doc.loadPage(0) as mupdf.PDFPage).getAnnotations().map((annot) => annot.getContents()));
+      assert.ok(saved.includes('half written'), saved.join());
+    });
+  });
+
+  await check('쓰는 중인 메모와 양식 칸의 닫기 전 알림', async () => {
+    const asksToLeave = async (tab: Page) => {
+      let asked = '';
+      tab.once('dialog', (dialog) => {
+        asked = dialog.type();
+        void dialog.accept();
+      });
+      await tab.goto('about:blank');
+      return asked;
+    };
+    await inTab(async (tab) => {
+      await openFile(tab, 'typing-note.pdf', ownPdf());
+      await tab.click('#modes [data-mode=markup]');
+      await tab.click('#strip [data-tool=note]');
+      await tab.mouse.click(...(await firstPageAt(tab))(450, 250));
+      await tab.locator('.note-pop textarea').waitFor();
+      await tab.keyboard.type('half written');
+      assert.equal(await asksToLeave(tab), 'beforeunload', 'a note');
+    });
+    await inTab(async (tab) => {
+      await openFile(tab, 'typing-field.pdf', ownPdf(formPdf()));
+      const field = tab.locator('.layer.fields input[type=text]').first();
+      await field.click();
+      await tab.keyboard.type('Kim');
+      assert.equal(await asksToLeave(tab), 'beforeunload', 'a form field');
+    });
+  });
+
+  await check('새 PDF를 읽는 동안의 앞 문서', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'before.pdf', ownPdf());
+      await tab.evaluate(() => {
+        const { arrayBuffer } = Blob.prototype;
+        const waiting = new Promise<void>((resolve) => Object.assign(window, { letRead: resolve }));
+        Blob.prototype.arrayBuffer = async function () {
+          await waiting;
+          return arrayBuffer.call(this);
+        };
+      });
+      await dropOnWindow(tab, 'slow.pdf', ownPdf());
+      await tab.waitForFunction(() => document.getElementById('doc-name')?.textContent === 'slow.pdf');
+      assert.equal(await tab.locator('.page').count(), 0, 'the document before can still be changed');
+      await tab.evaluate(() => (window as unknown as { letRead(): void }).letRead());
+      await firstPicture(tab);
+    });
+  });
+
+  await check('글꼴을 기다리는 글 상자와 바로 저장', async () => {
+    await inTab(async (tab) => {
+      const cdp = await context.newCDPSession(tab);
+      await cdp.send('Browser.grantPermissions', { origin: `chrome-extension://${id}`, permissions: ['localFonts'] });
+      await openFile(tab, 'font-pick.pdf', ownPdf());
+      await tab.click('#modes [data-mode=markup]');
+      await tab.click('#strip [data-tool=text]');
+      await tab.click('#font-btn');
+      await tab.locator('#font-list .r').nth(1).waitFor();
+      await tab.locator('#font-search').fill('Apple SD');
+      await tab.locator('#font-list .r', { hasText: 'Apple SD' }).first().click();
+      await tab.locator('#font-faces [data-font="AppleSDGothicNeo-Bold"]').click();
+      await tab.locator('#font-menu').waitFor({ state: 'hidden' });
+      // the font picked is remembered half a second later, and read when a text box is written in it
+      await tab.waitForTimeout(1500);
+      await tab.goto(viewerUrl);
+      await openFile(tab, 'font.pdf', ownPdf());
+      await tab.evaluate(() => {
+        const query = window.queryLocalFonts!.bind(window);
+        const waiting = new Promise<void>((resolve) => Object.assign(window, { letFont: resolve }));
+        window.queryLocalFonts = async (options) => {
+          await waiting;
+          return query(options);
+        };
+      });
+      await tab.click('#modes [data-mode=markup]');
+      await tab.click('#strip [data-tool=text]');
+      assert.match(await text(tab, '#font-value'), /Apple SD/);
+      await tab.mouse.click(...(await firstPageAt(tab))(300, 250));
+      await tab.locator('.tbox').waitFor();
+      await tab.keyboard.type('late font');
+      await tab.keyboard.press('Control+s');
+      await tab.waitForTimeout(300);
+      await tab.evaluate(() => (window as unknown as { letFont(): void }).letFont());
+      await toast(tab, '「font.pdf」에 저장했습니다');
+      const saved = withPdf(await privateFile(tab, 'font.pdf'), (doc) => (doc.loadPage(0) as mupdf.PDFPage).getAnnotations().map((annot) => annot.getContents()));
+      assert.ok(saved.includes('late font'), saved.join());
+      await cdp.detach();
+    });
+  });
+
+  await check('빠르게 이어 쓴 획과 바로 저장', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'strokes.pdf', ownPdf());
+      await tab.keyboard.press('p');
+      await tab.locator('#strip').waitFor();
+      // a page so heavy that each change takes a while
+      await tab.evaluate(() => {
+        const { postMessage } = Worker.prototype;
+        Worker.prototype.postMessage = function (message: { type?: string }, transfer: any) {
+          if (message.type === 'change') setTimeout(() => postMessage.call(this, message, transfer), 300);
+          else postMessage.call(this, message, transfer);
+        };
+      });
+      for (const y of [230, 270, 310]) await dragOnFirstPage(tab, [300, y], [400, y]);
+      await tab.keyboard.press('Control+s');
+      await toast(tab, '「strokes.pdf」에 저장했습니다');
+      const lines = withPdf(await privateFile(tab, 'strokes.pdf'), (doc) =>
+        (doc.loadPage(0) as mupdf.PDFPage)
+          .getAnnotations()
+          .filter((annot) => annot.getType() === 'Ink')
+          .reduce((sum, annot) => sum + annot.getInkList().length, 0),
+      );
+      assert.equal(lines, 3);
+    });
+  });
+
+  await check('쪽을 지우고 저장하지 않은 문서의 북마크', async () => {
+    const bytes = ownPdf(bookletPdf(5));
+    /** Takes the first two pages out, and leaves the document as `leave` does. */
+    const deleteTwo = async (tab: Page) => {
+      await tab.click('#modes [data-mode=pages]');
+      const cells = tab.locator('#grid .thumb');
+      await cells.nth(0).click();
+      await cells.nth(1).click({ modifiers: ['ControlOrMeta'] });
+      await tab.click('#gbar [data-act=delete]');
+      await waitForCount(cells, 3);
+      await tab.click('#modes [data-mode=view]');
+    };
+    await inTab(async (tab) => {
+      await openFile(tab, 'marks.pdf', bytes);
+      await bookmarkPage(tab, 1, 1);
+      await bookmarkPage(tab, 3, 2);
+      await deleteTwo(tab);
+      await rowsSay(tab, ['2쪽']);
+      await hide(tab);
+      await waitForDraft(tab, 'marks.pdf');
+    });
+    // thrown away: the bookmarks are where they were
+    await inTab(async (tab) => {
+      await stubPicker(tab, 'marks.pdf', bytes);
+      await tab.click('#open-btn');
+      await press(tab, '버리기');
+      await firstPicture(tab);
+      await rowsSay(tab, ['2쪽', '4쪽']);
+      await deleteTwo(tab);
+      await hide(tab);
+      await waitForDraft(tab, 'marks.pdf');
+    });
+    // brought back, and saved: they are where their pages went
+    await inTab(async (tab) => {
+      await stubPicker(tab, 'marks.pdf', bytes);
+      await tab.click('#open-btn');
+      await press(tab, '되살리기');
+      await firstPicture(tab);
+      await rowsSay(tab, ['2쪽']);
+      await tab.keyboard.press('Control+s');
+      await toast(tab, '「marks.pdf」에 저장했습니다');
+      await rowsSay(tab, ['2쪽']);
+      const saved = await privateFile(tab, 'marks.pdf');
+      await tab.goto(viewerUrl);
+      await openFile(tab, 'marks.pdf', saved);
+      await rowsSay(tab, ['2쪽']);
+    });
+  });
+
+  await check('임시 보관 실패 알림', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'unkept.pdf', ownPdf());
+      await tab.evaluate(() => {
+        const { put } = IDBObjectStore.prototype;
+        IDBObjectStore.prototype.put = function (...args) {
+          if (this.name === 'drafts') throw new DOMException('full', 'QuotaExceededError');
+          return put.apply(this, args);
+        };
+      });
+      await addNote(tab);
+      await hide(tab);
+      await toast(tab, '변경을 이 브라우저에 임시로 보관하지 못했습니다. 문서를 저장해 주세요');
+      await dropOnWindow(tab, 'other.pdf', ownPdf());
+      await titled(tab, '저장하지 않은 변경이 있습니다');
+      assert.doesNotMatch(await text(tab, '#sheet-title + p'), /임시로 보관돼/);
+    });
+  });
+
+  await check('두 창에서 연 파일의 임시 보관', async () => {
+    const bytes = ownPdf();
+    await inTab(async (one) => {
+      await openFile(one, 'two.pdf', bytes);
+      await inTab(async (two) => {
+        await openFile(two, 'two.pdf', bytes);
+        await one.bringToFront();
+        await addNote(one);
+        await hide(one);
+        await waitForDraft(one, 'two.pdf');
+        await two.bringToFront();
+        await addNote(two);
+        await hide(two);
+        await two.waitForTimeout(1000);
+        await two.locator('#main').focus();
+        await two.keyboard.press('Control+z');
+        await clean(two);
+        await two.waitForTimeout(500);
+        assert.equal((await draftNames(two)).filter((name) => name === 'two.pdf').length, 1);
+      });
+    });
+  });
+
+  await check('쉬지 않고 고치는 문서의 임시 보관', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'busy.pdf', ownPdf());
+      await addNote(tab);
+      // 58 seconds of changes one after another
+      await tab.evaluate(() => {
+        const now = Date.now;
+        Date.now = () => now() + 58_000;
+      });
+      await addNote(tab, 2);
+      await tab.waitForTimeout(5000);
+      assert.ok((await draftNames(tab)).includes('busy.pdf'), 'nothing kept');
+    });
+  });
+
+  await check('내용이 같은 두 파일의 임시 보관', async () => {
+    const bytes = ownPdf();
+    await inTab(async (one) => {
+      await openFile(one, '1반.pdf', bytes);
+      await inTab(async (two) => {
+        await openFile(two, '2반.pdf', bytes);
+        for (const [tab, name] of [[one, '1반.pdf'], [two, '2반.pdf']] as const) {
+          await tab.bringToFront();
+          await addNote(tab);
+          await hide(tab);
+          await waitForDraft(tab, name);
+        }
+      });
+    });
+    // each gets its own back, and lets go of its own only
+    await inTab(async (tab) => {
+      await stubPicker(tab, '1반.pdf', bytes);
+      await tab.click('#open-btn');
+      await sheetOf(tab).waitFor();
+      assert.match(await text(tab, '#sheet-title + p'), /^「1반\.pdf」/);
+      await press(tab, '버리기');
+      await firstPicture(tab);
+      await waitForDraft(tab, '1반.pdf', false);
+      assert.ok((await draftNames(tab)).includes('2반.pdf'));
+    });
+  });
+
+  await check('두 창에서 넣은 북마크', async () => {
+    const bytes = ownPdf();
+    await inTab(async (one) => {
+      await openFile(one, 'two-marks.pdf', bytes);
+      await inTab(async (two) => {
+        await openFile(two, 'two-marks.pdf', bytes);
+        await one.bringToFront();
+        await bookmarkPage(one, 0, 1);
+        await two.bringToFront();
+        await two.click('#tab-thumbs');
+        await two.locator('#thumbs .thumb').nth(1).click();
+        await pageShown(two, '2 / 3쪽');
+        await two.click('#tab-bookmarks');
+        await two.locator('#bookmark-list li.add button').click();
+        await two.waitForTimeout(500);
+      });
+    });
+    await inTab(async (tab) => {
+      await openFile(tab, 'two-marks.pdf', bytes);
+      await tab.click('#tab-bookmarks');
+      await waitForCount(rowsOf(tab), 2);
+      assert.deepEqual((await rowsOf(tab).locator('small').allInnerTexts()).sort(), ['1쪽', '2쪽']);
+    });
+  });
+
+  await check('첫 저장에서 고른 다른 파일', async () => {
+    needsFileAccess();
+    const { bytes, url } = await onDisk('right.pdf');
+    await inTab(async (tab) => {
+      await firstSave(tab);
+      const pick = async (name: string, bytes: Uint8Array) => {
+        await stubPicker(tab, name, bytes);
+        await stubSavePicker(tab, name);
+        await press(tab, '파일 고르기');
+      };
+      const wrong = ownPdf();
+      await pick('wrong.pdf', wrong);
+      await tab.locator('.sheet .errtxt', { hasText: '「wrong.pdf」는 지금 연 문서의 파일이 아닙니다. 「right.pdf」를 골라 주세요' }).waitFor();
+      await shot(tab, 'wrong-file');
+      assert.ok(same(await privateFile(tab, 'wrong.pdf'), wrong), 'the other file is written');
+      await pick('right.pdf', wrong); // of the same name, in another folder
+      await tab.locator('.sheet .errtxt', { hasText: '「right.pdf」는 지금 연' }).waitFor();
+      assert.ok(same(await privateFile(tab, 'right.pdf'), wrong));
+      await pick('right.pdf', bytes);
+      await toast(tab, '「right.pdf」에 저장했습니다');
+      assert.equal(notesIn(await privateFile(tab, 'right.pdf')), 1);
+    }, url);
+  });
+
+  await check('쓰기 허락 요청의 오류', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'asked.pdf', ownPdf());
+      await addNote(tab);
+      await tab.evaluate(() => {
+        FileSystemHandle.prototype.queryPermission = async () => 'prompt';
+        FileSystemHandle.prototype.requestPermission = async () => {
+          throw new DOMException('User activation is required', 'SecurityError');
+        };
+      });
+      await tab.keyboard.press('Control+s');
+      await toast(tab, '「asked.pdf」에 쓸 수 없어 저장하지 못했습니다. 고친 내용은 그대로 있습니다');
+      assert.ok(await isDirty(tab));
+    });
+  });
+
+  await check('주소에 %가 그대로 든 파일의 저장', async () => {
+    needsFileAccess();
+    const { bytes } = await onDisk('50%.pdf');
+    const url = `${pathToFileURL(files).href}/50%.pdf`;
+    await inTab(async (tab) => {
+      await firstSave(tab);
+      await stubPicker(tab, '50%.pdf', bytes);
+      await press(tab, '파일 고르기');
+      await toast(tab, '「50%.pdf」에 저장했습니다');
+    }, viewerHref(viewerUrl, url));
+  });
+
+  await check('저장한 뒤 이어 쓰지 못하는 문서', async () => {
+    await inTab(async (tab) => {
+      await openFile(tab, 'uncommitted.pdf', ownPdf());
+      await addNote(tab);
+      await tab.evaluate(() => {
+        const { postMessage } = Worker.prototype;
+        Worker.prototype.postMessage = function (message: { type?: string }, transfer: any) {
+          postMessage.call(this, message.type === 'commit' ? { ...message, doc: -1 } : message, transfer);
+        };
+      });
+      await tab.keyboard.press('Control+s');
+      await toast(tab, '「uncommitted.pdf」에 저장했지만 이 문서에 이어서 저장할 수 없습니다. 파일을 다시 열어 주세요');
+      assert.equal(notesIn(await privateFile(tab, 'uncommitted.pdf')), 1);
+    });
+  });
+
+  await check('객체 위치가 틀린 문서의 메모, 쪽 넘김과 찾기 뒤의 저장', async () => {
+    const sound = bookletPdf(30);
+    const contents = withPdf(sound, (doc) => (doc as mupdf.PDFDocument).findPage(24).get('Contents').asIndirect());
+    await inTab(async (tab) => {
+      await openFile(tab, 'damaged.pdf', ownPdf(misplaced(sound, contents)));
+      await addNote(tab);
+      await tab.keyboard.press('Escape');
+      await tab.keyboard.press('Escape');
+      // page by page to the one after the damage, drawing each and its small picture
+      for (let page = 1; page < 27; page++) {
+        await tab.locator('#thumbs .thumb').nth(page).click();
+        await tab.waitForFunction((start) => document.getElementById('doc-sub')?.textContent?.startsWith(start), `${page + 1} / `);
+        await tab.locator('.page').nth(page).locator('canvas').waitFor();
+      }
+      await tab.keyboard.press('Control+f');
+      await tab.keyboard.type('Watering');
+      await tab.keyboard.press('Enter');
+      await tab.waitForTimeout(1000);
+      await tab.keyboard.press('Escape');
+      await tab.keyboard.press('Control+s');
+      await toast(tab, '「damaged.pdf」에 저장했습니다');
+      assert.equal(notesIn(await privateFile(tab, 'damaged.pdf')), 1);
+    });
+  });
+  part = 3;
+
+  part = 5;
   /** Runs `run` in a viewer tab of its own, with `bytes` open in it. */
   const withOpen = async (bytes: Uint8Array, pages: number, run: (tab: Page) => Promise<string | void>, name = '시험.pdf') => {
     const tab = await newPage(context, name);

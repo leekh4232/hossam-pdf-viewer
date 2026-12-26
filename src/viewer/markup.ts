@@ -553,7 +553,11 @@ export class Markup {
   }
 
   /** Makes `change` and gives what it did. One the worker refuses leaves the document as it was, and the page is read again to show it so. */
-  private async change(change: Change): Promise<Edited | null> {
+  private change(change: Change): Promise<Edited | null> {
+    return this.edits.track(this.make(change));
+  }
+
+  private async make(change: Change): Promise<Edited | null> {
     const doc = this.doc;
     // the worker writes a text box in a font of this computer it was given
     const font = this.fontFor(change);
@@ -763,7 +767,7 @@ export class Markup {
           ? { op: 'erase', page, path: line, radius: width / 2, part: this.part }
           : { op: 'ink', page, strokes: [moved ? smooth(line, JITTER / (this.view.zoom * PX_PER_PT)) : [from, from]], color, width, opacity };
       // one after another, as a line may join the drawing the line before it made
-      this.inking = this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg));
+      this.inking = this.edits.track(this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg)));
     };
     this.track(
       event,
@@ -1105,6 +1109,13 @@ export class Markup {
     if (now && now !== document.body && now !== typing.at) return this.closeEditor();
     typing.at.focus();
     if (typing.caret) getSelection()?.setBaseAndExtent(typing.caret.startContainer, typing.caret.startOffset, typing.caret.endContainer, typing.caret.endOffset);
+  }
+
+  /** Closes the note, text box or form field being typed in, keeping what it holds. */
+  finishTyping(): void {
+    this.closeEditor();
+    const typing = document.activeElement;
+    if (typing instanceof HTMLElement && typing.matches('.field')) typing.blur();
   }
 
   /** Closes the open note or text box, keeping what it holds. */

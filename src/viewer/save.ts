@@ -5,12 +5,13 @@
 // written, the worker takes it as the file, so the history counts from it and
 // the document goes by that file (DESIGN 「저장 흐름」). File pickers and
 // permission requests open before the slow save, while the press that asked
-// for them still lets them.
+// for them still lets them; the picker of a new file opens once the bytes are
+// made, as picking a file that is there empties it at once.
 import { fingerprint } from '../shared/kept.ts';
 import { andMark, objectMark } from '../shared/korean.ts';
 import type { FileLock, Grant, Lock, Locks, Security, Unsaved } from '../shared/protocol.ts';
 import type { Settings } from '../shared/settings.ts';
-import { sourceKind } from '../shared/source.ts';
+import { decode, sourceKind } from '../shared/source.ts';
 import type { Permissions } from './access.ts';
 import { choice, errorLine, formRow, icon, isOn, PDF_TYPES, recheck, sayError, showSheet, showToast, textBox, toggle } from './dom.ts';
 import type { Edits } from './edits.ts';
@@ -25,10 +26,15 @@ export type Target = {
   url: string | null;
   /** The size of its file in bytes. */
   size: number;
+  /** The fingerprint of its file, as it was opened or last saved. */
+  id: string;
 };
 
-/** What a save the document now goes by did. `id` is the fingerprint of what it wrote; `inPlace`, that it wrote over the document's own file. */
-export type Saved = Target & { lock: FileLock; id: string; inPlace: boolean };
+/** What a save the document now goes by did. `inPlace`: it wrote over the document's own file; `refs`: the object numbers of the pages it wrote. */
+export type Saved = Target & { lock: FileLock; inPlace: boolean; refs: number[] };
+
+/** The bytes of a save to be written, and the object numbers of its pages. */
+type Made = { bytes: Uint8Array<ArrayBuffer>; refs: number[] };
 
 /** What 다른 이름으로 저장 was filled with, kept while 암호와 권한 opens from it. */
 type AsForm = { name: string; place: Settings['saveTo']; flatten: boolean };
@@ -70,17 +76,22 @@ export class Saver {
   private readonly target: () => Target | null;
   private readonly onSaved: (saved: Saved) => void;
   private readonly settings: () => Settings;
+  /** Reads the file at a file:// address. */
+  private readonly readUrl: (url: string) => Promise<ArrayBuffer>;
+  /** Settles when the save being written, and those waiting for it, are done. */
+  private saves: Promise<unknown> = Promise.resolve();
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
 
   /** `target` gives the document's file; `onSaved` hears of every save the document now goes by. */
-  constructor(worker: PdfWorker, edits: Edits, permissions: Permissions, target: () => Target | null, onSaved: (saved: Saved) => void, settings: () => Settings) {
+  constructor(worker: PdfWorker, edits: Edits, permissions: Permissions, target: () => Target | null, onSaved: (saved: Saved) => void, settings: () => Settings, readUrl: (url: string) => Promise<ArrayBuffer>) {
     this.worker = worker;
     this.edits = edits;
     this.permissions = permissions;
     this.target = target;
     this.onSaved = onSaved;
     this.settings = settings;
+    this.readUrl = readUrl;
   }
 
   show(doc: number): void {
@@ -112,25 +123,65 @@ export class Saver {
     return false;
   }
 
-  /** Writes the document over `handle`, asking first to write it when the browser has not let it yet. */
-  private async overwrite(handle: FileSystemFileHandle, url: string | null): Promise<boolean> {
-    if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await handle.requestPermission({ mode: 'readwrite' })) !== 'granted') return this.cannotWrite(handle.name);
-    const bytes = await this.bytes(null, false);
-    return !!bytes && (await this.write(handle, bytes)) && this.commit(bytes, { name: handle.name, handle, url, inPlace: true });
+  /** Runs `save` once the saves before it are done: the worker takes the bytes written as those of the last save it made. */
+  private alone<T>(save: () => Promise<T>): Promise<T> {
+    const done = this.saves.then(save);
+    this.saves = done.catch(() => {});
+    return done;
+  }
+
+  /**
+   * Writes the document over `handle`, asking first to write it when the
+   * browser has not let it yet, and what to do when the file is not what the
+   * document was opened from, unless `anyway`.
+   */
+  private async overwrite(handle: FileSystemFileHandle, url: string | null, anyway = false): Promise<boolean> {
+    const { doc } = this;
+    // a request long after the press that asked for the save throws
+    const allowed = async () => (await handle.queryPermission({ mode: 'readwrite' })) === 'granted' || (await handle.requestPermission({ mode: 'readwrite' })) === 'granted';
+    if (!(await allowed().catch(() => false))) return this.cannotWrite(handle.name);
+    const saved = await this.alone(async () => {
+      const made = await this.make(doc, null, false);
+      if (!made) return false;
+      if (!anyway) {
+        const now = await contentOf(handle);
+        if (!now) return this.cannotWrite(handle.name);
+        if ((await fingerprint(now)) !== this.target()?.id) return 'changed';
+      }
+      if (!(await write(handle, made.bytes))) return this.cannotWrite(handle.name);
+      return this.commit(doc, made, { name: handle.name, handle, url, inPlace: true });
+    });
+    return saved === 'changed' ? this.askChanged(handle, url) : saved;
+  }
+
+  /** The file to write over is not what the document was opened from, or last saved to: another program changed it, or another file was picked. */
+  private askChanged(handle: FileSystemFileHandle, url: string | null): Promise<boolean> {
+    return new Promise((resolve) =>
+      showSheet({
+        title: `「${handle.name}」의 내용이 문서를 열 때와 다릅니다`,
+        text: '문서를 연 뒤에 이 파일이 바뀌었습니다. 다른 프로그램이나 다른 창에서 저장한 것일 수 있습니다. 덮어쓰면 지금 파일에 든 내용은 없어집니다.',
+        actions: [
+          { label: '덮어쓰기', look: 'danger', apart: true, run: async () => resolve(await this.overwrite(handle, url, true)) },
+          { label: '취소', run: () => resolve(false) },
+          { label: '다른 이름으로 저장', main: true, run: () => void this.saveAs().then(resolve) },
+        ],
+      }),
+    );
   }
 
   /** A file opened by its address, which the viewer may write only once the user picks it (S19). */
   private askFile(target: Target, url: string): Promise<boolean> {
-    const folder = decodeURIComponent(new URL(url).pathname).split('/').at(-2) ?? '';
+    const folder = decode(new URL(url).pathname.split('/').at(-2) ?? '');
     const row = Object.assign(document.createElement('div'), { className: 'lrow box' });
     const label = Object.assign(document.createElement('span'), { className: 'l' });
     label.append(Object.assign(document.createElement('b'), { textContent: target.name }), Object.assign(document.createElement('small'), { textContent: `${folder} 폴더 · ${sizeLabel(target.size)}` }));
     row.append(icon('doc'), label);
+    const error = errorLine();
     return new Promise((resolve) =>
       showSheet({
         title: '원본 파일에 저장하려면 한 번 골라 주세요',
         text: '브라우저 보안 때문에, 주소창으로 연 파일에 쓰려면 같은 파일을 한 번 골라야 합니다. 고른 뒤로는 이 파일을 바로 저장합니다.',
-        content: [row],
+        content: [row, error],
         actions: [
           { label: '다른 이름으로 저장', look: 'plain', apart: true, run: () => void this.saveAs().then(resolve) },
           { label: '취소', run: () => resolve(false) },
@@ -138,14 +189,30 @@ export class Saver {
             label: '파일 고르기',
             main: true,
             run: async () => {
-              const handle = await window.showSaveFilePicker({ suggestedName: target.name, types: PDF_TYPES, startIn: WELL_KNOWN[folder.toLowerCase()] }).catch(() => null);
+              // not the picker for saving, which empties the file as soon as it is picked
+              const [handle] = await window.showOpenFilePicker({ types: PDF_TYPES, startIn: WELL_KNOWN[folder.toLowerCase()] }).catch(() => []);
               if (!handle) return false; // the sheet stays for another try
+              const wrong = await this.wrongFile(handle, target, url);
+              sayError(error, wrong ? `「${handle.name}」는 지금 연 문서의 파일이 아닙니다. 「${target.name}」를 골라 주세요` : '');
+              if (wrong) return false;
               resolve(await this.overwrite(handle, url));
             },
           },
         ],
       }),
     );
+  }
+
+  /** Whether `handle` is another file than the one at `url`, which `target` was opened from and another program may have changed since. */
+  private async wrongFile(handle: FileSystemFileHandle, target: Target, url: string): Promise<boolean> {
+    // a Mac may give the letters of a Korean name apart
+    if (handle.name.normalize() !== target.name.normalize()) return true;
+    const picked = await contentOf(handle);
+    if (!picked) return false; // the save says it cannot be read
+    const id = await fingerprint(picked);
+    if (id === target.id) return false;
+    const now = await this.readUrl(url).catch(() => null);
+    return !now || (await fingerprint(now)) !== id;
   }
 
   /**
@@ -156,6 +223,7 @@ export class Saver {
   async saveAs(form?: AsForm, smaller?: Smaller): Promise<boolean> {
     const target = this.target();
     const doc = this.doc;
+    await this.edits.settled();
     const locks = await this.worker.request('locks', doc, {}).catch(() => null);
     if (!target || !locks || doc !== this.doc) return false;
     // 「-메모」 or 「-압축」 once: a copy saved as one before keeps its name
@@ -183,6 +251,8 @@ export class Saver {
     const error = errorLine();
     const nameProblem = () => (name.value.trim() ? '' : '파일 이름을 넣어 주세요');
     recheck(error, nameProblem, name);
+    // made once for each choice, as a second press may be needed for the picker
+    let made: (Made & { choice: string }) | null = smaller ? { bytes: smaller.bytes, refs: [], choice: '' } : null;
     const filled = (): AsForm => ({ name: name.value, place: place.value as AsForm['place'], flatten: notes.value === 'flat' });
     return new Promise((resolve) => {
       // a new lock is set in its own sheet, which comes back here
@@ -206,14 +276,30 @@ export class Saver {
                 return false;
               }
               if (!/\.pdf$/i.test(file)) file += '.pdf';
+              const choice = smaller ? '' : `${security.value} ${flatten}`;
+              if (made?.choice !== choice) {
+                const bytes = await this.alone(() => this.make(doc, security.value === 'next' ? null : (security.value as Security), flatten));
+                if (!bytes) return resolve(false);
+                made = { ...bytes, choice };
+              }
+              const { bytes } = made;
               let handle: FileSystemFileHandle | null = null;
               if (where === 'pick') {
-                handle = await window.showSaveFilePicker({ suggestedName: file, types: PDF_TYPES }).catch(() => null);
-                if (!handle) return false;
+                const own = await this.ownContent();
+                try {
+                  handle = await window.showSaveFilePicker({ suggestedName: file, types: PDF_TYPES });
+                } catch (why) {
+                  if (!isCancel(why)) sayError(error, '저장할 준비가 끝났습니다. 「저장」을 한 번 더 눌러 주세요');
+                  return false;
+                }
                 file = handle.name;
+                if (!(await this.writePicked(handle, bytes, own))) return resolve(this.cannotWrite(file));
+              } else {
+                // the browser does not tell whether it arrives, or under what name, so the document stays by its file, with its changes to save
+                download(bytes, file);
+                showToast('내려받기를 시작했습니다');
+                return resolve(flatten || !!smaller);
               }
-              const bytes = smaller?.bytes ?? (await this.bytes(security.value === 'next' ? null : (security.value as Security), flatten));
-              if (!bytes || !(handle ? await this.write(handle, bytes) : download(bytes, file))) return resolve(false);
               if (smaller) {
                 showToast(`크기를 줄여 「${file}」에 저장했습니다`);
                 return resolve(true);
@@ -222,12 +308,44 @@ export class Saver {
                 showToast(`메모·판서를 쪽에 굳혀 「${file}」에 저장했습니다`);
                 return resolve(true);
               }
-              resolve(await this.commit(bytes, { name: file, handle, url: null, inPlace: false }));
+              resolve(await this.commit(doc, made, { name: file, handle, url: null, inPlace: false }));
             },
           },
         ],
       });
     });
+  }
+
+  /** Writes `bytes`, a PDF the document does not go by, where the user says, named `name` at first, and says `said` of the name it got. */
+  async saveNew(bytes: Uint8Array<ArrayBuffer>, name: string, said: (name: string) => string): Promise<void> {
+    const own = await this.ownContent();
+    let handle: FileSystemFileHandle;
+    try {
+      handle = await window.showSaveFilePicker({ suggestedName: name, types: PDF_TYPES });
+    } catch (why) {
+      // too long after the press for the browser to open the picker
+      if (!isCancel(why)) showToast('새 PDF를 만들었습니다', { label: '저장할 곳 고르기', run: () => void this.saveNew(bytes, name, said) });
+      return;
+    }
+    showToast((await this.writePicked(handle, bytes, own)) ? said(handle.name) : `「${handle.name}」에 쓰지 못했습니다`);
+  }
+
+  /** What the document's own file on this computer holds now; null when it has none, or it cannot be read. */
+  private async ownContent(): Promise<ArrayBuffer | null> {
+    const { handle, url } = this.target() ?? {};
+    if (handle) return contentOf(handle);
+    return url && sourceKind(url) === 'file' ? this.readUrl(url).catch(() => null) : null;
+  }
+
+  /**
+   * Writes `bytes` to `handle`, just picked to save to, which emptied a file
+   * that was there. When they cannot be written and the document's own file is
+   * the one emptied, puts back `own`, what it held before.
+   */
+  private async writePicked(handle: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer>, own: ArrayBuffer | null): Promise<boolean> {
+    if (await write(handle, bytes)) return true;
+    if (own?.byteLength && (await this.ownContent())?.byteLength === 0) await write(handle, own);
+    return false;
   }
 
   /**
@@ -309,6 +427,7 @@ export class Saver {
   async leave(kept: number, drop: () => void): Promise<boolean> {
     const target = this.target();
     if (!target) return true;
+    await this.saves;
     const unsaved = await this.unsaved();
     if (unsaved && !hasChanges(unsaved)) return true;
     const what = unsaved ? changesOf(unsaved.steps, unsaved.passwords) : '';
@@ -336,54 +455,73 @@ export class Saver {
   }
 
   /**
-   * What differs from the file, null when the worker cannot tell. The worker
-   * answers after the changes asked for before, as the text of a note that
-   * closes as the 저장 button takes the focus.
+   * What differs from the file, with what was being typed and the changes
+   * still being made; null when the worker cannot tell.
    */
-  private unsaved(): Promise<Unsaved | null> {
-    return this.worker.request('unsaved', this.doc, {}).catch(() => null);
+  private async unsaved(): Promise<Unsaved | null> {
+    let unsaved: Unsaved | null;
+    do {
+      await this.edits.settled();
+      unsaved = await this.worker.request('unsaved', this.doc, {}).catch(() => null);
+    } while (this.edits.busy);
+    return unsaved;
   }
 
-  /** The document saved by the worker; null, said, when it could not be. */
-  private async bytes(security: Security | null, flatten: boolean): Promise<Uint8Array<ArrayBuffer> | null> {
-    const bytes = await this.worker.request('save', this.doc, { security, flatten }).catch(() => null);
-    if (!bytes) showToast('저장하지 못했습니다');
-    return bytes;
+  /** Document `doc` saved by the worker; null, said, when it could not be. */
+  private async make(doc: number, security: Security | null, flatten: boolean): Promise<Made | null> {
+    // asked for together, so that no change comes between them
+    const [bytes, refs] = await Promise.all([this.worker.request('save', doc, { security, flatten }), this.worker.request('pageRefs', doc, {})]).catch(() => []);
+    if (bytes && refs) return { bytes, refs };
+    showToast('저장하지 못했습니다');
+    return null;
   }
 
-  /**
-   * Writes `bytes` to `handle` whole or not at all: the browser writes them
-   * aside and puts them in the file's place only as the writer closes, so a
-   * write that fails leaves the file as it was.
-   */
-  private async write(handle: FileSystemFileHandle, bytes: Uint8Array<ArrayBuffer>): Promise<boolean> {
-    let file: FileSystemWritableFileStream | null = null;
-    try {
-      file = await handle.createWritable();
-      await file.write(bytes);
-      await file.close();
-      return true;
-    } catch {
-      await file?.abort().catch(() => {});
-      return this.cannotWrite(handle.name);
-    }
-  }
-
-  /** Has the worker take the bytes just written as the document's file; they are handed over, so nothing uses them after. */
-  private async commit(bytes: Uint8Array<ArrayBuffer>, where: Omit<Saved, 'lock' | 'id' | 'size'>): Promise<boolean> {
-    const doc = this.doc;
+  /** Has the worker take the bytes just written as the file of document `doc`; they are handed over, so nothing uses them after. */
+  private async commit(doc: number, { bytes, refs }: Made, where: Omit<Saved, 'lock' | 'id' | 'size' | 'refs'>): Promise<boolean> {
     const id = await fingerprint(bytes);
     const size = bytes.byteLength; // before they are handed over
     const committed = await this.worker.request('commit', doc, { data: bytes.buffer }, [bytes.buffer]).catch(() => null);
-    if (!committed || doc !== this.doc) return false;
+    if (doc !== this.doc) return false;
+    if (!committed) {
+      showToast(`「${where.name}」에 저장했지만 이 문서에 이어서 저장할 수 없습니다. 파일을 다시 열어 주세요`);
+      return false;
+    }
     this.edits.set(committed.history);
-    this.onSaved({ ...where, size, lock: committed.lock, id });
+    this.onSaved({ ...where, size, lock: committed.lock, id, refs });
     showToast(`「${where.name}」에 저장했습니다`);
     return true;
   }
 }
 
-/** Folders the save picker can start in, by the name of the folder a file was opened from. */
+/** Whether a picker threw because the user closed it. */
+const isCancel = (error: unknown) => error instanceof DOMException && error.name === 'AbortError';
+
+/** What the file of `handle` holds now; null when it cannot be read. */
+const contentOf = (handle: FileSystemFileHandle): Promise<ArrayBuffer | null> =>
+  handle
+    .getFile()
+    .then((file) => file.arrayBuffer())
+    .catch(() => null);
+
+/**
+ * Writes `bytes` to `handle` whole or not at all: the browser writes them
+ * aside and puts them in the file's place only as the writer closes, so a
+ * write that fails leaves the file as it was. Says whether they are there.
+ */
+async function write(handle: FileSystemFileHandle, bytes: ArrayBuffer | Uint8Array<ArrayBuffer>): Promise<boolean> {
+  let file: FileSystemWritableFileStream | null = null;
+  try {
+    file = await handle.createWritable();
+    await file.write(bytes);
+    await file.close();
+    return true;
+  } catch {
+    await file?.abort().catch(() => {});
+    return false;
+  }
+}
+
+/** Folders the pickers can start in, by the name of the folder a file was opened from. */
 const WELL_KNOWN: Record<string, 'desktop' | 'documents' | 'downloads' | undefined> = { desktop: 'desktop', documents: 'documents', downloads: 'downloads' };
 
 /**
@@ -458,10 +596,9 @@ function listRow(label: string, control: HTMLElement): HTMLElement {
 }
 
 /** Hands `bytes` to the browser as a download named `name`, into its downloads folder. */
-function download(bytes: Uint8Array<ArrayBuffer>, name: string): true {
+function download(bytes: Uint8Array<ArrayBuffer>, name: string): void {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
   Object.assign(document.createElement('a'), { href: url, download: name }).click();
   // a while later: taken back at once, the download may not start
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  return true;
 }

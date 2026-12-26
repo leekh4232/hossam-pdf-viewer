@@ -1,13 +1,20 @@
 // 내 북마크 (mockup S4): pages marked in this browser, not in the file, so a
 // locked document has them too (DESIGN 「북마크」). A bookmark holds its page's
 // object number, so it follows the page when pages move, and hides while its
-// page is deleted; it is kept by page number under the fingerprint of the
-// file. A double click renames one, and dragging puts the list in order.
-import { bookmarksOf, keepBookmarks } from '../shared/kept.ts';
+// page is deleted; it is kept by the page number of the file under the file's
+// fingerprint, so a change of the pages counts once it is saved. A double click renames one, and dragging puts the list in order.
+import { bookmarksOf, keepBookmarks, mergeBookmarks, type Bookmark, type DraftPages } from '../shared/kept.ts';
 import { icon } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 type Mark = { ref: number; title: string };
+/**
+ * A file the bookmarks are kept for: its fingerprint and name, the object
+ * number of each of its pages as it was opened or last saved, a negative
+ * number for one the document has no more, and what the browser holds for it.
+ */
+type Filed = { id: string; name: string; refs: number[]; stored: Bookmark[] };
+const NO_FILE: Filed = { id: '', name: '', refs: [], stored: [] };
 
 export class Bookmarks {
   private readonly worker: PdfWorker;
@@ -19,9 +26,10 @@ export class Bookmarks {
   private readonly onChange: (pages: number[]) => void;
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
-  /** The fingerprint of the document's file, and its name. */
-  private id = '';
-  private name = '';
+  /** The document's file. */
+  private file = NO_FILE;
+  /** Settles when what was asked to be kept is. */
+  private keeping: Promise<void> = Promise.resolve();
   private marks: Mark[] = [];
   /** Each page's object number, in page order. */
   private refs: number[] = [];
@@ -76,18 +84,23 @@ export class Bookmarks {
     });
   }
 
-  async show(doc: number, id: string, name: string): Promise<void> {
+  /** `draft` for a document brought back from this browser, whose pages may not be those of its file. */
+  async show(doc: number, id: string, name: string, draft?: DraftPages): Promise<void> {
     this.clear();
-    Object.assign(this, { doc, id, name });
-    const [refs, saved] = await Promise.all([this.worker.request('pageRefs', doc, {}).catch(() => []), bookmarksOf(id).catch(() => [])]);
+    this.doc = doc;
+    const [refs, stored] = await Promise.all([this.worker.request('pageRefs', doc, {}).catch(() => []), bookmarksOf(id).catch(() => [])]);
     if (doc !== this.doc) return;
     this.refs = refs;
-    this.marks = saved.filter(({ page }) => page < refs.length).map(({ page, title }) => ({ ref: refs[page], title }));
+    const fileRefs = draft ? Array.from({ length: draft.count }, (_, page) => -1 - page) : refs;
+    draft?.from.forEach((page, i) => page >= 0 && (fileRefs[page] = refs[i]));
+    this.file = { id, name, refs: fileRefs, stored };
+    this.marks = marksOf(this.file);
+    for (const { page, title } of draft?.added ?? []) this.marks.push({ ref: refs[page], title });
     this.paint();
   }
 
   clear(): void {
-    Object.assign(this, { doc: 0, id: '', marks: [], refs: [], page: 0 });
+    Object.assign(this, { doc: 0, file: NO_FILE, marks: [], refs: [], page: 0 });
     this.paint();
   }
 
@@ -97,14 +110,29 @@ export class Bookmarks {
     const refs = await this.worker.request('pageRefs', doc, {}).catch(() => null);
     if (!refs || doc !== this.doc) return;
     this.refs = refs;
-    if (this.marks.length) this.changed();
+    this.paint();
   }
 
-  /** After a save the document now goes by: its bookmarks go with the new file, and leave the old one when it was written over. */
-  moved(id: string, name: string, inPlace: boolean): void {
-    if (inPlace && id !== this.id) void keepBookmarks(this.id, this.name, []).catch(() => {});
-    Object.assign(this, { id, name });
-    if (this.marks.length) this.keep();
+  /** How the pages `refs` of the document go with those of its file, for a copy of it kept in this browser. */
+  draftPages(refs: number[]): DraftPages {
+    const pageOf = new Map(this.file.refs.map((ref, page) => [ref, page]));
+    const added = this.marks.flatMap(({ ref, title }) => (pageOf.has(ref) || !refs.includes(ref) ? [] : [{ page: refs.indexOf(ref), title }]));
+    return { from: refs.map((ref) => pageOf.get(ref) ?? -1), count: this.file.refs.length, added };
+  }
+
+  /** After a save the document now goes by, of the pages `refs`: its bookmarks go with the new file, and leave the old one when it was written over. */
+  moved(id: string, name: string, inPlace: boolean, refs: number[]): void {
+    const before = this.file;
+    const kept = this.filed();
+    this.file = { id, name, refs, stored: [] };
+    this.later(async () => {
+      // another window may have added some to the file before
+      before.stored = await mergeBookmarks(before.id, before.name, before.stored, kept);
+      if (inPlace && id !== before.id) await keepBookmarks(before.id, before.name, []);
+      const known = new Set(kept.map(({ page }) => page));
+      return marksOf({ ...before, stored: before.stored.filter(({ page }) => !known.has(page)) });
+    });
+    this.keep();
   }
 
   /** Marks the bookmarks of the page being read. */
@@ -185,10 +213,39 @@ export class Bookmarks {
     this.keep();
   }
 
-  /** Keeps the bookmarks by page number, as object numbers change when the file is saved. */
+  /** The bookmarks by the page numbers of the file, as object numbers change when it is saved; those of pages put in since wait for the save. */
+  private filed(): Bookmark[] {
+    const pageOf = new Map(this.file.refs.map((ref, page) => [ref, page]));
+    return this.marks.flatMap(({ ref, title }) => (pageOf.has(ref) ? [{ page: pageOf.get(ref)!, title }] : []));
+  }
+
+  /** Keeps the bookmarks, and takes in those another window with the same file changed. */
   private keep(): void {
-    const marks = this.shown().map(({ mark, page }) => ({ page, title: mark.title }));
-    if (this.id) void keepBookmarks(this.id, this.name, marks).catch(() => {});
+    const { file } = this;
+    const marks = this.filed();
+    if (!file.id) return;
+    this.later(async () => {
+      file.stored = await mergeBookmarks(file.id, file.name, file.stored, marks);
+      // those changed here meanwhile are kept, and taken in, after this
+      if (file !== this.file || !sameMarks(marks, this.filed()) || sameMarks(marks, file.stored)) return [];
+      const inFile = new Set(file.refs);
+      this.marks = [...marksOf(file), ...this.marks.filter(({ ref }) => !inFile.has(ref))];
+      this.paint();
+      return [];
+    });
+  }
+
+  /** Runs `write` after the writes before it, and adds the bookmarks it gives. */
+  private later(write: () => Promise<Mark[]>): void {
+    const { file } = this;
+    this.keeping = this.keeping
+      .then(write)
+      .then((marks) => {
+        if (!marks.length || file !== this.file) return;
+        this.marks.push(...marks);
+        this.changed();
+      })
+      .catch(() => {});
   }
 
   /** Shows where a dragged bookmark would go: before `li`. */
@@ -197,3 +254,8 @@ export class Bookmarks {
     li?.classList.add('over');
   }
 }
+
+/** What the browser holds for `file` as bookmarks of its pages. */
+const marksOf = ({ refs, stored }: Filed): Mark[] => stored.filter(({ page }) => page < refs.length).map(({ page, title }) => ({ ref: refs[page], title }));
+
+const sameMarks = (a: Bookmark[], b: Bookmark[]) => JSON.stringify(a) === JSON.stringify(b);

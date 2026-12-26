@@ -115,7 +115,7 @@ export const DEFAULTS: Settings = {
   rememberTools: true,
   tools: null,
   drafts: true,
-  saveTo: 'downloads',
+  saveTo: 'pick',
   shortcuts: Object.fromEntries(KEY_ACTIONS.map(([action, , keys]) => [action, [...keys]])),
   penColors: SWATCHES.map(([, hex]) => hex),
   markerColors: MARKER_SWATCHES.map(([, hex]) => hex),

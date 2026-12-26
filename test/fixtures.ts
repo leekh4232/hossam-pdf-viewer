@@ -411,6 +411,20 @@ export function drawnFields(bytes: Uint8Array, name: string): (string | undefine
   }
 }
 
+/**
+ * `bytes`, a PDF of these fixtures saved without object streams, damaged: the
+ * table of where its objects are is a few bytes off for object `n`, as in a
+ * file another program changed by hand. mupdf finds out only when it reads
+ * that object, and repairs the document then.
+ */
+export function misplaced(bytes: Uint8Array, n: number): Uint8Array<ArrayBuffer> {
+  const file = Buffer.from(bytes);
+  const table = /\nxref\s+0 \d+\s+/.exec(file.toString('latin1'))!;
+  const entry = table.index + table[0].length + 20 * n;
+  file.write(String(Number(file.toString('latin1', entry, entry + 10)) + 7).padStart(10, '0'), entry, 'latin1');
+  return new Uint8Array(file);
+}
+
 /** The links bookletPdf puts on its first page. */
 export const LINKS = (count: number): [mupdf.Rect, string][] => [
   [[72, 770, 168, 786], `#page=${count}`],

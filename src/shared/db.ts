@@ -17,7 +17,10 @@ function store(name: Store, mode: IDBTransactionMode): Promise<IDBObjectStore> {
       for (const store of STORES) if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store, { keyPath: 'id' });
     };
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => {
+      db = undefined; // the next one asks again
+      reject(request.error);
+    };
   });
   return db.then((opened) => opened.transaction(name, mode).objectStore(name));
 }
@@ -37,6 +40,7 @@ export async function write(name: Store, change: (store: IDBObjectStore) => void
   change(changed);
   return new Promise((resolve, reject) => {
     changed.transaction.oncomplete = () => resolve();
-    changed.transaction.onerror = () => reject(changed.transaction.error);
+    // an abort, as when the disk is full, may come without an error
+    changed.transaction.onerror = changed.transaction.onabort = () => reject(changed.transaction.error);
   });
 }
