@@ -322,10 +322,13 @@ export class PageView {
   }
 
   private showSingle(i: number): void {
+    const was = this.sizes[this.single];
     this.slots[this.single]?.box.classList.remove('shown');
     this.single = i;
     this.slots[i].box.classList.add('shown');
     this.measure();
+    // a whole page fits by its own size, which a page of another size needs anew
+    if (this.fit === 'page' && (was?.width !== this.sizes[i].width || was.height !== this.sizes[i].height)) this.setFit('page', i);
   }
 
   private measure(): void {
