@@ -434,8 +434,8 @@ export class PageView {
           else bitmap.close();
         },
         () => {
-          // a page that cannot be drawn stays blank instead of being asked for again and again
-          if (doc === this.doc) this.slots[page].scale = scale;
+          // a page that cannot be drawn stays blank instead of being asked for again and again; one deleted meanwhile is gone
+          if (doc === this.doc && page < this.slots.length) this.slots[page].scale = scale;
         },
       )
       .finally(() => {
