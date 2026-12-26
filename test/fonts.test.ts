@@ -323,6 +323,43 @@ test('a style Windows leaves out of the PostScript name is found by its own name
   assert.deepEqual(styleOf(new Uint8Array(fvar.buffer), 0, undefined, 'Noto-Sans-KR', 'Regular'), [{ axis: 0x77676874, value: 400 }]);
 });
 
+/** The fvar and name tables of a variable font of a weight axis from 100 to 900 and a size axis from 5 to 36, both starting at the least, with `styles`, at the places given. */
+function stylesFile(styles: [name: string, weight: number, size: number][]): { bytes: Uint8Array; names: number } {
+  const names = 56 + 12 * styles.length;
+  const strings = 6 + 12 * styles.length;
+  const text = styles.map(([name]) => name).join('');
+  const view = new DataView(new ArrayBuffer(names + strings + 2 * text.length));
+  [1, 0, 16, 2, 2, 20, styles.length, 12].forEach((value, i) => view.setUint16(2 * i, value));
+  [['wght', 100, 900], ['opsz', 5, 36]].forEach(([tag, min, max], i) => {
+    [...(tag as string)].forEach((c, j) => view.setUint8(16 + 20 * i + j, c.charCodeAt(0)));
+    [min, min, max].forEach((value, j) => view.setUint32(20 + 20 * i + 4 * j, (value as number) << 16));
+  });
+  [0, styles.length, strings].forEach((value, i) => view.setUint16(names + 2 * i, value));
+  let at = 0;
+  styles.forEach(([name, weight, size], i) => {
+    view.setUint16(56 + 12 * i, 256 + i);
+    [weight, size].forEach((value, j) => view.setUint32(60 + 12 * i + 4 * j, value << 16));
+    [3, 1, 0x409, 256 + i, 2 * name.length, at].forEach((value, j) => view.setUint16(names + 6 + 12 * i + 2 * j, value));
+    at += 2 * name.length;
+  });
+  [...text].forEach((c, i) => view.setUint16(names + strings + 2 * i, c.charCodeAt(0)));
+  return { bytes: new Uint8Array(view.buffer), names };
+}
+
+test('each style of Segoe UI Variable is found, though Windows gives the words of its name in another order than the file', () => {
+  const weights = { Light: 300, Semilight: 350, '': 400, Semibold: 600, Bold: 700 };
+  const sizes = { Small: 8, Text: 10, Display: 36 };
+  const all = Object.entries(sizes).flatMap(([size, opsz]) => Object.entries(weights).map(([weight, wght]) => ({ size, opsz, weight, wght })));
+  // the file has Bold Display, and Regular alone for Text
+  const { bytes, names } = stylesFile(all.map(({ size, opsz, weight, wght }) => [weight ? `${weight} ${size}` : size === 'Text' ? 'Regular' : size, wght, opsz]));
+  for (const { size, opsz, weight, wght } of all) {
+    const style = `${size} ${weight}`.trim();
+    const places = styleOf(bytes, 0, names, `Segoe-UI-Variable-${style.replace(' ', '-')}`, style).map(({ value }) => value);
+    // Text itself is told by no name: of normal weight, in the size the file starts from
+    assert.deepEqual(places, style === 'Text' ? [400] : [wght, opsz], style);
+  }
+});
+
 test('the styles of a variable font, which share the full name of their file on a Mac, are each named by their own', () => {
   const named = (all: [label: string, style: string][]) => namedApart(all.map(([label, style]) => ({ name: style, label, style }))).map(({ label }) => label);
   assert.deepEqual(named([['Asta Sans Light', 'Light'], ['Asta Sans Light', 'Regular'], ['Asta Sans Light', 'Bold']]), ['Asta Sans Light', 'Asta Sans Regular', 'Asta Sans Bold']);

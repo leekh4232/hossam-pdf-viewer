@@ -493,7 +493,7 @@
   - 찾기는 한글 이름과 영어 이름을 모두 봄
   - 글꼴 파일의 이름 표는 읽지 않음. 크롬이 파일을 통째로 주므로 맥의 266가족에 1,675MB를 읽음(1.3초)
 - 가변 글꼴(2026-12-26): 크롬은 어느 굵기를 고르든 같은 파일을 주고, 그대로 넣으면 PDF에는 파일의 첫 모양(Noto Sans KR은 Thin)이 들어감. 워커가 HarfBuzz(`harfbuzz-subset.wasm`)로 고른 모양만 가진 글꼴 파일을 만들어 mupdf와 편집 칸에 함께 씀(`src/worker/variable.ts`)
-  - 모양은 `fvar`에서 PostScript 이름, 크롬이 준 모양 이름(`style`), PostScript 이름의 끝 순서로 찾음. 윈도우는 Regular를 빼고 `Noto-Sans-KR`로 줌. 어느 것으로도 못 찾으면 파일의 첫 모양이 아니라 굵기 400을 씀. 가변이 아닌 글꼴은 파일을 그대로 쓰고 HarfBuzz를 부르지 않음
+  - 모양은 `fvar`에서 PostScript 이름, 크롬이 준 모양 이름(`style`), PostScript 이름의 끝 순서로 찾음. 윈도우는 Regular를 빼고 `Noto-Sans-KR`로 줌. 파일의 `Bold Display`를 `Display Bold`로도 주므로 모양 이름은 낱말 순서와 관계없이 견줌. 어느 것으로도 못 찾으면 파일의 첫 모양이 아니라 굵기 400을 씀. 가변이 아닌 글꼴은 파일을 그대로 쓰고 HarfBuzz를 부르지 않음
   - 받은 모듈은 메모리가 68MB로 묶여 25MB 글꼴(Noto Serif SC)의 획이 오류 없이 빠지므로, 불러올 때 512MB로 늘림. 31MB(본고딕 가변 CFF2)까지 확인함
   - 맥에서는 모든 굵기의 전체 이름이 파일 이름(Asta Sans Light) 하나로 와서, 이름이 겹치는 모양은 그 모양의 이름으로 바꿔 보임(`namedApart`)
   - 드는 값: 확장 압축 파일이 약 0.28MB 커짐(5.62MB → 5.90MB). Noto Sans KR(10.4MB) 한 굵기에 0.1~0.35초

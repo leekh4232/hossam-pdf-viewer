@@ -68,10 +68,10 @@ function withMoreMemory(wasm: ArrayBuffer): ArrayBuffer {
  * each axis of the variable font `bytes`, whose fvar and name tables are at
  * `fvar` and `names`; an axis left out stays where the font starts. The font's
  * own PostScript name for a style tells first, then the style's name, which
- * Windows gives without its Regular (Display for Display Regular), then the
- * longest style name `name` ends with, as in Skia-Regular_Black-Condensed. A
- * font none of them tells is of normal weight: the one it starts from may be
- * Thin.
+ * Windows gives without its Regular (Display for Display Regular) and may
+ * give in another order (Display Bold for Bold Display), then the longest
+ * style name `name` ends with, as in Skia-Regular_Black-Condensed. A font none
+ * of them tells is of normal weight: the one it starts from may be Thin.
  */
 export function styleOf(bytes: Uint8Array, fvar: number, names: number | undefined, name: string, style: string): { axis: number; value: number }[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -87,17 +87,19 @@ export function styleOf(bytes: Uint8Array, fvar: number, names: number | undefin
     return {
       values,
       // a name in Korean has no letters to go by
-      names: namesOf(bytes, names, view.getUint16(at)).map(letters).filter(Boolean),
+      names: namesOf(bytes, names, view.getUint16(at)).filter(letters),
       postScript: styleSize >= own + 2 - at ? namesOf(bytes, names, view.getUint16(own)) : [],
     };
   });
-  const short = (text: string) => text.replace('regular', '');
-  const wanted = letters(style);
-  const ending = Math.max(0, ...styles.flatMap((s) => s.names).filter((n) => letters(name).endsWith(n)).map((n) => n.length));
+  const words = (text: string) => text.split(/[^a-z0-9]+/i).map(letters).filter((word) => word && word !== 'regular');
+  const inOrder = words(style).join('');
+  const sorted = words(style).sort().join(' ');
+  const ends = (own: string) => letters(name).endsWith(letters(own));
+  const ending = Math.max(0, ...styles.flatMap((s) => s.names).filter(ends).map((own) => letters(own).length));
   const found =
     styles.find((s) => s.postScript.includes(name)) ??
-    (wanted ? styles.find((s) => s.names.some((n) => short(n) === short(wanted))) : undefined) ??
-    styles.find((s) => s.names.some((n) => n.length === ending && letters(name).endsWith(n)));
+    (letters(style) ? styles.find((s) => s.names.some((own) => words(own).join('') === inOrder || words(own).sort().join(' ') === sorted)) : undefined) ??
+    styles.find((s) => s.names.some((own) => ends(own) && letters(own).length === ending));
   if (found) return axes.map(({ axis }, i) => ({ axis, value: fixed(found.values + 4 * i) }));
   // a weight axis on a scale of its own, as Skia's from 0.48 to 3.2, has no 400
   return axes.filter(({ axis, min, max }) => axis === WEIGHT && min <= NORMAL && NORMAL <= max).map(({ axis }) => ({ axis, value: NORMAL }));
