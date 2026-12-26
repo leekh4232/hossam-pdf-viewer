@@ -57,6 +57,8 @@ export class Organizer {
   private readonly name: () => string;
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
+  /** Writes a PDF where the user says, named `name` at first, and says `said` of the name it got. */
+  private readonly saveNew: (bytes: Uint8Array<ArrayBuffer>, name: string, said: (name: string) => string) => Promise<void>;
   private sizes: PageSize[] = [];
   private readonly picked = new Set<number>();
   /** The page a Shift-click picks from. */
@@ -75,11 +77,12 @@ export class Organizer {
   /** The same, saying why when it does not. */
   mayEdit: () => boolean = () => true;
 
-  constructor(worker: PdfWorker, edits: Edits, parts: Parts, name: () => string) {
+  constructor(worker: PdfWorker, edits: Edits, parts: Parts, name: () => string, saveNew: Organizer['saveNew']) {
     this.worker = worker;
     this.edits = edits;
     this.parts = parts;
     this.name = name;
+    this.saveNew = saveNew;
     this.thumbs = new Thumbs(parts.grid, worker, (page, event) => this.click(page, event), WIDTH);
     const act = (event: Event) => this.act((event.target as Element).closest<HTMLElement>('[data-act]')?.dataset.act);
     parts.strip.addEventListener('click', act);
@@ -261,7 +264,7 @@ export class Organizer {
   /** Asks the worker for a change; a document that changed meanwhile drops the answer, and a failure says so. */
   private async request<K extends 'assemble' | 'insert'>(type: K, args: Calls[K]['args']): Promise<Calls[K]['result'] | null> {
     const doc = this.doc;
-    const result = await this.worker.request(type, doc, args).catch(() => null);
+    const result = await this.edits.track(this.worker.request(type, doc, args).catch(() => null));
     if (doc !== this.doc) return null;
     if (!result) showToast('쪽을 바꾸지 못했습니다');
     return result;
@@ -269,20 +272,9 @@ export class Organizer {
 
   /** Saves the picked pages as a new PDF where the user says (S10 「새 PDF로 추출」). */
   private async extract(pages: number[]): Promise<void> {
-    // the picker first, while the click still lets it open
-    const stem = this.name().replace(/\.pdf$/i, '');
-    const handle = await window.showSaveFilePicker({ suggestedName: `${stem}-추출.pdf`, types: PDF_TYPES }).catch(() => null);
-    if (!handle) return;
     const bytes = await this.worker.request('extract', this.doc, { pages }).catch(() => null);
     if (!bytes) return showToast('새 PDF를 만들지 못했습니다');
-    try {
-      const file = await handle.createWritable();
-      await file.write(bytes);
-      await file.close();
-    } catch {
-      return showToast(`「${handle.name}」에 쓰지 못했습니다`);
-    }
-    showToast(`${pages.length}쪽을 「${handle.name}」에 저장했습니다`);
+    await this.saveNew(bytes, `${this.name().replace(/\.pdf$/i, '')}-추출.pdf`, (name) => `${pages.length}쪽을 「${name}」에 저장했습니다`);
   }
 
   // ---------- another PDF ----------

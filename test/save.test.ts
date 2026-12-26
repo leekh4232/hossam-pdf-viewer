@@ -152,6 +152,16 @@ test('the owner puts new passwords on with the next save, which later saves keep
   again.destroy();
 });
 
+test('passwords set while a save is being written wait for the next save', () => {
+  engine.open(bookletPdf(1));
+  engine.change(NOTE);
+  const bytes = engine.save(null, false);
+  engine.secure({ user: 'new', owner: 'boss', allow: ['print'] });
+  assert.equal(engine.commit(bytes).history.dirty, true);
+  assert.deepEqual(engine.unsaved(), { steps: [], passwords: true });
+  reopen(engine.save(null, false), 'new').destroy();
+});
+
 test('the owner takes the passwords off with a save', () => {
   engine.open(lockedPdf());
   assert.ok(engine.password('owner').ok);

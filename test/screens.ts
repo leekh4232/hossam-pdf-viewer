@@ -1968,7 +1968,7 @@ try {
     await sheet.waitFor();
     assert.equal(await text(viewer, '#sheet-title'), '다른 이름으로 저장');
     assert.equal(await sheetField('파일 이름').inputValue(), MEMO);
-    assert.equal(await sheetField('위치').inputValue(), 'downloads');
+    assert.equal(await sheetField('위치').inputValue(), 'pick');
     assert.deepEqual(await sheetField('암호와 권한').locator('option').allTextContents(), ['정한 새 암호 걸기', '원래대로 유지', '새 암호 걸기…']);
     assert.equal(await sheetField('메모·판서').inputValue(), 'keep');
     await shot(viewer, 'save-as');
@@ -1978,7 +1978,6 @@ try {
     assert.equal(await text(viewer, '.sheet .errtxt'), '파일 이름을 넣어 주세요');
     await sheetField('파일 이름').fill(MEMO);
     await viewer.locator('.sheet .errtxt').waitFor({ state: 'hidden' });
-    await sheetField('위치').selectOption('pick');
     await sheetButton('저장').click();
     await toastSays(`「${MEMO}」에 저장했습니다`);
     assert.equal(await text(viewer, '#doc-name'), MEMO);
@@ -2044,8 +2043,9 @@ try {
     assert.deepEqual(await sheetField('암호와 권한').locator('option').allTextContents(), ['원래대로 유지', '새 암호 걸기…', '암호 없애기']);
     await sheetField('암호와 권한').selectOption('none');
     await sheetField('메모·판서').selectOption('flat');
+    await sheetField('위치').selectOption('downloads');
     const [download] = await Promise.all([viewer.waitForEvent('download'), sheetButton('저장').click()]);
-    await toastSays(`메모·판서를 쪽에 굳혀 「${MEMO}」에 저장했습니다`);
+    await toastSays(`「${MEMO}」 내려받기를 시작했습니다`);
     assert.equal(download.suggestedFilename(), MEMO);
     const file = path.join(await temp('hpv-download-'), MEMO);
     await download.saveAs(file);
@@ -2084,8 +2084,9 @@ try {
     assert.equal(await sheetField('메모·판서').inputValue(), 'keep');
     assert.ok(await sheetField('메모·판서').isDisabled());
     await shot(viewer, 'compress');
+    await sheetField('위치').selectOption('downloads');
     const [download] = await Promise.all([viewer.waitForEvent('download'), sheetButton('저장').click()]);
-    await toastSays(`크기를 줄여 「${smaller}」에 저장했습니다`);
+    await toastSays(`「${smaller}」 내려받기를 시작했습니다`);
     assert.equal(download.suggestedFilename(), smaller);
     const file = path.join(await temp('hpv-download-'), smaller);
     await download.saveAs(file);
@@ -2609,10 +2610,10 @@ try {
       assert.equal(await text(tab, '#sheet-title'), '원본 파일에 저장하려면 한 번 골라 주세요');
       assert.match(await text(tab, '.sheet .lrow small'), /^hpv-files-\w+ 폴더 · \d+KB$/);
       await shot(tab, 'save-pick');
-      await stubSavePicker(tab, 'picked.pdf');
+      await stubPicker(tab, 'Urban garden guide.pdf', await readFile(booklet));
       await tab.locator('.sheet').getByRole('button', { name: '파일 고르기' }).click();
-      await tab.waitForFunction(() => document.querySelector('#toast span')?.textContent === '「picked.pdf」에 저장했습니다');
-      assert.equal(await text(tab, '#doc-name'), 'picked.pdf');
+      await tab.waitForFunction(() => document.querySelector('#toast span')?.textContent === '「Urban garden guide.pdf」에 저장했습니다');
+      assert.equal(await text(tab, '#doc-name'), 'Urban garden guide.pdf');
       assert.ok(await tab.locator('#doc-dirty').isHidden());
     } finally {
       await tab.close();

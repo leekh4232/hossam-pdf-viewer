@@ -70,11 +70,10 @@ let sideBefore = true;
 /** Whether the sidebar was open before the 「쪽」 mode, whose grid shows the pages in its place (S10). */
 let sideBeforePages = true;
 /**
- * The document's file: the fingerprint of its bytes, when the changes it was
- * brought back with were kept, 0 for none, and where it was being read when
- * it was last shown (읽던 쪽).
+ * The document's file: when the changes it was brought back with were kept, 0
+ * for none, and where it was being read when it was last shown (읽던 쪽).
  */
-type Shown = Target & { id: string; keptAt: number; place?: Place };
+type Shown = Target & { keptAt: number; place?: Place };
 /** The file of the document shown, null for none. */
 let current: Target | null = null;
 /** 환경 설정 (S31), read at the start and whenever this tab shows again. */
@@ -160,6 +159,7 @@ const organizer = new Organizer(
     side: thumbsEl,
   },
   () => nameEl.textContent ?? '',
+  (bytes, name, said) => saver.saveNew(bytes, name, said),
 );
 const find = new Find(
   view,
@@ -181,7 +181,8 @@ const find = new Find(
   },
 );
 const keeper = new Keeper(worker, () => settings.drafts);
-const saver = new Saver(worker, edits, permissions, () => current, saved, () => settings);
+const saver = new Saver(worker, edits, permissions, () => current, saved, () => settings, readFileUrl);
+edits.finishTyping = () => markup.finishTyping();
 const printer = new Printer(worker, byId('print-out'), (page) => view.sizeOf(page));
 const bookmarks = new Bookmarks(
   worker,
@@ -464,8 +465,8 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
   if (!(await leave())) return;
   const ticket = ++openCount;
   closeSheet();
-  menu.togglePopover(false);
-  setTitle(name, '불러오는 중');
+  // the document before goes now: a change made to it while the new one is read would be lost
+  showEmpty(name, '불러오는 중');
   const data = await read().catch(() => null);
   // checked before the worker gets the data: the worker keeps one document,
   // and it has to be the one the latest open asked for
@@ -552,7 +553,7 @@ function askOpenPassword(doc: number, ticket: number, file: Shown): void {
  */
 function saved({ name, handle, url, size, lock, id, inPlace }: Saved): void {
   if (!current) return;
-  Object.assign(current, { name, handle, url, size });
+  Object.assign(current, { name, handle, url, size, id });
   nameEl.textContent = document.title = name;
   lockEl.toggleAttribute('hidden', !lock.encrypted);
   keeper.moved(id, name);
@@ -575,7 +576,8 @@ async function openUrl(url: string): Promise<void> {
   const name = fileNameFromUrl(url);
   if (kind === 'file') {
     // the file picked once to save over it (S19) is saved over again
-    const handle = (await recentList().catch((): Recent[] => [])).find((entry) => entry.url === url)?.handle;
+    let handle = (await recentList().catch((): Recent[] => [])).find((entry) => entry.url === url)?.handle;
+    if (handle?.name.normalize() !== name.normalize()) handle = undefined; // another file, picked by mistake in an earlier version
     if (await chrome.extension.isAllowedFileSchemeAccess()) await open(name, () => readFileUrl(url), { url, handle });
     else askFileAccess(name);
   } else if (await chrome.permissions.contains({ origins: [originPattern(url)] })) {
@@ -882,9 +884,11 @@ document.addEventListener('keydown', (event) => {
   void (event.shiftKey ? saver.saveAs() : saver.save());
 });
 
-// Leaving the page with changes not saved asks first, in the browser's own words.
+// Leaving the page with changes not saved asks first, in the browser's own
+// words; what is being typed becomes a change now, which `busy` tells.
 window.addEventListener('beforeunload', (event) => {
-  if (edits.dirty) event.preventDefault();
+  edits.finishTyping();
+  if (edits.dirty || edits.busy) event.preventDefault();
 });
 
 // ---------- keys of the pages, modes, tools and colors (단축키) ----------

@@ -22,6 +22,10 @@ export class Edits {
   /** The worker's number for the document, 0 for none. */
   private doc = 0;
   private history = NONE;
+  /** The changes asked for and not made yet, as a text box waiting for its font. */
+  private readonly making = new Set<Promise<unknown>>();
+  /** Closes the note, text box or form field being typed in, which asks for its change. */
+  finishTyping: () => void = () => {};
 
   /**
    * `onEdited` hears of the pages a change, an undo or a redo changed, or of
@@ -49,7 +53,11 @@ export class Edits {
   }
 
   /** Has the worker make `change`, and gives what it did once `onEdited` heard of it; null for one it refused, which left the document as it was. */
-  async change(change: Change): Promise<Edited | null> {
+  change(change: Change): Promise<Edited | null> {
+    return this.track(this.make(change));
+  }
+
+  private async make(change: Change): Promise<Edited | null> {
     const doc = this.doc;
     const result = await this.worker.request('change', doc, { change }).catch(() => null);
     if (!result || doc !== this.doc) return null;
@@ -60,8 +68,27 @@ export class Edits {
   async undo(redo: boolean): Promise<void> {
     if (!(redo ? this.history.redo : this.history.undo)) return;
     const doc = this.doc;
-    const result = await this.worker.request('undo', doc, { redo }).catch(() => null);
+    const result = await this.track(this.worker.request('undo', doc, { redo }).catch(() => null));
     if (result && doc === this.doc) this.edited(result);
+  }
+
+  /** Counts `change` as one being made until it settles. */
+  track<T>(change: Promise<T>): Promise<T> {
+    this.making.add(change);
+    const done = () => this.making.delete(change);
+    change.then(done, done);
+    return change;
+  }
+
+  /** Whether a change is still being made, which `dirty` does not tell yet. */
+  get busy(): boolean {
+    return this.making.size > 0;
+  }
+
+  /** Finishes what is being typed, and settles once every change asked for is made. */
+  async settled(): Promise<void> {
+    this.finishTyping();
+    while (this.busy) await Promise.allSettled(this.making);
   }
 
   /** Takes in what a change did, as one of the pages themselves, which the 「쪽」 mode asks the worker for. */

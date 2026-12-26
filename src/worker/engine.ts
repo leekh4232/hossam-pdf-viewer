@@ -58,8 +58,8 @@ let owner = false;
 let savedAt = 0;
 /** The passwords the next save puts on, set with secure(); null keeps the file's own. */
 let pending: Exclude<Security, 'keep'> | null = null;
-/** The last save that was not flattened, until commit(): the journal position it saved and the passwords it put on. */
-let saving: { position: number; security: Security } | null = null;
+/** The last save that was not flattened, until commit(): the journal position it saved, the passwords it put on, and those that waited for it. */
+let saving: { position: number; security: Security; waited: Exclude<Security, 'keep'> | null } | null = null;
 /** What a file without passwords is: open to everything. */
 const UNLOCKED: FileLock = { encrypted: false, open: false, allow: GRANTS };
 /** The file's passwords, without the passwords themselves. */
@@ -993,7 +993,7 @@ export function save(security: Security | null, flatten: boolean): Uint8Array<Ar
   mayLock(chosen);
   if (flatten && !allows(access().denied, 'annotate')) throw new Error('flattening is not allowed');
   const bytes = saveAs(chosen, flatten);
-  saving = flatten ? null : { position: opened().getJournal().position, security: chosen };
+  saving = flatten ? null : { position: opened().getJournal().position, security: chosen, waited: pending };
   return bytes;
 }
 
@@ -1034,11 +1034,11 @@ export function compress(): Uint8Array<ArrayBuffer> {
  */
 export function commit(data: ArrayBuffer | Uint8Array): Committed {
   if (!saving) throw new Error('nothing was saved');
-  const { position, security } = saving;
+  const { position, security, waited } = saving;
   saving = null;
   original = data;
   savedAt = position;
-  pending = null;
+  if (pending === waited) pending = null; // others set while the save was written wait for the next
   lock = lockAfter(security);
   if (security === 'none') opening = '';
   if (typeof security === 'object') {
