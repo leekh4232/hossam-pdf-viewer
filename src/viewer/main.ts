@@ -1115,7 +1115,11 @@ for (const type of ['toggle', 'close']) {
 let toolsTimer: ReturnType<typeof setTimeout> | 0 = 0;
 markup.onTools = () => {
   clearTimeout(toolsTimer);
-  if (settings.rememberTools) toolsTimer = setTimeout(() => void saveSetting('tools', markup.tools).catch(() => {}), 500);
+  if (!settings.rememberTools) return;
+  toolsTimer = setTimeout(() => {
+    const { tools } = markup;
+    saveSetting('tools', tools).then(() => (settings.tools = tools), () => {});
+  }, 500);
 };
 
 // A trackpad pinch, or the wheel with Ctrl held, arrives as wheel events with
@@ -1158,10 +1162,16 @@ useSettings(await loadSettings());
 view.setLayout(settings.layout);
 if (settings.side === 'none') sideOpen = false;
 else tab = settings.side;
+const firstTools = markup.tools;
 if (settings.rememberTools && settings.tools) markup.useTools(settings.tools);
 // 환경 설정 may change in its own tab meanwhile: what it says about opening counts from the next document
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) void loadSettings().then(useSettings);
+  if (document.hidden) return;
+  void loadSettings().then((loaded) => {
+    // 처음 값으로 되돌리기 there counts for the tools in use too, which would be kept again otherwise
+    if (settings.tools && !loaded.tools) markup.useTools(firstTools);
+    useSettings(loaded);
+  });
 });
 
 const params = new URLSearchParams(location.search);
