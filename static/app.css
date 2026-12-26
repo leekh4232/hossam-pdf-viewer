@@ -105,7 +105,7 @@ body[data-capture] .page,body[data-capture] .page *{cursor:crosshair}
    own boxes: a picked annotation's frame, the bars, a note's card and a text
    box. Those marked .ui take their own clicks. Sizes in points go through
    --k, the CSS pixels of one point at the zoom. */
-.strip{display:flex;align-items:center;gap:6px;height:42px;padding:0 12px;border-bottom:1px solid var(--sep);background:var(--bg);flex:none;overflow:hidden}
+.strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:42px;padding:5px 12px;border-bottom:1px solid var(--sep);background:var(--bg);flex:none}
 .strip .grow{flex:1}
 .sw{width:18px;height:18px;padding:0;border-radius:50%;border:0;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
 .sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--accent)}
