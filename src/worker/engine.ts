@@ -223,6 +223,7 @@ function unlocked(password: string, level: number): OpenResult {
   opening = password;
   owner = (level & 4) !== 0;
   try {
+    repairNow(opened());
     // every change from now on is a step of the undo history; a change made
     // outside an operation then throws, so each one runs in change()
     opened().enableJournal();
@@ -233,6 +234,21 @@ function unlocked(password: string, level: number): OpenResult {
     // a page tree that mupdf cannot read counts as broken
   }
   return broken();
+}
+
+/**
+ * Has mupdf repair a damaged `pdf` now, before anything changes. It reads an
+ * object only when something needs it, and at the first one that is not where
+ * the file says, it builds the document anew from the file, dropping every
+ * change made until then. It does so once at most.
+ */
+function repairNow(pdf: mupdf.PDFDocument): void {
+  const count = pdf.countObjects();
+  for (let n = 1; n < count && !pdf.wasRepaired(); n++) {
+    const obj = pdf.newIndirect(n);
+    obj.isDictionary(); // reads the object
+    obj.destroy();
+  }
 }
 
 function broken(): OpenResult {
@@ -632,6 +648,7 @@ export function insert(at: number, data: ArrayBuffer | Uint8Array, password: str
     if (!level && !from.needsPassword()) level = from.authenticatePassword('');
     if (!level) return { ok: false, reason: 'password' };
     if (!(level & 4) && !from.hasPermission('copy')) return { ok: false, reason: 'denied' };
+    repairNow(from);
     let count = 0;
     try {
       count = from.countPages();
@@ -797,29 +814,133 @@ function mayLock(security: Security): void {
 
 /**
  * Saves the document as it is now into a copy of the file it came from, the
- * whole file anew with `security` done to its passwords and the save options
- * `write`, once `ready` readied the copy. Saving the open document itself
- * would change it in place and leave its undo unable to take back the steps
- * before the save (DESIGN 「저장」); the open document and its history stay
- * as they are.
+ * whole file anew with `security` done to its passwords, once `ready` readied
+ * the copy. Saving the open document itself would change it in place and leave
+ * its undo unable to take back the steps before the save (DESIGN 「저장」); the
+ * open document and its history stay as they are. Throws when the bytes do not
+ * hold what the copy did.
  */
-function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void, write = 'garbage'): Uint8Array<ArrayBuffer> {
-  const options = `${write},${encryption(security)}`;
-  const copy = mupdf.Document.openDocument(original!, 'application/pdf').asPDF()!;
+function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void): Uint8Array<ArrayBuffer> {
+  const options = encryption(security);
+  const copy = reopened(original!, opening);
+  let bytes: Uint8Array<ArrayBuffer>;
+  let held: string[];
   try {
-    copy.authenticatePassword(opening);
-    const root = copy.graftObject(opened().getTrailer().get('Root'));
-    // the trailer is asked for after the graft: the copy's first change gives it a new one
+    repairNow(copy);
+    const root = transplant(opened().getTrailer().get('Root'), opened(), copy);
+    // the trailer is asked for after the root is there: the copy's first change gives it a new one
     copy.getTrailer().put('Root', root);
     ready(copy);
-    const buffer = copy.saveToBuffer(options);
-    try {
-      return buffer.asUint8Array().slice();
-    } finally {
-      buffer.destroy();
-    }
+    sweep(copy);
+    held = holdings(copy, true);
+    bytes = written(copy, options);
   } finally {
     copy.destroy();
+  }
+  // read only now, as a large file and its copy take much memory together
+  verify(bytes, security, held, true);
+  return bytes;
+}
+
+/** A document of its own of `bytes`, which `password` opens. */
+function reopened(bytes: ArrayBuffer | Uint8Array, password: string): mupdf.PDFDocument {
+  const pdf = mupdf.Document.openDocument(bytes, 'application/pdf').asPDF()!;
+  if (pdf.authenticatePassword(password)) return pdf;
+  pdf.destroy();
+  throw new Error('the password does not open the file');
+}
+
+/** The bytes mupdf writes for `pdf` with save options `options`. */
+function written(pdf: mupdf.PDFDocument, options: string): Uint8Array<ArrayBuffer> {
+  const buffer = pdf.saveToBuffer(options);
+  try {
+    return buffer.asUint8Array().slice();
+  } finally {
+    buffer.destroy();
+  }
+}
+
+/** Takes out of `pdf` every object its trailer does not lead to. mupdf's own garbage collection follows each object into the next, and has no room for a chain of thousands. */
+function sweep(pdf: mupdf.PDFDocument): void {
+  const count = pdf.countObjects();
+  const used = new Set<number>();
+  const look = (obj: mupdf.PDFObject) => {
+    for (const [, n] of obj.toString().matchAll(/(\d+) \d+ R\b/g)) used.add(Number(n));
+  };
+  look(pdf.getTrailer());
+  // the set grows as the objects lead to others, which the loop reaches too
+  for (const n of used) if (n < count) look(pdf.newIndirect(n).resolve());
+  for (let n = 1; n < count; n++) if (!used.has(n)) pdf.deleteObject(n);
+}
+
+/**
+ * Puts a copy of `root`, an object of `from`, and of all it leads to in `to`.
+ * mupdf's graftObject follows each object into the next, and gives up some
+ * 250 deep, as in a long outline or pages that link each to the next: it then
+ * throws, or leaves objects out without a word. It also throws at a reference
+ * past the last object, which is null in PDF.
+ */
+function transplant(root: mupdf.PDFObject, from: mupdf.PDFDocument, to: mupdf.PDFDocument): mupdf.PDFObject {
+  const count = from.countObjects();
+  const copies = new Map<number, mupdf.PDFObject>();
+  const copyOf = (obj: mupdf.PDFObject): mupdf.PDFObject => {
+    if (obj.isIndirect()) {
+      const n = obj.asIndirect();
+      if (n >= count) return to.newNull();
+      if (!copies.has(n)) copies.set(n, to.createObject());
+      return copies.get(n)!;
+    }
+    // a value that leads nowhere is copied whole; one that only looks so, as a text of 「1 0 R」, piece by piece
+    if (!/\d R\b/.test(obj.toString(true))) return to.graftObject(obj);
+    const copy = obj.isArray() ? to.newArray() : to.newDictionary();
+    if (obj.isArray()) obj.forEach((value) => copy.push(copyOf(value)));
+    else if (obj.isDictionary()) obj.forEach((value, key) => copy.put(key, copyOf(value)));
+    else return to.graftObject(obj);
+    return copy;
+  };
+  const moved = copyOf(root);
+  // the map grows as the objects copied lead to others, which the loop reaches too
+  for (const [n, copy] of copies) {
+    const obj = from.newIndirect(n);
+    copy.writeObject(copyOf(obj.resolve()));
+    if (obj.isStream()) {
+      const data = obj.readRawStream();
+      copy.writeRawStream(data);
+      data.destroy();
+    }
+    obj.destroy();
+  }
+  return moved;
+}
+
+/**
+ * What a save must hold, a line for each page: its turn and its annotations
+ * and form fields with their texts and values. `numbered` tells pages and
+ * annotations by their object numbers too, which sets apart pages that look alike.
+ */
+function holdings(pdf: mupdf.PDFDocument, numbered: boolean): string[] {
+  const id = (obj: mupdf.PDFObject) => (numbered ? obj.asIndirect() : 0);
+  return Array.from({ length: pdf.countPages() }, (_, index) => {
+    const page = pdf.findPage(index);
+    const line: (string | number)[] = [id(page), page.getInheritable('Rotate').asNumber()];
+    page.get('Annots').forEach((annot) => {
+      if (!annot.isDictionary()) return; // one that leads nowhere, which a save may leave out
+      const value = annot.getInheritable('V');
+      line.push(id(annot), annot.get('Subtype').asName(), annot.get('Contents').asString(), value.asString(), value.asName(), annot.get('AS').asName());
+    });
+    page.destroy();
+    return JSON.stringify(line);
+  });
+}
+
+/** Throws unless `bytes`, saved with `security` done to the passwords, open again and hold what `held` tells. */
+function verify(bytes: Uint8Array, security: Security, held: string[], numbered: boolean): void {
+  const file = reopened(bytes, security === 'keep' ? opening : security === 'none' ? '' : security.user);
+  try {
+    const found = holdings(file, numbered);
+    if (found.length !== held.length || found.some((line, index) => line !== held[index])) throw new Error('the saved file lacks changes');
+  } finally {
+    file.destroy();
   }
 }
 
@@ -891,7 +1012,19 @@ const SMALLER = 'garbage=4,compress,compression-effort=100,objstms';
  * the file: later saves start from the file, as the document goes by it.
  */
 export function compress(): Uint8Array<ArrayBuffer> {
-  return saveCopy(pending ?? 'keep', dropDeadDests, SMALLER);
+  const security = pending ?? 'keep';
+  // packed from a file saved whole: mupdf loses streams when it packs a document changed since it was read
+  const whole = reopened(snapshot(), opening);
+  let bytes: Uint8Array<ArrayBuffer>;
+  let held: string[];
+  try {
+    held = holdings(whole, false);
+    bytes = written(whole, `${SMALLER},${encryption(security)}`);
+  } finally {
+    whole.destroy();
+  }
+  verify(bytes, security, held, false);
+  return bytes;
 }
 
 /**
