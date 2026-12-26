@@ -191,6 +191,27 @@ test('a sound file keeps an outline and links that lead each to the next, howeve
   }
 });
 
+test('a file of ten thousand objects in a chain is made smaller too', () => {
+  const doc = new mupdf.PDFDocument(booklet);
+  let last: mupdf.PDFObject | null = null;
+  for (let i = 0; i < 10_000; i++) last = doc.addObject({ N: i, Next: last });
+  doc.getTrailer().get('Root').put('Chain', last!);
+  const file = doc.saveToBuffer('').asUint8Array().slice();
+  doc.destroy();
+  engine.open(file);
+  engine.change(NOTE);
+  const smaller = engine.compress();
+  assert.ok(smaller.length < file.length);
+  for (const bytes of [smaller, engine.save(null, false)]) {
+    reopened(bytes, (doc) => {
+      let count = 0;
+      for (let obj = doc.getTrailer().get('Root').get('Chain'); obj.isDictionary(); obj = obj.get('Next')) count++;
+      assert.equal(count, 10_000);
+      assert.deepEqual(doc.loadPage(0).getAnnotations().map((annot) => annot.getContents()), ['Water twice a week']);
+    });
+  }
+});
+
 test('a file that leads to objects it does not have, or is cut short, keeps its changes', () => {
   const doc = new mupdf.PDFDocument(booklet);
   doc.findPage(0).put('Gone', doc.newIndirect(99999));

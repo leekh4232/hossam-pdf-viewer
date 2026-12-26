@@ -1112,7 +1112,8 @@ export function save(security: Security | null, flatten: boolean): Uint8Array<Ar
  * with CCITT G4), and the other objects are packed into object streams.
  * Streams filtered already, as JPEG pictures, are copied as they are.
  */
-const SMALLER = 'garbage=4,compress,compression-effort=100,objstms';
+const PACKED = 'compress,compression-effort=100,objstms';
+const SMALLER = `garbage=4,${PACKED}`;
 
 /**
  * A smaller copy of the document as it is now, with the passwords the next
@@ -1122,17 +1123,26 @@ const SMALLER = 'garbage=4,compress,compression-effort=100,objstms';
 export function compress(): Uint8Array<ArrayBuffer> {
   const security = pending ?? 'keep';
   // packed from a file saved whole: mupdf loses streams when it packs a document changed since it was read
-  const whole = reopened(snapshot(), opening);
-  let bytes: Uint8Array<ArrayBuffer>;
-  let held: string[];
+  const file = snapshot();
+  const pack = (write: string): Uint8Array<ArrayBuffer> => {
+    const whole = reopened(file, opening);
+    let bytes: Uint8Array<ArrayBuffer>;
+    let held: string[];
+    try {
+      held = holdings(whole, false);
+      bytes = written(whole, `${write},${encryption(security)}`);
+    } finally {
+      whole.destroy();
+    }
+    verify(bytes, security, held, false);
+    return bytes;
+  };
   try {
-    held = holdings(whole, false);
-    bytes = written(whole, `${SMALLER},${encryption(security)}`);
-  } finally {
-    whole.destroy();
+    return pack(SMALLER);
+  } catch {
+    // garbage has no room for a chain of thousands of objects (see sweep); the copy is a little larger without it
+    return pack(PACKED);
   }
-  verify(bytes, security, held, false);
-  return bytes;
 }
 
 /**

@@ -3131,6 +3131,76 @@ try {
     });
   });
 
+  await check('다른 창이 저장한 뒤 꺼진 창의 임시 보관', async () => {
+    const bytes = ownPdf();
+    const name = 'crashed.pdf';
+    const reopen = async (tab: Page) => {
+      await stubPicker(tab, name, saved);
+      await tab.click('#open-btn');
+    };
+    let saved: Uint8Array = bytes;
+    await inTab(async (one) => {
+      await openFile(one, name, bytes);
+      await inTab(async (two) => {
+        await openFile(two, name, bytes);
+        for (const n of [1, 2]) await addNote(two, n);
+        await hide(two);
+        await waitForDraft(two, name);
+        await one.bringToFront();
+        await addNote(one);
+        await one.keyboard.press('Control+s');
+        await toast(one, `「${name}」에 저장했습니다`);
+        saved = await privateFile(one, name);
+        // while the window is open, its changes are not offered to another
+        await inTab(async (tab) => {
+          await reopen(tab);
+          await firstPicture(tab);
+          assert.equal(await sheetOf(tab).count(), 0);
+        });
+      }); // closed without a question, as in a crash
+    });
+    await inTab(async (tab) => {
+      await reopen(tab);
+      await sheetOf(tab).waitFor();
+      assert.match(await text(tab, '#sheet-title + p'), /그 뒤에 파일의 내용이 바뀌어/);
+      await shot(tab, 'restore-changed');
+      await press(tab, '보관해 두고 지금 파일 열기');
+      await firstPicture(tab);
+      await waitForCount(tab.locator('.hit.note'), 1);
+    });
+    // a file of the same name in another folder is not asked about
+    await inTab(async (tab) => {
+      await tab.evaluate(async (data) => {
+        const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle('other', { create: true });
+        const handle = await folder.getFileHandle('crashed.pdf', { create: true });
+        const writer = await handle.createWritable();
+        await writer.write(new Uint8Array(data));
+        await writer.close();
+        window.showOpenFilePicker = async () => [handle];
+      }, [...ownPdf()]);
+      await tab.click('#open-btn');
+      await firstPicture(tab);
+      assert.equal(await sheetOf(tab).count(), 0);
+    });
+    await inTab(async (tab) => {
+      await reopen(tab);
+      await press(tab, '되살리기');
+      await waitForCount(tab.locator('.hit.note'), 2);
+      // over the file only after a question
+      await tab.keyboard.press('Control+s');
+      await titled(tab, `「${name}」의 내용이 문서를 열 때와 다릅니다`);
+      assert.ok(same(await privateFile(tab, name), saved));
+      await stubSavePicker(tab);
+      await press(tab, '다른 이름으로 저장');
+      await titled(tab, '다른 이름으로 저장');
+      await press(tab, '저장');
+      await toast(tab, '「crashed-메모.pdf」에 저장했습니다');
+      assert.equal(notesIn(await privateFile(tab, 'crashed-메모.pdf')), 2);
+      assert.ok(same(await privateFile(tab, name), saved));
+      await waitForDraft(tab, name, false);
+    });
+  });
+
   await check('두 창에서 넣은 북마크', async () => {
     const bytes = ownPdf();
     await inTab(async (one) => {
