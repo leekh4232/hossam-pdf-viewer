@@ -6,6 +6,7 @@
 - 라이선스: GNU AGPL 3.0 이상(SPDX `AGPL-3.0-or-later`). `package.json`의 `license` 값과 같고 전문은 저장소 맨 위 `LICENSE`
 - README용은 개조식, 소개 페이지와 환경 설정용은 높임말로 씀
 - 스토어 상세 설명에 넣을 문장은 `store/listing.ko.md` 상세 설명의 「[소스 코드와 라이선스]」 묶음에 있음
+- 소개 페이지는 2026-12-26에 hossam-main 저장소의 `apps/hossam-pdf-viewer/`로 옮김. 아래의 `docs/index.html`은 그곳의 `index.html`임
 
 ## 넣는 까닭
 

@@ -57,7 +57,7 @@
 ### 문서 문장 형식
 
 - 이 프로젝트의 분석 기록, 설계 문서, 작업 지침은 개조식(끝에 마침표 없음)
-- 주인 결정(2026-12-18, 앞으로도): README.md는 개조식(~함·~임, 마침표 없음), 앱 소개 웹 페이지(`docs/`)는 높임말(~합니다.)
+- 주인 결정(2026-12-18, 앞으로도): README.md는 개조식(~함·~임, 마침표 없음), 앱 소개 웹 페이지(처음에는 `docs/`, 2026-12-26부터 hossam-main 저장소의 `apps/hossam-pdf-viewer/`)는 높임말(~합니다.)
 
 ## 더할 기능
 
@@ -1202,6 +1202,7 @@
 - 블로그 HossamApps 카드는 이 페이지 주소로 이어지므로(`_data/apps.yml`의 `url`) 카드를 만들기 전에 주소가 정해져야 함
 - 사실(묶음 C): 주인이 홈페이지 주소를 `https://hpv.hossam.kr`로 알려 줌. 환경 설정 바닥글의 홈페이지 링크와 manifest `homepage_url`(출시 준비), 스토어 등록 글에 넣음. README와 소개 페이지의 링크, `docs/CNAME`, HossamApps 카드에는 아직 넣지 않음
 - 보기: 저장소 `docs/` + GitHub Pages(주소는 주인 지정), 그 밖의 자리(주인 지정)
+- 정해짐(2026-12-26): hossam-main 저장소의 `apps/hossam-pdf-viewer/`로 옮김. 주소는 https://hossam.kr/apps/hossam-pdf-viewer/ 이고 이 저장소에는 `docs/`를 두지 않음
 
 ### 확인하지 못한 것
 
