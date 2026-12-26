@@ -10,4 +10,4 @@
 
 - README.md: 저장소 맨 위의 `README.md`. 없으면 새로 씀
 - 앱 소개용 웹 페이지: https://hossam.kr/apps/hossam-pdf-viewer/ , 원본은 [hossam-main](https://github.com/leekh4232/hossam-main) 저장소의 `apps/hossam-pdf-viewer/` 폴더(2026-12-26에 이 저장소의 `docs/`에서 옮김)
-- 블로그의 HossamApps 페이지: https://blog.hossam.kr/apps/ , 원본은 `hossam-blog` 저장소 `blog` 가지의 `_data/apps.yml`에 있는 「Hossam PDF Viewer」 카드와 카드 그림 `assets/img/apps/hossam-pdf-viewer.jpg`(1600x840 jpg). 카드가 없으면 새로 만듦
+- 블로그의 HossamApps 페이지: https://blog.hossam.kr/apps/ , 원본은 [hossam-main](https://github.com/leekh4232/hossam-main) 저장소의 `apps.json`에 있는 「Hossam PDF Viewer」 카드와 카드 그림 `assets/apps/hossam-pdf-viewer.jpg`(1600x840 jpg). 카드가 없으면 새로 만듦
