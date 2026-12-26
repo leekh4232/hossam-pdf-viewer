@@ -202,6 +202,9 @@ export class FontPicker {
   private async read(): Promise<void> {
     if (this.families) return;
     const { note } = this.parts;
+    // Chrome may take many seconds just after it starts
+    note.textContent = '글꼴을 불러오는 중…';
+    note.hidden = false;
     const families = await this.fonts.families();
     note.hidden = Array.isArray(families);
     if (families === 'denied') note.textContent = '이 컴퓨터의 글꼴을 볼 수 없어 기본 글꼴만 씁니다. 크롬의 사이트 설정에서 이 확장의 「글꼴」을 허용하면 고를 수 있습니다.';

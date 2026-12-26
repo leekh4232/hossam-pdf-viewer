@@ -978,9 +978,38 @@ try {
     // typing goes on where it was, after a font is searched for and picked
     await viewer.keyboard.type('XG 자');
     await viewer.keyboard.press('ArrowLeft');
+    // Chrome late with the fonts: the menu says it waits, then that there are none, or lists them
+    const note = viewer.locator('#font-note');
+    await viewer.evaluate(() => {
+      const query = window.queryLocalFonts!.bind(window);
+      let waiting: ((allowed: boolean) => void)[] = [];
+      window.queryLocalFonts = async (options) => {
+        if (!(await new Promise<boolean>((resolve) => waiting.push(resolve)))) throw new Error('refused');
+        return query(options);
+      };
+      Object.assign(window, {
+        answerFonts: (allowed: boolean) => {
+          for (const resolve of waiting) resolve(allowed);
+          waiting = [];
+          if (allowed) window.queryLocalFonts = query;
+        },
+      });
+    });
+    const answer = (allowed: boolean) => viewer.evaluate((yes) => (window as unknown as { answerFonts(allowed: boolean): void }).answerFonts(yes), allowed);
     await viewer.click('#font-btn');
     await menu.waitFor();
+    assert.equal(await note.textContent(), '글꼴을 불러오는 중…');
+    await shot(viewer, 'font-menu-waiting');
+    await answer(false);
+    await note.filter({ hasText: '글꼴을 볼 수 없어' }).waitFor();
+    await viewer.click('#font-btn');
+    await menu.waitFor({ state: 'hidden' });
+    await viewer.click('#font-btn');
+    await menu.waitFor();
+    assert.equal(await note.textContent(), '글꼴을 불러오는 중…');
+    await answer(true);
     await viewer.locator('#font-list .r').nth(1).waitFor();
+    assert.ok(await note.isHidden(), 'no note over the list');
     assert.ok(await focused(), 'the font button leaves the focus in the text box');
     await viewer.locator('#font-search').fill('Apple SD');
     await shot(viewer, 'font-menu');
