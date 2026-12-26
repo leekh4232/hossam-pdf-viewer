@@ -7,7 +7,7 @@
 // pixels of one point at the current zoom.
 import type { PageLink, PageSize, Point, Rect, Target } from '../shared/protocol.ts';
 import { drawBitmap, freeCanvas, onEmptied, perFrame } from './dom.ts';
-import { clampZoom, fitPage, fitWidth, pageAt, PX_PER_PT, renderScale, visibleRange } from './geometry.ts';
+import { clampZoom, fitPage, fitWidth, mostlyLandscape, pageAt, PX_PER_PT, renderScale, visibleRange } from './geometry.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 /** How the zoom follows the window: fit the widest page, fit a whole page, or stay put. */
@@ -162,10 +162,15 @@ export class PageView {
     }
   }
 
-  /** Whether the widest of `sizes` is wider at 100% than the room for one page, as a slide or a drawing laid on its side is. */
+  /**
+   * Whether pages of `sizes` are a wide document, as slides are: most of them
+   * lie on their side, and the widest is wider at 100% than the room for one
+   * page. An upright document is not, however narrow the window (주인 결정
+   * 2026-12-26).
+   */
   isWide(sizes: PageSize[]): boolean {
     const { w } = this.room();
-    return sizes.some((size) => size.width * PX_PER_PT > w);
+    return mostlyLandscape(sizes) && sizes.some((size) => size.width * PX_PER_PT > w);
   }
 
   /** A zoom of its own (⌘+, ⌘-, pinch, 100%); window size changes no longer refit. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { clampZoom, fitPage, fitWidth, pageAt, PX_PER_PT, renderScale, stepZoom, visibleRange } from '../src/viewer/geometry.ts';
+import { clampZoom, fitPage, fitWidth, mostlyLandscape, pageAt, PX_PER_PT, renderScale, stepZoom, visibleRange } from '../src/viewer/geometry.ts';
 
 test('clampZoom keeps the zoom between 10% and 800%', () => {
   assert.equal(clampZoom(0.01), 0.1);
@@ -15,6 +15,15 @@ test('stepZoom moves to the next level and stops at the ends', () => {
   assert.equal(stepZoom(1.2, -1), 1.1);
   assert.equal(stepZoom(8, 1), 8);
   assert.equal(stepZoom(0.25, -1), 0.25);
+});
+
+test('a document is on its side when more than half of its pages are wider than tall', () => {
+  const [tall, wide, square] = [{ width: 595, height: 842 }, { width: 842, height: 595 }, { width: 600, height: 600 }];
+  assert.ok(mostlyLandscape([wide]));
+  assert.ok(mostlyLandscape([wide, tall, wide]));
+  assert.ok(!mostlyLandscape([wide, tall])); // half is not most
+  assert.ok(!mostlyLandscape([tall, tall, wide]));
+  assert.ok(!mostlyLandscape([square]));
 });
 
 test('fitWidth and fitPage turn points into the zoom that fills the space', () => {

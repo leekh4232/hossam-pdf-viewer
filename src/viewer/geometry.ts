@@ -20,6 +20,11 @@ export function stepZoom(zoom: number, dir: 1 | -1): number {
   return next ?? clampZoom(zoom);
 }
 
+/** Whether more than half of `sizes`, each as its page shows once turned, are wider than tall, as slides are. */
+export function mostlyLandscape(sizes: readonly { width: number; height: number }[]): boolean {
+  return sizes.filter(({ width, height }) => width > height).length > sizes.length / 2;
+}
+
 /** Zoom at which a page `widthPt` wide fills `available` CSS pixels. */
 export function fitWidth(available: number, widthPt: number): number {
   return clampZoom(available / (widthPt * PX_PER_PT));

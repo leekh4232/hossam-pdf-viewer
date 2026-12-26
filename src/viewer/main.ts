@@ -261,9 +261,9 @@ function showDocument(doc: number, { pages, access }: Opened, file: Shown): void
 let layoutBeforeWide: Layout | null = null;
 
 /**
- * A document wider at 100% than the room for a page, as slides are, opens
- * one page at a time (한 쪽씩), at 100% when no zoom was kept for it (주인
- * 요청 2026-12-21). Says whether it is wide.
+ * A wide document (PageView.isWide), as slides are, opens one page at a time
+ * (한 쪽씩), at 100% when no zoom was kept for it (주인 요청 2026-12-21). Says
+ * whether it is wide.
  */
 function useWideLayout(pages: PageSize[]): boolean {
   const wide = view.isWide(pages);

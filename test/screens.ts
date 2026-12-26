@@ -20,7 +20,7 @@ import { originPattern, viewerHref } from '../src/shared/source.ts';
 import { reduction } from '../src/viewer/compress.ts';
 import { sizeLabel } from '../src/viewer/save.ts';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, formPdf, lockedPdf, notPdf, redOverBluePng, scanPdf } from './fixtures.ts';
+import { bookletPdf, formPdf, lockedPdf, notPdf, redOverBluePng, scanPdf, squaresPdf } from './fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.resolve(process.argv[3] ?? path.join(root, 'dist'));
@@ -66,8 +66,8 @@ async function launch(extension: string): Promise<{ context: BrowserContext; id:
   const context = await chromium.launchPersistentContext(await temp('hpv-profile-'), {
     channel: 'chromium',
     headless: true,
-    // beside the sidebar an A4 page has room at 100%, so the documents here open in the layout picked, not as wide ones do
-    viewport: { width: 1060, height: 600 },
+    // beside the sidebar an A4 page has no room at 100%: the documents here still open in the layout picked, as they are upright
+    viewport: { width: 1040, height: 600 },
     // Playwright turns extensions off by default
     ignoreDefaultArgs: ['--disable-extensions'],
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
@@ -1927,11 +1927,9 @@ try {
     assert.match(await text(viewer, '#sheet-title + p'), /^「도시 텃밭 안내서\.pdf」를 고친 내용이 이 브라우저에 임시로 보관돼 있습니다\((방금|\d+분 전)\)\. 되살릴까요\?$/);
     await shot(viewer, 'restore');
     await sheetButton('되살리기').click();
-    // page 9, turned, is wider at 100% than its room, so the document opens as a wide one: 한 쪽씩, on the page read last
+    // page 9, turned, is wider at 100% than its room, but the others are upright: the pages run on, on the page read last
     await pageShown(viewer, '5 / 12쪽');
-    await viewer.locator('.page.shown canvas').waitFor();
-    assert.equal(await viewer.locator('.page:visible').count(), 1);
-    await choose('[data-layout="continuous"]'); // as the checks after this one scroll
+    assert.equal(await viewer.locator('.page:visible').count(), 12);
     await viewer.locator('#doc-dirty').waitFor();
     assert.ok(await viewer.locator('#undo-btn').isDisabled());
     await viewer.click('#tab-notes');
@@ -2250,6 +2248,46 @@ try {
   });
 
   part = 3;
+  await check('좁은 창의 세로 문서와 가로 문서', async () => {
+    const tab = await newPage(context, 'landscape');
+    try {
+      await tab.setViewportSize({ width: 700, height: 600 });
+      await tab.goto(viewerUrl);
+      const [tall, wide, turned] = [{ width: 595, height: 842 }, { width: 842, height: 595 }, { width: 595, height: 842, rotate: 90 as const }];
+      /** Opens a document of `sizes`, and says how many of its pages show and how wide the first is. */
+      const opened = async (name: string, sizes: Parameters<typeof squaresPdf>[0]) => {
+        await dropOnWindow(tab, `${name}.pdf`, squaresPdf(sizes));
+        // its name shows before it is open, over the pages of the one before
+        await tab.waitForFunction(
+          ([name, sub]) => document.getElementById('doc-name')?.textContent === name && document.getElementById('doc-sub')?.textContent === sub,
+          [`${name}.pdf`, `1 / ${sizes!.length}쪽`],
+        );
+        await firstPicture(tab);
+        return { shown: await tab.locator('.page:visible').count(), width: await pageWidth(tab) };
+      };
+      // upright, or with half its pages or fewer on their side: the pages run on, fitted to the window
+      for (const [name, sizes] of [['세로', [tall, tall, tall]], ['한 쪽만 돌린 세로', [turned, tall, tall]], ['절반만 가로', [wide, tall]]] as const) {
+        const { shown, width } = await opened(name, [...sizes]);
+        assert.equal(shown, sizes.length, name);
+        assert.ok(width < 700, `${name}: ${width}px`);
+      }
+      // most of them on their side, by their size or by their turn: one page at a time, at 100%
+      for (const [name, sizes] of [['가로', [wide, wide, tall]], ['돌려서 가로', [turned, turned, tall]]] as const) {
+        const { shown, width } = await opened(name, [...sizes]);
+        assert.equal(shown, 1, name);
+        assert.ok(Math.abs(width - (842 * 96) / 72) <= 1, `${name}: ${width}px`);
+      }
+      // the next upright one goes back to the layout before
+      assert.equal((await opened('다시 세로', [tall, tall])).shown, 2);
+      // with room for a page on its side at 100%, it is as any other
+      await tab.setViewportSize({ width: 1600, height: 600 });
+      assert.equal((await opened('넓은 창의 가로', [wide, wide])).shown, 2);
+    } finally {
+      await tab.close();
+      await viewer.bringToFront();
+    }
+  });
+
   // A page scanned as a picture, with no text to mark, in a tab of its own
   const SCAN = '스캔한 영수증.pdf';
   const scanBytes = scanPdf();
