@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULTS, giveF4, giveInsert, KEY_ACTIONS, keyName, MAX_COLORS, SHORTCUT_KEYS, turnLists, withAllActions } from '../src/shared/settings.ts';
+import { DEFAULTS, giveF4, giveInsert, KEY_ACTIONS, keyName, known, MAX_COLORS, SHORTCUT_KEYS, turnLists, withAllActions } from '../src/shared/settings.ts';
 
 test('the keys start as P, H, D, T, Esc, ] ↓ → Page Down, [ ↑ ← Page Up, F F4, L, W, Insert and 1 to 9 and 0, each a key a shortcut can be and on one action only', () => {
   assert.deepEqual(
@@ -58,4 +58,14 @@ test('keys kept before 0.1.2 give 빈 쪽 추가 the Insert of 빈 칠판 쪽, u
   assert.deepEqual(giveInsert({ keySet: 2, shortcuts: { ...rest, pen: ['Insert'] } }), { keySet: 3 });
   // nothing kept: only the mark that it is done
   assert.deepEqual(giveInsert({ keySet: 2 }), { keySet: 3 });
+});
+
+test('settings that are damaged or written another way go to their defaults, and the others stay', () => {
+  const tools = { colors: { pen: 1 }, shape: 'Square', pens: { pen: { width: 2, opacity: 1 } }, part: false, free: false };
+  const good = { fileRedirect: false, layout: 'two', side: 'none', tools, saveTo: 'pick', penColors: ['#000000'], fadeSeconds: 5, palette: 2, keySet: 3 };
+  assert.deepEqual(known(good), good);
+  assert.deepEqual(known({ fileRedirect: 'yes', layout: 'three', side: null, tools: { colors: {} }, penColors: null, markerColors: ['red'], fadeSeconds: '3', shortcuts: null, gone: 1 }), {});
+  assert.deepEqual(known({ tools: { ...tools, pens: { pen: null } }, penColors: [], shortcuts: [] }), {});
+  // the keys of one action damaged leave those of the others
+  assert.deepEqual(known({ shortcuts: { pen: ['KeyB'], marker: 'KeyH', eraser: [7], text: ['Tab'] } }), { shortcuts: { pen: ['KeyB'] } });
 });

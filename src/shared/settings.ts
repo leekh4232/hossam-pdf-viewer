@@ -126,12 +126,44 @@ export const DEFAULTS: Settings = {
 
 export async function loadSettings(): Promise<Settings> {
   const saved: { id: string; value: unknown }[] = await read('settings', (store) => store.getAll()).catch(() => []);
-  const kept: Partial<Settings> = Object.fromEntries(saved.map(({ id, value }) => [id, value]));
+  const kept = known(Object.fromEntries(saved.map(({ id, value }) => [id, value])));
   if (kept.palette !== DEFAULTS.palette) keep(kept, turnLists(kept));
   if (!kept.keySet) keep(kept, giveF4(kept));
   if (kept.keySet !== DEFAULTS.keySet) keep(kept, giveInsert(kept));
   const settings: Settings = { ...DEFAULTS, ...kept };
   return { ...settings, shortcuts: withAllActions(settings.shortcuts) };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isColorList = (value: unknown) => Array.isArray(value) && value.length > 0 && value.length <= MAX_COLORS && value.every((hex) => /^#[0-9a-f]{6}$/i.test(hex));
+const isKeyList = (value: unknown) => Array.isArray(value) && value.every((key) => typeof key === 'string' && SHORTCUT_KEYS.test(key));
+const isOneOf = (...values: unknown[]) => (value: unknown) => values.includes(value);
+const isFlag = isOneOf(true, false);
+const isCount = (value: unknown) => typeof value === 'number' && value > 0;
+
+/** What each setting must be to be used. */
+const FITS: { [K in keyof Settings]: (value: unknown) => boolean } = {
+  fileRedirect: isFlag,
+  layout: isOneOf('single', 'continuous', 'two'),
+  side: isOneOf('thumbs', 'outline', 'bookmarks', 'notes', 'none'),
+  rememberTools: isFlag,
+  // what is in them the tools look at one by one (useTools in markup.ts)
+  tools: (value) => isObject(value) && isObject(value.colors) && isObject(value.pens) && Object.values(value.pens).every(isObject) && (!value.textFont || isObject(value.textFont)),
+  drafts: isFlag,
+  saveTo: isOneOf('downloads', 'pick'),
+  shortcuts: isObject,
+  penColors: isColorList,
+  markerColors: isColorList,
+  fadeSeconds: isCount,
+  palette: isCount,
+  keySet: isCount,
+};
+
+/** The settings of `kept` that fit; one damaged, or of a version that wrote it another way, is left out for its default. */
+export function known(kept: Record<string, unknown>): Partial<Settings> {
+  const fits = Object.fromEntries(Object.entries(kept).filter(([id, value]) => FITS[id as keyof Settings]?.(value))) as Partial<Settings>;
+  if (fits.shortcuts) fits.shortcuts = Object.fromEntries(Object.entries(fits.shortcuts).filter(([, keys]) => isKeyList(keys)));
+  return fits;
 }
 
 /** Puts `changed` in `kept`, and keeps it in its place. */
