@@ -11,15 +11,33 @@ export async function fingerprint(data: ArrayBuffer | Uint8Array<ArrayBuffer>): 
 
 /**
  * The document as it was when last kept, saved with the passwords of its file
- * (DESIGN 「저장 전 변경의 임시 보관」), under the fingerprint of the file it
- * was opened from.
+ * (DESIGN 「저장 전 변경의 임시 보관」). `id` starts with the fingerprint of the
+ * file it was opened from, and ends with the window that kept it.
  */
-export type Draft = { id: string; name: string; keptAt: number; size: number; data: ArrayBuffer };
+export type Draft = { id: string; name: string; keptAt: number; size: number; data: ArrayBuffer; pages?: DraftPages };
 
-export const draftOf = (id: string): Promise<Draft | undefined> => read('drafts', (store) => store.get(id));
+/**
+ * How the pages of a kept document go with those of its file, whose numbers
+ * its bookmarks are kept by: for each page the one of the file it was, -1 for
+ * one put in since; how many the file has; and the bookmarks of pages put in.
+ */
+export type DraftPages = { from: number[]; count: number; added: Bookmark[] };
+
+/** What was kept last of the file with fingerprint `file`, by any window. */
+export async function draftOf(file: string): Promise<Draft | undefined> {
+  const drafts: Draft[] = await read('drafts', (store) => store.getAll(IDBKeyRange.bound(file, `${file}\uffff`)));
+  return drafts.sort((a, b) => b.keptAt - a.keptAt)[0];
+}
 export const draftList = (): Promise<Draft[]> => read('drafts', (store) => store.getAll());
 export const keepDraft = (draft: Draft): Promise<void> => write('drafts', (store) => store.put(draft));
-export const dropDraft = (id: string): Promise<void> => write('drafts', (store) => store.delete(id));
+/** Deletes what was kept at `keptAt`, not what its window kept since. */
+export const dropDraft = (id: string, keptAt: number): Promise<void> =>
+  write('drafts', (store) => {
+    const kept: IDBRequest<Draft | undefined> = store.get(id);
+    kept.onsuccess = () => {
+      if (kept.result?.keptAt === keptAt) store.delete(id);
+    };
+  });
 
 /** A bookmark: a page, counted from 0, and its name. */
 export type Bookmark = { page: number; title: string };
@@ -35,3 +53,35 @@ export const bookmarkList = (): Promise<Bookmarks[]> => read('bookmarks', (store
 /** Keeps the bookmarks of a document; none deletes its entry. */
 export const keepBookmarks = (id: string, name: string, marks: Bookmark[]): Promise<void> =>
   write('bookmarks', (store) => (marks.length ? store.put({ id, name, marks } satisfies Bookmarks) : store.delete(id)));
+
+/**
+ * Keeps `marks` as the bookmarks of the file `id` in place of `was`, which
+ * the store held before, together with what another window with the same file
+ * changed meanwhile. Gives what the store holds then.
+ */
+export async function mergeBookmarks(id: string, name: string, was: Bookmark[], marks: Bookmark[]): Promise<Bookmark[]> {
+  let merged = marks;
+  await write('bookmarks', (store) => {
+    const kept: IDBRequest<Bookmarks | undefined> = store.get(id);
+    kept.onsuccess = () => {
+      merged = mergeMarks(was, marks, kept.result?.marks ?? was); // an entry gone, as after a save in another window, tells nothing
+      if (merged.length) store.put({ id, name, marks: merged } satisfies Bookmarks);
+      else store.delete(id);
+    };
+  });
+  return merged;
+}
+
+/** `mine` and `theirs`, each made from `was`: what either added, renamed or took away counts, and mine where both renamed. */
+export function mergeMarks(was: Bookmark[], mine: Bookmark[], theirs: Bookmark[]): Bookmark[] {
+  const titles = (marks: Bookmark[]) => new Map(marks.map(({ page, title }) => [page, title]));
+  const [before, own, other] = [titles(was), titles(mine), titles(theirs)];
+  return [
+    ...mine.flatMap(({ page, title }) => {
+      if (title !== before.get(page)) return [{ page, title }]; // added or renamed here
+      const now = other.get(page);
+      return now === undefined ? [] : [{ page, title: now }];
+    }),
+    ...theirs.filter(({ page }) => !own.has(page) && !before.has(page)),
+  ];
+}

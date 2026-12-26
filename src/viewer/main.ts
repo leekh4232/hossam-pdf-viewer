@@ -70,10 +70,10 @@ let sideBefore = true;
 /** Whether the sidebar was open before the 「쪽」 mode, whose grid shows the pages in its place (S10). */
 let sideBeforePages = true;
 /**
- * The document's file: when the changes it was brought back with were kept, 0
- * for none, and where it was being read when it was last shown (읽던 쪽).
+ * The document's file: what was kept of the changes it is brought back with, and
+ * where it was being read when it was last shown (읽던 쪽).
  */
-type Shown = Target & { keptAt: number; place?: Place };
+type Shown = Target & { draft?: Pick<Draft, 'id' | 'keptAt' | 'pages'>; place?: Place };
 /** The file of the document shown, null for none. */
 let current: Target | null = null;
 /** 환경 설정 (S31), read at the start and whenever this tab shows again. */
@@ -180,7 +180,12 @@ const find = new Find(
     layoutSide();
   },
 );
-const keeper = new Keeper(worker, () => settings.drafts);
+const keeper = new Keeper(
+  worker,
+  () => settings.drafts,
+  () => edits.settled(),
+  (refs) => bookmarks.draftPages(refs),
+);
 const saver = new Saver(worker, edits, permissions, () => current, saved, () => settings, readFileUrl);
 edits.finishTyping = () => markup.finishTyping();
 const printer = new Printer(worker, byId('print-out'), (page) => view.sizeOf(page));
@@ -235,8 +240,8 @@ function showDocument(doc: number, { pages, access }: Opened, file: Shown): void
   keeper.clear(); // before the history, which would have it keep or drop the changes of the document before
   current = file;
   markup.show(doc); // before the pages, which ask it for their annotations as they are drawn
-  edits.show(doc, file.keptAt > 0);
-  keeper.show(doc, file.id, file.name, file.keptAt);
+  edits.show(doc, !!file.draft);
+  keeper.show(doc, file.id, file.name, file.draft);
   saver.show(doc);
   printer.show(doc);
   setMode('view');
@@ -244,7 +249,7 @@ function showDocument(doc: number, { pages, access }: Opened, file: Shown): void
   docOpen = true;
   lockEl.toggleAttribute('hidden', !access.encrypted);
   permissions.show(doc, access); // the banner goes in before the pages fit the room left
-  void bookmarks.show(doc, file.id, file.name);
+  void bookmarks.show(doc, file.id, file.name, file.draft?.pages);
   notes.show(doc);
   layoutSide();
   thumbs.show(doc, pages);
@@ -484,7 +489,7 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
     if (!choice) return showEmpty();
     if (choice === 'restore') kept = draft;
   }
-  const file: Shown = { name, handle: source.handle ?? null, url: source.url ?? null, size: data.byteLength, id, keptAt: kept?.keptAt ?? 0, place: entry?.place };
+  const file: Shown = { name, handle: source.handle ?? null, url: source.url ?? null, size: data.byteLength, id, draft: kept && { id: kept.id, keptAt: kept.keptAt, pages: kept.pages }, place: entry?.place };
   const opened = await (kept ? worker.open(kept.data, data) : worker.open(data)).catch(() => null);
   if (ticket !== openCount) return;
   if (!opened) return engineFailed();
@@ -551,13 +556,13 @@ function askOpenPassword(doc: number, ticket: number, file: Shown): void {
  * After a save the document now goes by: its name and lock, and the file a
  * later save writes over; its bookmarks and kept changes go with it.
  */
-function saved({ name, handle, url, size, lock, id, inPlace }: Saved): void {
+function saved({ name, handle, url, size, lock, id, inPlace, refs }: Saved): void {
   if (!current) return;
   Object.assign(current, { name, handle, url, size, id });
   nameEl.textContent = document.title = name;
   lockEl.toggleAttribute('hidden', !lock.encrypted);
   keeper.moved(id, name);
-  bookmarks.moved(id, name, inPlace);
+  bookmarks.moved(id, name, inPlace, refs);
   rememberFile(current, lock.open);
 }
 

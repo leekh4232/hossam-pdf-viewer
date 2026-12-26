@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import * as mupdf from 'mupdf';
-import { fingerprint } from '../src/shared/kept.ts';
+import { fingerprint, mergeMarks } from '../src/shared/kept.ts';
 import { GRANTS, type Change, type Color, type FileLock, type Lock, type Locks } from '../src/shared/protocol.ts';
 import { pageRange, printScale, rangeText } from '../src/viewer/print.ts';
 import { ago, changesOf, lockChoices, sizeLabel } from '../src/viewer/save.ts';
@@ -160,6 +160,18 @@ test('passwords set while a save is being written wait for the next save', () =>
   assert.equal(engine.commit(bytes).history.dirty, true);
   assert.deepEqual(engine.unsaved(), { steps: [], passwords: true });
   reopen(engine.save(null, false), 'new').destroy();
+});
+
+test('bookmarks two windows changed are put together', () => {
+  const mark = (page: number, title = `${page}`) => ({ page, title });
+  const was = [mark(1), mark(2), mark(3)];
+  // added here and there
+  assert.deepEqual(mergeMarks(was, [...was, mark(4)], [...was, mark(5)]), [...was, mark(4), mark(5)]);
+  // taken away here, and there
+  assert.deepEqual(mergeMarks(was, [mark(2), mark(3)], [mark(1), mark(2)]), [mark(2)]);
+  // renamed here, there and in both; the order is the one here
+  assert.deepEqual(mergeMarks(was, [mark(3), mark(2, 'mine'), mark(1, 'mine')], [mark(1, 'theirs'), mark(2), mark(3, 'theirs')]), [mark(3, 'theirs'), mark(2, 'mine'), mark(1, 'mine')]);
+  assert.deepEqual(mergeMarks([], [mark(1)], []), [mark(1)]);
 });
 
 test('the owner takes the passwords off with a save', () => {
