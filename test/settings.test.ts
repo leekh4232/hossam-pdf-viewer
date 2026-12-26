@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DEFAULTS, giveF4, KEY_ACTIONS, keyName, MAX_COLORS, SHORTCUT_KEYS, turnLists, withAllActions } from '../src/shared/settings.ts';
+import { DEFAULTS, giveF4, giveInsert, KEY_ACTIONS, keyName, MAX_COLORS, SHORTCUT_KEYS, turnLists, withAllActions } from '../src/shared/settings.ts';
 
-test('the keys start as P, H, T, Esc, ] ↓ → Page Down, [ ↑ ← Page Up, F F4, L, W Insert and 1 to 9 and 0, each a key a shortcut can be and on one action only', () => {
+test('the keys start as P, H, D, T, Esc, ] ↓ → Page Down, [ ↑ ← Page Up, F F4, L, W, Insert and 1 to 9 and 0, each a key a shortcut can be and on one action only', () => {
   assert.deepEqual(
     KEY_ACTIONS.map(([action]) => DEFAULTS.shortcuts[action].map(keyName).join(' ')),
-    ['P', 'H', 'T', 'Esc', '] ↓ → Page Down', '[ ↑ ← Page Up', 'F F4', 'L', 'W Insert', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
+    ['P', 'H', 'D', 'T', 'Esc', '] ↓ → Page Down', '[ ↑ ← Page Up', 'F F4', 'L', 'W', 'Insert', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'],
   );
   const keys = Object.values(DEFAULTS.shortcuts).flat();
   assert.equal(new Set(keys).size, keys.length);
@@ -33,11 +33,11 @@ test('lists kept as they started before take the new ones, and each tool keeps i
 });
 
 test('keys kept before an action was added give it its first keys, those no other action took', () => {
-  const before = Object.fromEntries(Object.entries(DEFAULTS.shortcuts).filter(([action]) => action !== 'fade' && action !== 'board'));
+  const before = Object.fromEntries(Object.entries(DEFAULTS.shortcuts).filter(([action]) => !['present', 'fade', 'board', 'blank'].includes(action)));
   assert.deepEqual(withAllActions(before), DEFAULTS.shortcuts);
-  // W given to the pen before: 빈 칠판 쪽 starts with Insert only, and the pen keeps W
-  const kept = withAllActions({ ...before, pen: ['KeyW'] });
-  assert.deepEqual([kept.pen, kept.board, kept.fade], [['KeyW'], ['Insert'], ['KeyL']]);
+  // F4 and W given to the pen before: 발표 모드 starts with F only, 빈 칠판 쪽 with none, and the pen keeps both
+  const kept = withAllActions({ ...before, pen: ['F4', 'KeyW'] });
+  assert.deepEqual([kept.pen, kept.present, kept.board, kept.blank, kept.fade], [['F4', 'KeyW'], ['KeyF'], [], ['Insert'], ['KeyL']]);
   // keys taken away stay away
   assert.deepEqual(withAllActions({ ...DEFAULTS.shortcuts, present: [] }).present, []);
 });
@@ -49,4 +49,13 @@ test('keys kept before 묶음 F give 발표 모드 F4 too, unless another action
   assert.deepEqual(giveF4({ shortcuts: { ...before, pen: ['F4'] } }), { keySet: 2 });
   // nothing kept: only the mark that it is done
   assert.deepEqual(giveF4({}), { keySet: 2 });
+});
+
+test('keys kept before 0.1.2 give 빈 쪽 추가 the Insert of 빈 칠판 쪽, unless another action has it', () => {
+  const { blank, ...rest } = DEFAULTS.shortcuts;
+  assert.deepEqual(giveInsert({ keySet: 2, shortcuts: { ...rest, board: ['KeyW', 'Insert'] } }), { keySet: 3, shortcuts: DEFAULTS.shortcuts });
+  // Insert given to the pen stays the pen's
+  assert.deepEqual(giveInsert({ keySet: 2, shortcuts: { ...rest, pen: ['Insert'] } }), { keySet: 3 });
+  // nothing kept: only the mark that it is done
+  assert.deepEqual(giveInsert({ keySet: 2 }), { keySet: 3 });
 });

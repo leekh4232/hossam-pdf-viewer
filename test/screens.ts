@@ -2,9 +2,12 @@
 // (dist/) into Playwright's Chromium without a window, takes pictures of the
 // viewer and the popup and of the matching mockup boards, and checks what the
 // pages show. Usage: node test/screens.ts <folder for pictures and result.json>
-// [built extension, dist/ when left out]
+// [built extension, dist/ when left out] [part, 1 to 3]
+// Without a part all three run side by side, each in a browser of its own.
 // Uses the Chromium already in Playwright's cache; it downloads nothing.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
@@ -22,9 +25,16 @@ import { bookletPdf, formPdf, lockedPdf, notPdf, redOverBluePng, scanPdf } from 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.resolve(process.argv[3] ?? path.join(root, 'dist'));
 const out = path.resolve(process.argv[2] ?? path.join(tmpdir(), 'hpv-shots'));
+const PARTS = 3;
+/** The part to run, 0 for all of them. */
+const only = Number(process.argv[4] ?? 0);
+/** The part the checks from here on belong to; one starts where a new document is opened. */
+let part = 1;
 type Status = 'PASS' | 'FAIL' | 'SKIP';
 const results: { name: string; status: Status; detail?: string }[] = [];
 const errors: string[] = [];
+/** A variable font every Mac has. */
+const SKIA = '/System/Library/Fonts/Supplemental/Skia.ttf';
 const temps: string[] = [];
 const contexts: BrowserContext[] = [];
 
@@ -33,6 +43,7 @@ class Skip extends Error {}
 
 /** Runs one check; a failure is recorded and the next check still runs. */
 async function check(name: string, run: () => Promise<string | void>): Promise<void> {
+  if (part !== only) return;
   try {
     results.push({ name, status: 'PASS', detail: (await run()) || undefined });
   } catch (error) {
@@ -55,7 +66,8 @@ async function launch(extension: string): Promise<{ context: BrowserContext; id:
   const context = await chromium.launchPersistentContext(await temp('hpv-profile-'), {
     channel: 'chromium',
     headless: true,
-    viewport: { width: 1040, height: 600 },
+    // beside the sidebar an A4 page has room at 100%, so the documents here open in the layout picked, not as wide ones do
+    viewport: { width: 1060, height: 600 },
     // Playwright turns extensions off by default
     ignoreDefaultArgs: ['--disable-extensions'],
     args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
@@ -205,6 +217,16 @@ function waitForCopy(page: Page, start: string): Promise<unknown> {
   }, start);
 }
 
+/** The box of `locator` in the window, waited for when it is just being drawn again. */
+async function boxOf(locator: Locator): Promise<NonNullable<Awaited<ReturnType<Locator['boundingBox']>>>> {
+  for (let i = 0; i < 100; i++) {
+    const box = await locator.boundingBox();
+    if (box) return box;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`no box of ${locator}`);
+}
+
 /** Turns a place on the first page, in points, into a place in the window. */
 async function firstPageAt(page: Page): Promise<(x: number, y: number) => [number, number]> {
   const box = (await page.locator('.page').first().boundingBox())!;
@@ -276,6 +298,18 @@ function scrollFirstPageTo(page: Page, y: number): Promise<void> {
   }, y);
 }
 
+/** How much ink the first page picture has within `rect`, in points of the A4 page: each pixel by how far it is from white. */
+function inkIn(page: Page, rect: [number, number, number, number]): Promise<number> {
+  return page.evaluate((rect) => {
+    const canvas = document.querySelector<HTMLCanvasElement>('.page canvas')!;
+    const [x0, y0, x1, y1] = rect.map((v) => Math.round((v * canvas.width) / 595));
+    const { data } = canvas.getContext('2d')!.getImageData(x0, y0, x1 - x0, y1 - y0);
+    let ink = 0;
+    for (let i = 0; i < data.length; i += 4) ink += (255 - data[i]) / 255;
+    return ink;
+  }, rect);
+}
+
 /** Share of dark pixels in the first page picture, to tell a drawn page from a blank one. */
 function inkOnFirstPage(page: Page): Promise<number> {
   return page.evaluate(() => {
@@ -311,6 +345,11 @@ async function turnOffFileAccess(context: BrowserContext, id: string): Promise<s
     await settings.evaluate(
       (id) => (chrome as unknown as { developerPrivate: any }).developerPrivate.updateExtensionConfiguration({ extensionId: id, fileAccess: false }),
       id,
+    );
+    // Chromium without developer mode switches an unpacked extension off as it reloads; its switch there turns it on again
+    await settings.waitForFunction((id) => chrome.management.get(id).then((extension) => !extension.enabled), id, { timeout: 5_000 }).then(
+      () => settings.evaluate((id) => chrome.management.setEnabled(id, true), id),
+      () => {}, // one that leaves it on
     );
   } catch (error) {
     return `the setting could not be changed: ${error}`;
@@ -361,7 +400,37 @@ async function buildAllowing(origin: string): Promise<string> {
   return copy;
 }
 
-await rm(out, { recursive: true, force: true });
+/** Writes the results with the pictures, and says them. */
+async function report(file: string): Promise<void> {
+  const count = (status: Status) => results.filter((r) => r.status === status).length;
+  await writeFile(path.join(out, file), JSON.stringify({ results, errors }, null, 2));
+  for (const r of results) console.log(`${r.status} ${r.name}${r.detail ? ` - ${r.detail}` : ''}`);
+  for (const e of errors) console.log(`ERROR ${e}`);
+  console.log(`${count('PASS')} passed, ${count('FAIL')} failed, ${count('SKIP')} not checked, ${errors.length} page errors`);
+  process.exitCode = count('FAIL') || errors.length ? 1 : 0;
+}
+const partFile = (n: number) => `result-${n}.json`;
+
+if (!only) {
+  await rm(out, { recursive: true, force: true });
+  await mkdir(out, { recursive: true });
+  const parts = Array.from({ length: PARTS }, (_, i) => i + 1);
+  // what a part says is said again below, with the others
+  await Promise.all(parts.map((n) => new Promise((done) => spawn(process.execPath, [import.meta.filename, out, dist, String(n)], { stdio: ['ignore', 'ignore', 'inherit'] }).on('close', done))));
+  for (const n of parts) {
+    const file = path.join(out, partFile(n));
+    if (!existsSync(file)) {
+      results.push({ name: `묶음 ${n}`, status: 'FAIL', detail: '결과를 남기지 못하고 멈춤' });
+      continue;
+    }
+    const ran = JSON.parse(await readFile(file, 'utf8'));
+    results.push(...ran.results);
+    errors.push(...ran.errors);
+  }
+  await report('result.json');
+  process.exit();
+}
+
 await mkdir(out, { recursive: true });
 const files = await temp('hpv-files-');
 const booklet = path.join(files, 'Urban garden guide.pdf');
@@ -579,7 +648,7 @@ try {
     const main = viewer.locator('#main');
     const scrolled = () => main.evaluate((el) => ({ top: Math.round(el.scrollTop), left: Math.round(el.scrollLeft) }));
     /** Where the view's top is when page `i` is at its top, with the space goTo leaves above it. */
-    const topOf = (i: number) => viewer.locator('.page').nth(i).evaluate((el) => (el as HTMLElement).offsetTop - 8);
+    const topOf = (i: number) => viewer.locator('.page').nth(i).evaluate((el) => (el as HTMLElement).offsetTop - 22);
     const press = async (key: string, page: number) => {
       await viewer.keyboard.press(key);
       await pageShown(viewer, `${page} / 3쪽`);
@@ -771,13 +840,17 @@ try {
     await viewer.keyboard.press('Control+z');
     await waitForCount(pages, 3);
     await dirty.waitFor({ state: 'hidden' });
-    // without 발표 모드 their keys do nothing
+    // without 발표 모드 W and L do nothing, and Insert still adds a blank page after the one shown (빈 쪽 추가)
     await viewer.keyboard.press('w');
-    await viewer.keyboard.press('Insert');
     await viewer.keyboard.press('l');
     await viewer.waitForTimeout(300);
     assert.equal(await pages.count(), 3);
     assert.ok(await viewer.locator('#strip').isHidden());
+    await viewer.keyboard.press('Insert');
+    await pageShown(viewer, '4 / 4쪽');
+    await viewer.keyboard.press('Control+z');
+    await waitForCount(pages, 3);
+    await dirty.waitFor({ state: 'hidden' });
     return `선이 ${lasted}ms 뒤 사라짐`;
   });
 
@@ -951,6 +1024,47 @@ try {
     await viewer.keyboard.press('Control+z');
     await waitForCount(hits(), 3);
     await cdp.detach();
+  });
+
+  await check('가변 글꼴의 굵기', async () => {
+    if (!existsSync(SKIA)) throw new Skip('이 컴퓨터에 Skia 글꼴이 없음');
+    const cdp = await context.newCDPSession(viewer);
+    await cdp.send('Browser.grantPermissions', { origin: `chrome-extension://${id}`, permissions: ['localFonts'] });
+    const before = await hits().count();
+    const at = await firstPageAt(viewer);
+    const inks: number[] = [];
+    const widths: number[] = [];
+    for (const [i, style] of ['Regular', 'Black'].entries()) {
+      const y = 715 + 25 * i;
+      await viewer.mouse.click(...at(300, y));
+      await viewer.locator('.tbox').waitFor();
+      await viewer.click('#font-btn');
+      await viewer.locator('#font-list [data-family=Skia]').click();
+      await viewer.locator('#font-faces .r', { hasText: new RegExp(`^${style}$`) }).click();
+      await viewer.locator('#font-menu').waitFor({ state: 'hidden' });
+      // named by the style picked, not by the file
+      assert.equal(await text(viewer, '#font-value'), `Skia ${style}`);
+      await viewer.keyboard.type('HIHIHIHI');
+      widths.push((await boxOf(viewer.locator('.tbox'))).width);
+      await viewer.keyboard.press('Escape');
+      await viewer.locator('.tbox').waitFor({ state: 'detached' });
+      await waitForCount(hits(), before + i + 1);
+      const rect: [number, number, number, number] = [295, y - 8, 420, y + 14];
+      await waitForPixels(viewer, BLUE, rect, 30);
+      inks.push(await inkIn(viewer, rect));
+    }
+    await shot(viewer, 'variable-font');
+    assert.ok(widths[1] > widths[0], `the text box while typing: ${widths}`);
+    assert.ok(inks[1] > inks[0] * 1.5, `the page: ${inks}`);
+    // the default font for the next text boxes, and the boxes taken back
+    await viewer.click('#font-btn');
+    await viewer.locator('#font-list [data-font=""]').click();
+    for (const left of [before + 1, before]) {
+      await viewer.keyboard.press('Control+z');
+      await waitForCount(hits(), left);
+    }
+    await cdp.detach();
+    return `Regular ${inks[0].toFixed(0)}, Black ${inks[1].toFixed(0)}`;
   });
 
   await check('도형', async () => {
@@ -1246,7 +1360,7 @@ try {
     /** The box of the picked picture's frame, as it turns, in points of the first page. */
     const framed = async (): Promise<[number, number, number, number]> => {
       const page = (await viewer.locator('.page').first().boundingBox())!;
-      const box = (await viewer.locator('.selbox').boundingBox())!;
+      const box = await boxOf(viewer.locator('.selbox'));
       const k = 595 / page.width;
       return [(box.x - page.x) * k, (box.y - page.y) * k, (box.x + box.width - page.x) * k, (box.y + box.height - page.y) * k];
     };
@@ -1276,8 +1390,8 @@ try {
     await waitForCount(hits(), 4);
     await turned(90);
     // the handle above it turns it toward the pointer, by 15° with Shift: straight up is 0°
-    const handle = (await viewer.locator('.selbox .turn').boundingBox())!;
-    const frame = (await viewer.locator('.selbox').boundingBox())!;
+    const handle = await boxOf(viewer.locator('.selbox .turn'));
+    const frame = await boxOf(viewer.locator('.selbox'));
     await viewer.keyboard.down('Shift');
     await drag(viewer, [handle.x + handle.width / 2, handle.y + handle.height / 2], [frame.x + frame.width / 2 + 3, frame.y - 120]);
     await viewer.keyboard.up('Shift');
@@ -1439,6 +1553,7 @@ try {
   const toastSays = (says: string) => viewer.waitForFunction((says) => document.querySelector('#toast span')?.textContent === says, says);
   const undoByToast = () => viewer.locator('#toast').getByRole('button', { name: '실행 취소' }).click();
 
+  part = 2;
   await check('쪽 모드', async () => {
     await viewer.goto(viewerUrl);
     await stubPicker(viewer, GUIDE, bookletPdf(11));
@@ -1498,7 +1613,8 @@ try {
     assert.deepEqual(await where(':has(.dropbar:not(.after))'), [4]);
     await shot(viewer, 'pages-drop');
     await dragFile(viewer, ADDED, bookletPdf(3), 4, true);
-    await toastSays(`${ADDED}에서 3쪽을 넣었습니다`);
+    // the link on its first page to its own third page stays behind
+    await toastSays(`${ADDED}에서 3쪽을 넣었습니다. 양식 칸이나 문서 안쪽 링크는 빠졌습니다`);
     assert.deepEqual(await where('.new'), [4, 5, 6]);
     assert.ok(await viewer.locator('#drop-hint').isHidden());
     await waitForCount(viewer.locator('#grid .new .mini canvas'), 3);
@@ -1573,7 +1689,7 @@ try {
     // the right button there: 붙여넣기 on while pages are cut, and the line stays while the menu is open
     await viewer.mouse.click(...beside, { button: 'right' });
     await gapMenu.waitFor();
-    assert.deepEqual(await gapMenu.getByRole('menuitem').allInnerTexts(), ['붙여넣기', '페이지 삽입']);
+    assert.deepEqual(await gapMenu.getByRole('menuitem').allInnerTexts(), ['붙여넣기', '페이지 삽입\nInsert']);
     assert.equal(await paste.getAttribute('aria-disabled'), 'false');
     assert.deepEqual(await where(':has(> .dropbar.after)'), [4]);
     await shot(viewer, 'pages-gap-menu');
@@ -1740,7 +1856,11 @@ try {
     assert.match(await text(viewer, '#sheet-title + p'), /^「도시 텃밭 안내서\.pdf」를 고친 내용이 이 브라우저에 임시로 보관돼 있습니다\((방금|\d+분 전)\)\. 되살릴까요\?$/);
     await shot(viewer, 'restore');
     await sheetButton('되살리기').click();
-    await firstPicture(viewer);
+    // page 9, turned, is wider at 100% than its room, so the document opens as a wide one: 한 쪽씩, on the page read last
+    await pageShown(viewer, '5 / 12쪽');
+    await viewer.locator('.page.shown canvas').waitFor();
+    assert.equal(await viewer.locator('.page:visible').count(), 1);
+    await choose('[data-layout="continuous"]'); // as the checks after this one scroll
     await viewer.locator('#doc-dirty').waitFor();
     assert.ok(await viewer.locator('#undo-btn').isDisabled());
     await viewer.click('#tab-notes');
@@ -1926,7 +2046,7 @@ try {
       await options.waitForLoadState();
       assert.match(options.url(), /\/options\.html$/);
       // the version and the home page under every tab
-      assert.equal(await text(options, '#footer-version'), '0.1.0');
+      assert.equal(await text(options, '#footer-version'), JSON.parse(await readFile(path.join(dist, 'manifest.json'), 'utf8')).version);
       assert.equal(await options.locator('footer.about-meta a[href="https://hossam.kr/apps/hossam-pdf-viewer/"]').count(), 1);
       await options.locator('#web-icon[aria-checked]').waitFor();
       assert.equal(await options.locator('#file-redirect').getAttribute('aria-checked'), 'true');
@@ -1978,9 +2098,9 @@ try {
       assert.ok(width > 800, `section ${width}px wide`);
       /** Each action's keys, then its + button. */
       const keysShown = () => options.locator('#sec-keys .keys').evaluateAll((boxes) => boxes.map((box) => [...box.children].map((button) => button.textContent).join(' ')));
-      const first = ['P', 'H', 'T', 'Esc', '] ↓ → Page Down', '[ ↑ ← Page Up', 'F F4', 'L', 'W Insert', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+      const first = ['P', 'H', 'D', 'T', 'Esc', '] ↓ → Page Down', '[ ↑ ← Page Up', 'F F4', 'L', 'W', 'Insert', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
       assert.deepEqual(await keysShown(), first.map((keys) => `${keys} +`));
-      assert.deepEqual(await options.locator('#page-keys .l').allInnerTexts(), ['다음 쪽', '이전 쪽', '발표 모드', '지워지는 펜', '빈 칠판 쪽']);
+      assert.deepEqual(await options.locator('#page-keys .l').allInnerTexts(), ['다음 쪽', '이전 쪽', '발표 모드', '지워지는 펜', '빈 칠판 쪽', '빈 쪽 추가']);
       const penKey = options.locator('#tool-keys .key').first();
       await penKey.click();
       assert.equal(await penKey.innerText(), '키를 누르세요');
@@ -2000,7 +2120,7 @@ try {
       await addKey('발표 모드').click();
       await options.keyboard.press('ArrowLeft');
       assert.equal(await text(options, '#sec-keys .errtxt'), '← 키는 이미 「이전 쪽」에 쓰고 있습니다');
-      assert.deepEqual((await keysShown()).slice(4, 7), ['] ↓ Page Down N +', '[ ↑ ← Page Up +', 'F F4 +']);
+      assert.deepEqual((await keysShown()).slice(5, 8), ['] ↓ Page Down N +', '[ ↑ ← Page Up +', 'F F4 +']);
       await shot(options, 'settings-keys-more');
       // the marker's list: a color changed, then one added
       await options.getByRole('tab', { name: '펜과 메모' }).click();
@@ -2012,6 +2132,7 @@ try {
       await add.click();
       await waitForCount(markerList, 5);
       await shot(options, 'settings-colors');
+      await viewer.bringToFront(); // a tab behind another is hidden, and reads no settings
       // the viewer takes both when it shows again, which is said until the list it reads is the new one: 강조, in use, has the marker's colors
       await viewer.waitForFunction(
         () => {
@@ -2037,6 +2158,7 @@ try {
       await viewer.waitForTimeout(300);
       assert.equal(await text(viewer, '#doc-sub'), '2 / 12쪽');
       // at most ten colors, and back to the first lists and keys
+      await options.bringToFront();
       await options.getByRole('tab', { name: '펜과 메모' }).click();
       for (let n = 6; n <= 10; n++) {
         await add.click();
@@ -2056,6 +2178,7 @@ try {
     }
   });
 
+  part = 3;
   // A page scanned as a picture, with no text to mark, in a tab of its own
   const SCAN = '스캔한 영수증.pdf';
   const scanBytes = scanPdf();
@@ -2340,7 +2463,7 @@ try {
     assert.ok(title.includes(new URL(webPdf).host), title);
   });
 
-  const access = await viewer.evaluate(() => chrome.extension.isAllowedFileSchemeAccess());
+  const access = await fileAccess(context, id);
   await viewer.close();
 
   await check('주소창으로 연 내 컴퓨터의 PDF', async () => {
@@ -2413,7 +2536,7 @@ try {
   });
 
   // Last, because turning file URL access off reloads the extension.
-  const off = access ? await turnOffFileAccess(context, id) : '';
+  const off = access && part === only ? await turnOffFileAccess(context, id) : '';
   await check('파일 주소 접근이 꺼졌을 때', async () => {
     if (off) throw new Skip(off);
     const page = await newPage(context, 'file-access-off');
@@ -2433,9 +2556,4 @@ try {
   for (const dir of temps) await rm(dir, { recursive: true, force: true });
 }
 
-const count = (status: Status) => results.filter((r) => r.status === status).length;
-await writeFile(path.join(out, 'result.json'), JSON.stringify({ results, errors }, null, 2));
-for (const r of results) console.log(`${r.status} ${r.name}${r.detail ? ` - ${r.detail}` : ''}`);
-for (const e of errors) console.log(`ERROR ${e}`);
-console.log(`${count('PASS')} passed, ${count('FAIL')} failed, ${count('SKIP')} not checked, ${errors.length} page errors`);
-process.exitCode = count('FAIL') || errors.length ? 1 : 0;
+await report(partFile(only));

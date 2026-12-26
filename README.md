@@ -248,7 +248,7 @@
 - `npm run typecheck`: 형식 검사
 - `npm test`: 단위 시험(`test/*.test.ts`)
 - `npm run zip`: `npm run build` 뒤에 실행. `dist/`를 크롬 웹 스토어에 올릴 `release/hossam-pdf-viewer-<버전>.zip`으로 묶음
-- `npm run screens -- <사진 폴더>`: headless 크로미움으로 화면을 확인하고 사진을 남김. playwright-core가 쓰는 크로미움이 있어야 함
+- `npm run screens -- <사진 폴더>`: headless 크로미움으로 화면을 확인하고 사진을 남김. 세 묶음을 함께 돌리고, 끝에 확장 폴더와 묶음 번호(1~3)를 주면 그 묶음만 돌림. playwright-core가 쓰는 크로미움이 있어야 함
 - `npm run store-shots`: 같은 크로미움으로 크롬 웹 스토어 스크린숏(1280x800 PNG)을 시험용 문서로 찍어 `store/screenshots/`에 둠
 - 개발에 쓴 Node.js는 23.7.0임. 시험은 .ts 파일을 Node로 바로 실행함
 - 설계와 결정 기록은 [`DESIGN.md`](DESIGN.md), 확정한 화면 시안은 [`mockup/index.html`](mockup/index.html)
