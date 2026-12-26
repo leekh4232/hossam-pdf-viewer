@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import type { Annot, Change, Color, Point, Rect } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
-import { annotatedPdf, bookletPdf, choicesPdf, drawnFields, formPdf, grained, inkedPdf, keptValues, lockedPdf, pencilPdf, redOverBluePng, repeatedPdf, squaresPdf, withoutResources } from './fixtures.ts';
+import { androidPenPdf, annotatedPdf, bookletPdf, choicesPdf, drawnFields, formPdf, grained, inkedPdf, keptValues, lockedPdf, pencilPdf, penStrokes, redOverBluePng, repeatedPdf, squaresPdf, withoutResources } from './fixtures.ts';
 
 // as the worker does
 engine.useKoreanFont(readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url)));
@@ -380,6 +380,44 @@ test('a drawing of 연필 from an earlier version gets its grain again with ever
   }
   assert.equal(only('Ink').strokes, 2);
 });
+
+for (const pen of ['pencil', 'fountain'] as const) {
+  test(`a drawing of the ${pen} of Hossam Viewer for Android keeps its look as it changes`, () => {
+    engine.open(androidPenPdf(pen));
+    const { ref, rect } = only('Ink');
+    /** Pixels like `test` around a level line at `y`, from 110 to 190 and `dx` more; plain, 2 points thick, it has 160. */
+    const thick = (y: number, dx = 0, test = red) => count([110 + dx, y - 10, 190 + dx, y + 10], test);
+    assert.ok(thick(700) > 850 && thick(740) > 850, `as opened ${thick(700)} ${thick(740)}`);
+
+    engine.change({ op: 'move', page: 0, ref, rect: [rect[0] + 200, rect[1] - 40, rect[2] + 200, rect[3] - 40] });
+    assert.ok(thick(660, 200) > 850 && thick(700, 200) > 850 && thick(700) === 0, `moved ${thick(660, 200)} ${thick(700, 200)}`);
+    engine.change({ op: 'move', page: 0, ref, rect });
+    assert.ok(near(only('Ink').rect, rect), `back at ${only('Ink').rect}`);
+
+    engine.change({ op: 'color', page: 0, ref, color: BLUE });
+    assert.ok(thick(700, 0, blue) > 850 && thick(740, 0, blue) > 850 && thick(700) === 0, `blue ${thick(700, 0, blue)}`);
+
+    // the part the eraser passed over is gone, the pieces of that line are plain, and the other line is as it was
+    engine.change({ op: 'erase', page: 0, path: [[200, 690], [200, 710]], radius: 6, part: true });
+    assert.equal(only('Ink').strokes, 3);
+    assert.ok(thick(700, 0, blue) > 100 && thick(700, 0, blue) < 300, `pieces ${thick(700, 0, blue)}`);
+    assert.ok(thick(740, 0, blue) > 850, `the other line ${thick(740, 0, blue)}`);
+    engine.change({ op: 'erase', page: 0, path: [[150, 690], [150, 710]], radius: 6, part: false });
+    assert.ok(thick(700, 0, blue) === 0 && thick(740, 0, blue) > 850, `a line left ${thick(740, 0, blue)}`);
+    assert.equal(only('Ink').strokes, 2);
+    assert.equal(penStrokes(engine.snapshot()), 2);
+    for (let i = 0; i < 2; i++) engine.undo(false);
+    assert.ok(thick(700, 0, blue) > 850, `taken back ${thick(700, 0, blue)}`);
+
+    engine.change({ op: 'turn', page: 0, ref, angle: 90 });
+    const [x0, y0, x1, y1] = only('Ink').rect;
+    assert.ok(y1 - y0 > 200 && x1 - x0 < 60, `turned ${x1 - x0}×${y1 - y0}`);
+    assert.ok(count([x0, 660, x1, 740], blue) > 1700, `turned ${count([x0, 660, x1, 740], blue)}`);
+    // and what is saved opens the same
+    engine.open(engine.snapshot().slice() as Uint8Array<ArrayBuffer>);
+    assert.ok(count([x0, 660, x1, 740], blue) > 1700);
+  });
+}
 
 // PDFKit (맥 미리보기) draws the colors of an appearance without resources in gray
 test('every annotation the engine draws, new or changed, has resources in its appearance', () => {

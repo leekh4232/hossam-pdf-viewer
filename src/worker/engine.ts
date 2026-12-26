@@ -5,6 +5,7 @@
 // to the top left corner of each page (mupdf's page box may start elsewhere).
 import * as mupdf from 'mupdf';
 import { erase, GRAIN_BITS, GRAIN_SIZE, grainSpecks } from '../shared/ink.ts';
+import { erasedLook, keepLook, lookOf, movedLook, onto, type PenLook } from './pens.ts';
 import {
   allows,
   type Access,
@@ -1432,11 +1433,14 @@ function apply(page: mupdf.PDFPage, change: Change, others: number[]): number | 
       for (const annot of [...page.getAnnotations()]) {
         if (!annot.hasInkList() || !editable(annot) || annot.getFlags() & UNSEEN) continue;
         // a line is touched where the eraser meets its edge, not its middle
-        const strokes = erase(annot.getInkList(), path, change.radius + annot.getBorderWidth() / 2, change.part);
+        const before = annot.getInkList();
+        const strokes = erase(before, path, change.radius + annot.getBorderWidth() / 2, change.part);
         if (!strokes) continue;
         if (strokes.length) {
+          const toPdf = mupdf.Matrix.invert(page.getTransform());
+          const look = lookOf(annot, toPdf);
           annot.setInkList(strokes);
-          redraw(annot);
+          redraw(annot, look && erasedLook(annot, look, before, strokes, toPdf));
         } else {
           remove(page, annot);
         }
@@ -1455,10 +1459,11 @@ function apply(page: mupdf.PDFPage, change: Change, others: number[]): number | 
     case 'turn': {
       const annot = byRef(page.getAnnotations(), change.ref);
       const picture = editable(annot) && pictureOf(page, annot);
+      let look: PenLook | null = null;
       if (picture) paint(page, annot, picture.image, { ...picture.at, angle: change.angle });
-      else if (editable(annot) && annot.hasInkList()) turnLines(annot, change.angle);
+      else if (editable(annot) && annot.hasInkList()) look = moveLines(page, annot, turned(annot.getBounds(), change.angle));
       else throw new Error(`annotation ${change.ref} is not a picture or a drawing the viewer turns`);
-      redraw(annot);
+      redraw(annot, look);
       return;
     }
     case 'field':
@@ -1486,6 +1491,8 @@ function apply(page: mupdf.PDFPage, change: Change, others: number[]): number | 
         return;
       }
       const to = change.op === 'move' ? absoluteRect(index, change.rect) : null;
+      // a width of its own takes the lines of the Android app's pens drawn anew, which only it can
+      let look = change.op === 'width' ? null : lookOf(annot, mupdf.Matrix.invert(page.getTransform()));
       if (annot.getType() === 'FreeText') {
         if (to && sameSize(annot.getRect(), to)) {
           // moved only, it keeps what it looks like, whether or not this computer has its font
@@ -1507,6 +1514,7 @@ function apply(page: mupdf.PDFPage, change: Change, others: number[]): number | 
       if (to) {
         const picture = pictureOf(page, annot);
         if (picture) refit(page, annot, picture, to);
+        else if (annot.hasInkList()) look = moveLines(page, annot, stretched(annot.getBounds(), to));
         else fit(annot, to);
       } else if (change.op === 'width') {
         annot.setBorderWidth(change.width);
@@ -1514,15 +1522,16 @@ function apply(page: mupdf.PDFPage, change: Change, others: number[]): number | 
         annot.setContents(change.contents);
         if (change.rect) annot.setRect(fitText(annot, absoluteRect(index, change.rect), true));
       }
-      redraw(annot);
+      redraw(annot, look);
     }
   }
 }
 
-/** Dates and draws again an annotation that changed. */
-function redraw(annot: mupdf.PDFAnnotation): void {
+/** Dates and draws again an annotation that changed, a drawing of the Android app's pens in its `look`. */
+function redraw(annot: mupdf.PDFAnnotation, look: PenLook | null = null): void {
   annot.setModificationDate(new Date());
   draw(annot);
+  if (look) keepLook(opened(), annot, look);
 }
 
 /**
@@ -1620,14 +1629,10 @@ function byRef<T extends mupdf.PDFAnnotation>(annots: T[], ref: number): T {
 }
 
 /** Moves and stretches an annotation's shape from where it is to `to`; a text box then grows down to the lines of its text, as an edited one does. */
-function fit(annot: mupdf.PDFAnnotation, [x0, y0, x1, y1]: mupdf.Rect): void {
-  const [a0, b0, a1, b1] = annot.getBounds();
-  const sx = a1 > a0 ? (x1 - x0) / (a1 - a0) : 1;
-  const sy = b1 > b0 ? (y1 - y0) / (b1 - b0) : 1;
-  const map = ([x, y]: mupdf.Point): mupdf.Point => [x0 + (x - a0) * sx, y0 + (y - b0) * sy];
-  if (annot.hasInkList()) {
-    annot.setInkList(annot.getInkList().map((stroke) => stroke.map(map)));
-  } else if (annot.hasLine()) {
+function fit(annot: mupdf.PDFAnnotation, to: mupdf.Rect): void {
+  const matrix = stretched(annot.getBounds(), to);
+  const map = (p: mupdf.Point) => onto(p, matrix);
+  if (annot.hasLine()) {
     const [a, b] = annot.getLine();
     annot.setLine(map(a), map(b));
   } else if (annot.hasVertices()) {
@@ -1649,12 +1654,27 @@ function refit(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation, { image, at }: {
   paint(page, annot, image, { width: at.width * scale, height: at.height * scale, angle: at.angle, center: [(x0 + x1) / 2, (y0 + y1) / 2] });
 }
 
-/** Turns the lines of the drawing `annot` `angle` degrees clockwise about the middle of its box; page space runs down the page, as the page shows. */
-function turnLines(annot: mupdf.PDFAnnotation, angle: number): void {
-  const [x0, y0, x1, y1] = annot.getBounds();
+/** The matrix that takes one box to another. */
+function stretched([a0, b0, a1, b1]: mupdf.Rect, [x0, y0, x1, y1]: mupdf.Rect): mupdf.Matrix {
+  const sx = a1 > a0 ? (x1 - x0) / (a1 - a0) : 1;
+  const sy = b1 > b0 ? (y1 - y0) / (b1 - b0) : 1;
+  return [sx, 0, 0, sy, x0 - a0 * sx, y0 - b0 * sy];
+}
+
+/** The matrix that turns `angle` degrees clockwise about the middle of a box; page space runs down the page, as the page shows. */
+function turned([x0, y0, x1, y1]: mupdf.Rect, angle: number): mupdf.Matrix {
   const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
   const [cos, sin] = [Math.cos((angle * Math.PI) / 180), Math.sin((angle * Math.PI) / 180)];
-  annot.setInkList(annot.getInkList().map((stroke) => stroke.map(([x, y]): mupdf.Point => [cx + (x - cx) * cos - (y - cy) * sin, cy + (x - cx) * sin + (y - cy) * cos])));
+  return [cos, sin, -sin, cos, cx - cx * cos + cy * sin, cy - cx * sin - cy * cos];
+}
+
+/** Moves the lines of the drawing `annot` by `matrix`, one of page space, and gives the look they have there, if it has its own. */
+function moveLines(page: mupdf.PDFPage, annot: mupdf.PDFAnnotation, matrix: mupdf.Matrix): PenLook | null {
+  const toPage = page.getTransform();
+  const toPdf = mupdf.Matrix.invert(toPage);
+  const look = lookOf(annot, toPdf);
+  annot.setInkList(annot.getInkList().map((stroke) => stroke.map((p) => onto(p, matrix))));
+  return look && movedLook(look, mupdf.Matrix.concat(mupdf.Matrix.concat(toPage, matrix), toPdf));
 }
 
 /**

@@ -197,6 +197,63 @@ export function pencilPdf(): Uint8Array<ArrayBuffer> {
   ]);
 }
 
+/**
+ * The booklet's first page with a red drawing of a pen of Hossam Viewer for
+ * Android: the lines of `inkedPdf`, 2 points wide, whose appearance shows
+ * them 12 points thick, with a picture for each line of 연필 and the outlines
+ * of the nib for 만년필.
+ */
+export function androidPenPdf(pen: 'pencil' | 'fountain'): Uint8Array<ArrayBuffer> {
+  const [left, right, half, ys] = [100, 300, 6, [A4.height - 700, A4.height - 740]];
+  const doc = new mupdf.PDFDocument(inkedPdf());
+  try {
+    const obj = inkOf(doc);
+    const image = { Type: 'XObject', Subtype: 'Image', Width: 1, Height: 1, BitsPerComponent: 8 };
+    const pictures = ys.map(() => {
+      const mask = doc.addStream(new Uint8Array([255]), { ...image, ColorSpace: 'DeviceGray' });
+      return doc.addStream(new Uint8Array([255, 0, 0]), { ...image, ColorSpace: 'DeviceRGB', SMask: mask, HPVAt: [0, 0] });
+    });
+    const print = (x: number, y: number) =>
+      Array.from({ length: 16 }, (_, i) => `${(x + half * Math.cos((i * Math.PI) / 8)).toFixed(2)} ${(y + half * Math.sin((i * Math.PI) / 8)).toFixed(2)} ${i ? 'l' : 'm'}\n`).join('');
+    const ribbon = (y: number) => `${left} ${y - half} m\n${right} ${y - half} l\n${right} ${y + half} l\n${left} ${y + half} l\n`;
+    const content =
+      pen === 'pencil'
+        ? ys.map((y, i) => `q ${right - left} 0.001 0 ${2 * half} ${left} ${y - half} cm /P${i} Do Q\n`).join('')
+        : `/A gs 1 0 0 rg\n${ys.map((y) => print(left, y) + ribbon(y) + print(right, y)).join('')}f`;
+    const box = [left - 7, ys[1] - 7, right + 7, ys[0] + 7];
+    const ap = doc.addStream(`%HPVPen\n${content}`, {
+      Type: 'XObject',
+      Subtype: 'Form',
+      BBox: box,
+      Resources: pen === 'pencil' ? { XObject: { P0: pictures[0], P1: pictures[1] } } : { ExtGState: { A: { ca: 1 } } },
+    });
+    obj.put('AP', { N: ap });
+    obj.put('Rect', box);
+    obj.delete('RD');
+    obj.put('BS', { W: 2 });
+    obj.put('HPVPen', { Kind: pen, Strokes: pictures.map((picture) => (pen === 'pencil' ? { P: [picture] } : {})) });
+    return saved(doc);
+  } finally {
+    doc.destroy();
+  }
+}
+
+/** The drawing on the first page of `doc`, the last of its annotations. */
+function inkOf(doc: mupdf.PDFDocument): mupdf.PDFObject {
+  const annots = doc.findPage(0).get('Annots');
+  return annots.get(annots.length - 1);
+}
+
+/** How many lines the pen of Hossam Viewer for Android has kept for the drawing on the first page of `bytes`. */
+export function penStrokes(bytes: Uint8Array): number {
+  const doc = new mupdf.PDFDocument(bytes);
+  try {
+    return inkOf(doc).get('HPVPen', 'Strokes').length;
+  } finally {
+    doc.destroy();
+  }
+}
+
 /** Whether each annotation of the first page of `bytes` is drawn with the grain of 연필. */
 export function grained(bytes: Uint8Array): boolean[] {
   const doc = new mupdf.PDFDocument(bytes);
