@@ -451,6 +451,12 @@ function accessChanged(): void {
 
 // ---------- opening ----------
 
+/** Has a reload of the tab open what it shows now: the document of `source`, or the empty viewer. */
+function setAddress(source: { file?: string; recent?: string } = {}): void {
+  const query = new URLSearchParams(source).toString();
+  history.replaceState(null, '', query ? `?${query}` : location.pathname);
+}
+
 const LOCAL_UNREADABLE = '파일을 옮기거나 지웠을 수 있습니다. 파일을 다시 열어 보세요.';
 const WEB_UNREADABLE = '주소가 바뀌었거나 연결이 끊겼을 수 있습니다. 원래 페이지에서 다시 열어 보세요.';
 
@@ -510,6 +516,7 @@ function shown(doc: number, result: Opened, file: Shown, locked: boolean): void 
 function rememberFile(file: Target, locked: boolean): void {
   const { name, url, handle } = file;
   settlePlace(); // a save as another file moves the document to another entry
+  setAddress(url ? { file: url } : {});
   if (!url && !handle) return;
   // left out rather than undefined, so the entry keeps what it had
   const source: Source = {};
@@ -519,6 +526,7 @@ function rememberFile(file: Target, locked: boolean): void {
     .then((id) => {
       if (current !== file) return; // another document took its place meanwhile
       placeId = id;
+      if (!url) setAddress({ recent: id });
       placeChanged(); // the page may have changed while the entry was found
     })
     .catch(() => {});
@@ -871,7 +879,9 @@ saveAsBtn.title = `다른 이름으로 저장 (${shortcut('⇧⌘S')})`;
 
 /** 문서 닫기: back to the empty viewer once the changes are saved or let go of (S18); the file stays as it was. */
 async function closeDocument(): Promise<void> {
-  if (await leave()) showEmpty();
+  if (!(await leave())) return;
+  showEmpty();
+  setAddress();
 }
 
 /** The print sheet (S23), for a document that allows printing; one that allows low resolution only is printed at that. */
