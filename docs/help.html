@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>문제 해결 · Hossam PDF Viewer</title>
-<meta name="description" content="Hossam PDF Viewer를 설치하고 쓸 때 자주 막히는 곳과 해결 방법입니다.">
+<title>사용법 · Hossam PDF Viewer</title>
+<meta name="description" content="Hossam PDF Viewer를 설치하고, 예제 PDF로 읽기 · 메모 · 판서 · 저장 · 쪽 정리 · 발표를 그림을 보며 따라 하는 사용법입니다. 막힐 때 해결 방법과 단축키 표도 있습니다.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/site.css">
@@ -18,9 +18,9 @@
     <nav class="seg" aria-label="사이트 메뉴">
       <a href="./">소개</a>
       <a href="install.html">설치</a>
+      <a href="help.html" aria-current="page">사용법</a>
       <a href="windows.html">윈도우 기본 프로그램</a>
       <a href="mac.html">맥 기본 프로그램</a>
-      <a href="help.html" aria-current="page">문제 해결</a>
     </nav>
     <div class="top-end">
       <nav class="top-links" aria-label="사이트">
@@ -31,46 +31,362 @@
   </div>
 </header>
 
-<main id="main" class="wrap doc">
-  <h1>문제 해결</h1>
-  <p class="meta">위에서부터 차례로 확인해 보세요</p>
-
-  <h2>크롬 기본 PDF 화면으로 열립니다</h2>
-  <p>크롬은 열렸는데 회색 줄에 쪽 번호와 확대 단추만 있는 크롬 기본 PDF 화면이 보이는 경우입니다.</p>
-  <ol class="steps">
-    <li><code>chrome://extensions</code>에서 Hossam PDF Viewer 카드의 스위치가 켜져 있는지 봅니다.</li>
-    <li>같은 카드의 <b>세부정보</b>에서 <b>파일 URL에 대한 액세스 허용</b>이 켜져 있는지 봅니다.</li>
-    <li>툴바의 Hossam PDF Viewer 아이콘 → <b>설정</b>을 눌러 환경 설정을 열고, <b>내 컴퓨터의 PDF</b> 묶음의 <b>주소창으로 연 PDF를 이 뷰어로 열기</b>가 켜져 있는지 봅니다. 그 줄 아래에 <b>지금 꺼짐</b>이라고 보이면 2번 스위치가 꺼진 것입니다.</li>
-    <li>파일 이름이 <code>.pdf</code>로 끝나는지 봅니다. 이 뷰어는 주소 끝이 .pdf인 파일만 받아 엽니다.</li>
-  </ol>
-  <p>스위치를 바꾼 뒤에는 PDF를 다시 열어 주세요. 이미 열려 있던 탭은 바뀌지 않습니다.</p>
-
-  <h2>「내 컴퓨터의 PDF를 열지 못합니다」가 뜹니다</h2>
-  <p><b>파일 URL에 대한 액세스 허용</b>이 꺼져 있다는 뜻입니다. 안내의 <b>확장 설정 열기</b>를 누르고 그 스위치를 켠 뒤 PDF를 다시 여세요.</p>
-
-  <h2>「파일 URL에 대한 액세스 허용」이 보이지 않습니다</h2>
-  <p><code>chrome://extensions</code> 목록 화면에는 없고, Hossam PDF Viewer 카드의 <b>세부정보</b>를 눌러 들어간 화면에서 아래로 내리면 있습니다.</p>
-
-  <h2>두 번 누르면 엣지나 미리보기, Acrobat이 열립니다</h2>
-  <p>.pdf 파일이 아직 크롬으로 지정되지 않은 것입니다. <a href="windows.html">윈도우 기본 프로그램</a> 또는 <a href="mac.html">맥 기본 프로그램</a>을 따라 지정하세요. PDF 프로그램을 설치하거나 업데이트한 뒤 지정이 되돌아갔다면 다시 지정하면 됩니다.</p>
-
-  <h2>크롬 웹 스토어 페이지가 열리지 않습니다</h2>
-  <p>잠시 뒤 다시 시도해 주세요. 계속 열리지 않으면 <a href="install.html">설치</a> 페이지의 「대안: GitHub 릴리스 파일로 설치」를 쓸 수 있습니다.</p>
-
-  <h2>웹의 PDF가 크롬 기본 화면으로 열립니다</h2>
-  <p>웹 주소의 PDF는 처음 값으로는 저절로 열지 않습니다. 툴바의 확장 아이콘을 눌러 <b>이 탭의 PDF를 뷰어로 열기</b>로 엽니다. 처음 열 때 그 사이트에만 접근 허락을 묻습니다. 확장 아이콘 메뉴나 환경 설정에서 <b>웹 PDF 자동으로 열기</b>를 켜면 주소가 .pdf로 끝나는 웹 문서도 바로 이 뷰어로 열립니다. 켤 때 크롬이 모든 사이트 접근 권한을 묻습니다.</p>
-
-  <h2>원래 파일에 저장되지 않습니다</h2>
-  <p>웹 주소로 연 문서는 원래 자리에 쓸 수 없어 다른 이름으로 저장합니다. 컴퓨터의 PDF는 도구 모음의 <b>저장</b>으로 제자리에 저장하고, 새 파일로 남기려면 <b>다른 이름으로 저장</b>을 누릅니다.</p>
-
-  <h2>그래도 해결되지 않으면</h2>
-  <p>쓰시는 운영체제와 크롬 판, 보이는 화면을 적어 <a href="https://github.com/leekh4232/hossam-pdf-viewer/issues" target="_blank" rel="noopener">GitHub Issues</a>에 남겨 주세요.</p>
+<div class="wrap manual">
+<nav class="toc" aria-label="목차">
+<p>목차</p>
+<ul>
+<li><a href="#prepare">준비물과 설치</a><ul><li><a href="#install">설치 순서</a></li></ul></li>
+<li><a href="#tour">화면 둘러보기</a><ul><li><a href="#tour-window">전체 화면 구성</a></li><li><a href="#tour-toolbar">도구 모음</a></li><li><a href="#tour-more">더 보기 메뉴</a></li><li><a href="#tour-strip">메모·펜 도구 줄</a></li></ul></li>
+<li><a href="#practice">따라 하기</a><ul><li><a href="#lab1">실습 1. PDF 열고 읽기</a></li><li><a href="#lab2">실습 2. 강조하고 메모 붙이기</a></li><li><a href="#lab3">실습 3. 펜으로 판서하기</a></li><li><a href="#lab4">실습 4. 파일에 저장하기</a></li><li><a href="#lab5">실습 5. 쪽 정리하기</a></li><li><a href="#lab6">실습 6. 발표하면서 판서하기</a></li></ul></li>
+<li><a href="#features">기능별 사용법</a><ul><li><a href="#f-open">문서 여는 방법</a></li><li><a href="#f-web">웹에 있는 PDF 열기</a></li><li><a href="#f-view">확대와 읽기 테마</a></li><li><a href="#f-bookmark">북마크</a></li><li><a href="#f-copy">글 복사와 영역 캡처</a></li><li><a href="#f-translate">고른 글 번역</a></li><li><a href="#f-text">글 상자</a></li><li><a href="#f-shape">도형</a></li><li><a href="#f-image">그림 넣기</a></li><li><a href="#f-sign">서명</a></li><li><a href="#f-edit">넣은 것 고치고 지우기</a></li><li><a href="#f-form">양식 채우기</a></li><li><a href="#f-cut">쪽 잘라 붙이기</a></li><li><a href="#f-print">인쇄</a></li><li><a href="#f-compress">파일 크기 줄이기</a></li><li><a href="#f-lock">암호와 권한</a></li><li><a href="#f-settings">환경 설정</a></li></ul></li>
+<li><a href="#trouble">막힐 때</a><ul><li><a href="#t-chrome">크롬 기본 PDF 화면으로 열리는 경우</a></li><li><a href="#t-access">「내 컴퓨터의 PDF를 열지 못합니다」가 뜨는 경우</a></li><li><a href="#t-switch">「파일 URL에 대한 액세스 허용」이 보이지 않는 경우</a></li><li><a href="#t-other">두 번 누르면 엣지나 미리보기, Acrobat이 열리는 경우</a></li><li><a href="#t-store">크롬 웹 스토어 페이지가 열리지 않는 경우</a></li><li><a href="#t-web">웹의 PDF가 크롬 기본 화면으로 열리는 경우</a></li><li><a href="#t-save">원래 파일에 저장되지 않는 경우</a></li><li><a href="#t-restore">저장하지 않고 닫은 경우</a></li><li><a href="#t-gray">단추가 회색이거나 자물쇠가 보이는 경우</a></li><li><a href="#t-keys">단축키가 듣지 않는 경우</a></li><li><a href="#t-ask">그래도 해결되지 않는 경우</a></li></ul></li>
+<li><a href="#keys">단축키 표</a></li>
+</ul>
+</nav>
+<main id="main" class="doc">
+<h1>사용법</h1>
+<p class="meta">0.1.5판 기준 · 그림을 누르면 크게 보입니다</p>
+<p>Hossam PDF Viewer는 크롬에서 PDF를 읽고, 메모하고, 펜으로 판서하는 확장 프로그램(크롬에 기능을 더하는 작은 프로그램)입니다. 처음 쓰신다면 「준비물과 설치」부터 「실습 6」까지 차례로 따라 해 보세요. 필요한 기능만 찾으신다면 목차에서 바로 가시면 됩니다.</p>
+<div class="note">그림은 맥의 크롬에서 0.1.5판을 찍은 실제 화면입니다. 윈도우에서도 뷰어 안의 단추와 메뉴 이름은 같고, 단축키의 <kbd>⌘</kbd> 자리에 <kbd>Ctrl</kbd>을 누르시면 됩니다.</div>
+<h2 id="prepare">준비물과 설치</h2>
+<ul>
+<li>크롬 125 이상이 설치된 윈도우 또는 맥 컴퓨터</li>
+<li>실습용 예제 파일 6개(아래 표)</li>
+</ul>
+<table>
+<tr><th scope="col">예제 파일</th><th scope="col">쓰는 곳</th></tr>
+<tr><th scope="row"><a href="assets/files/garden-guide.pdf" download="도시 텃밭 안내서.pdf">도시 텃밭 안내서.pdf</a></th><td>실습 1~5</td></tr>
+<tr><th scope="row"><a href="assets/files/garden-appendix.pdf" download="부록 물 주기 기록표.pdf">부록 물 주기 기록표.pdf</a></th><td>실습 5</td></tr>
+<tr><th scope="row"><a href="assets/files/garden-slides.pdf" download="텃밭 발표 자료.pdf">텃밭 발표 자료.pdf</a></th><td>실습 6</td></tr>
+<tr><th scope="row"><a href="assets/files/garden-form.pdf" download="텃밭 분양 신청서.pdf">텃밭 분양 신청서.pdf</a></th><td>양식 채우기</td></tr>
+<tr><th scope="row"><a href="assets/files/garden-locked.pdf" download="암호 걸린 안내서.pdf">암호 걸린 안내서.pdf</a></th><td>암호와 권한</td></tr>
+<tr><th scope="row"><a href="assets/files/garden-picture.png" download="텃밭 그림.png">텃밭 그림.png</a></th><td>그림 넣기</td></tr>
+</table>
+<p>표의 파일 이름을 누르면 내려받습니다. 모두 이 매뉴얼을 위해 만든 파일이라 마음껏 고치셔도 됩니다.</p>
+<h3 id="install">설치 순서</h3>
+<p>운영체제와 관계없이 순서가 같습니다. 설치 중에 나오는 확인 창까지 자세히 보시려면 <a href="install.html">설치</a> 페이지를 함께 펴 두세요.</p>
+<ol class="steps">
+<li><a href="https://chromewebstore.google.com/detail/dogojfoafjnlkcejfhoeaeaheidppnee" target="_blank" rel="noopener">크롬 웹 스토어의 Hossam PDF Viewer 페이지</a>를 열고 <b>Chrome에 추가</b>(①)를 누릅니다.<a class="pic" href="assets/manual/store.webp"><img src="assets/manual/store.webp" width="1100" height="400" loading="lazy" alt="크롬 웹 스토어의 Hossam PDF Viewer 페이지. 오른쪽 「Chrome에 추가」 단추에 1번 표시"></a></li>
+<li>확인 창이 뜨면 <b>확장 프로그램 추가</b>를 누릅니다. 방문 기록을 읽는다는 안내는 PDF 주소를 알아보고 이 뷰어로 열기 위한 권한 때문에 나옵니다. 주소를 저장하거나 외부로 보내지 않습니다.</li>
+<li>주소창에 <code>chrome://extensions</code>를 입력하고 <kbd>Enter</kbd>를 누릅니다. Hossam PDF Viewer 카드의 <b>세부정보</b>(①)를 누릅니다.<a class="pic" href="assets/manual/ext-list.webp"><img src="assets/manual/ext-list.webp" width="1100" height="330" loading="lazy" alt="크롬 확장 프로그램 화면. Hossam PDF Viewer 카드의 「세부정보」 단추에 1번 표시"></a></li>
+<li>아래로 내려 <b>파일 URL에 대한 액세스 허용</b>(①)을 켭니다. 이 스위치는 처음에 꺼져 있고, 켜야 컴퓨터에 있는 PDF를 열 수 있습니다.<a class="pic" href="assets/manual/ext-file-access.webp"><img src="assets/manual/ext-file-access.webp" width="870" height="330" loading="lazy" alt="확장 프로그램 세부정보 화면. 켜진 「파일 URL에 대한 액세스 허용」 스위치에 1번 표시"></a></li>
+</ol>
+<p>PDF 파일을 두 번 눌러 이 뷰어로 바로 열고 싶으시면 <a href="windows.html">윈도우 기본 프로그램</a>이나 <a href="mac.html">맥 기본 프로그램</a>을 이어서 따라 해 주세요. 하지 않으셔도 아래 실습은 모두 하실 수 있습니다.</p>
+<h2 id="tour">화면 둘러보기</h2>
+<h3 id="tour-window">전체 화면 구성</h3>
+<a class="pic" href="assets/manual/tour.webp"><img src="assets/manual/tour.webp" width="1100" height="700" loading="lazy" alt="문서를 연 뷰어 전체 화면. 사이드바 단추, 문서 이름, 사이드바 탭, 작은 쪽, 모드 단추, 도구 단추, 본문에 1번부터 7번까지 표시"></a>
+<ol class="nums">
+<li><b>사이드바 보기:</b> 왼쪽 사이드바를 접고 펴는 단추</li>
+<li><b>문서 이름과 쪽 번호:</b> 지금 보는 쪽과 전체 쪽 수. 저장하지 않은 변경이 있으면 이름 옆에 점 표시</li>
+<li><b>사이드바 탭:</b> 왼쪽부터 목차, 작은 쪽, 북마크, 주석</li>
+<li><b>작은 쪽:</b> 누르면 그 쪽으로 이동</li>
+<li><b>모드 단추:</b> 보기(읽기), 쪽(쪽 정리), 메모·펜(메모와 판서)</li>
+<li><b>도구 단추:</b> 찾기, 저장, 발표 등. 아래 그림에서 하나씩 설명</li>
+<li><b>본문:</b> 문서가 보이는 곳</li>
+</ol>
+<h3 id="tour-toolbar">도구 모음</h3>
+<a class="pic" href="assets/manual/toolbar.webp"><img src="assets/manual/toolbar.webp" width="585" height="100" loading="lazy" alt="도구 모음을 크게 본 그림. 모드 단추부터 전체 화면 단추까지 1번부터 10번 표시"></a>
+<ol class="nums">
+<li><b>보기 · 쪽 · 메모·펜:</b> 모드 바꾸기</li>
+<li><b>찾기:</b> 문서 안에서 낱말 찾기</li>
+<li><b>고른 글 번역:</b> 끌어서 고른 글 번역. 쓸 수 없는 컴퓨터에서는 회색</li>
+<li><b>보기 설정:</b> 쪽 표시 방식, 확대, 읽기 테마</li>
+<li><b>인쇄:</b> 인쇄할 쪽 고르기</li>
+<li><b>저장:</b> 원래 파일에 저장</li>
+<li><b>다른 이름으로 저장:</b> 새 파일로 저장</li>
+<li><b>더 보기:</b> 나머지 기능이 모인 메뉴</li>
+<li><b>발표 모드:</b> 화면 전체에 한 쪽씩 표시</li>
+<li><b>전체 화면:</b> 도구 모음을 둔 채 창만 크게</li>
+</ol>
+<p>창이 좁으면 번역 · 인쇄 · 다른 이름으로 저장 단추가 숨습니다. 세 기능은 <b>더 보기</b> 메뉴에도 있습니다.</p>
+<h3 id="tour-more">더 보기 메뉴</h3>
+<a class="pic" href="assets/manual/more-menu.webp"><img src="assets/manual/more-menu.webp" width="540" height="440" loading="lazy" alt="더 보기 메뉴를 연 화면. 더 보기 단추에 1번, 메뉴 항목에 2번부터 9번 표시"></a>
+<ol class="nums">
+<li><b>더 보기</b> 단추</li>
+<li><b>다른 이름으로 저장…:</b> 새 파일로 저장</li>
+<li><b>파일 크기 줄이기…:</b> 화질을 그대로 두고 다시 압축</li>
+<li><b>암호와 권한…:</b> 파일에 암호 걸기</li>
+<li><b>인쇄…:</b> 인쇄할 쪽 고르기</li>
+<li><b>영역 캡처:</b> 쪽의 일부를 그림으로 복사</li>
+<li><b>고른 글 번역:</b> 고른 글 번역. 이 그림은 번역을 쓸 수 없는 브라우저라 회색</li>
+<li><b>문서 닫기:</b> 문서만 닫고 빈 화면으로 이동</li>
+<li><b>환경 설정:</b> 여는 방식, 색, 단축키 등</li>
+</ol>
+<h3 id="tour-strip">메모·펜 도구 줄</h3>
+<p><b>메모·펜</b>을 누르면 도구 모음 아래에 한 줄이 더 나옵니다.</p>
+<a class="pic" href="assets/manual/strip.webp"><img src="assets/manual/strip.webp" width="1100" height="90" loading="lazy" alt="메모·펜 도구 줄. 강조부터 다시 실행까지 1번부터 13번 표시"></a>
+<ol class="nums">
+<li><b>강조:</b> 글자에 형광 색칠</li>
+<li><b>밑줄</b></li>
+<li><b>취소선</b></li>
+<li><b>붙임 메모:</b> 쪽에 붙이는 메모지</li>
+<li><b>글 상자:</b> 쪽 위에 글 입력</li>
+<li><b>도형:</b> 사각형, 원, 화살표</li>
+<li><b>서명:</b> 손글씨 서명</li>
+<li><b>그림 넣기</b></li>
+<li><b>펜</b></li>
+<li><b>형광펜</b></li>
+<li><b>지우개</b></li>
+<li><b>실행 취소</b></li>
+<li><b>다시 실행</b></li>
+</ol>
+<p>지우개 오른쪽의 동그라미는 색입니다. 도구를 바꾸면 그 도구에서 고를 수 있는 색과 굵기가 나옵니다.</p>
+<h2 id="practice">따라 하기</h2>
+<p>실습은 1번부터 차례로 이어집니다. 하나에 5~10분이면 충분합니다.</p>
+<h3 id="lab1">실습 1. PDF 열고 읽기</h3>
+<p class="goal"><b>목표:</b> 예제 문서를 열고 원하는 쪽과 낱말 찾아가기</p>
+<p class="goal"><b>준비 파일:</b> <a href="assets/files/garden-guide.pdf" download="도시 텃밭 안내서.pdf">도시 텃밭 안내서.pdf</a></p>
+<ol class="steps">
+<li>준비 파일을 내려받습니다. 크롬에서 <kbd>Ctrl</kbd>+<kbd>O</kbd>(맥은 <kbd>⌘</kbd>+<kbd>O</kbd>)를 누르고 내려받은 파일을 고릅니다. 아래처럼 <b>보기 · 쪽 · 메모·펜</b> 단추가 보이면 이 뷰어로 열린 것입니다.<a class="pic" href="assets/manual/opened.webp"><img src="assets/manual/opened.webp" width="1100" height="700" loading="lazy" alt="예제 문서 도시 텃밭 안내서를 연 화면. 왼쪽에 작은 쪽, 오른쪽에 1쪽 본문"></a></li>
+<li>왼쪽 작은 쪽에서 3쪽(①)을 누릅니다. 문서 이름 아래 쪽 번호(②)가 <b>3 / 6쪽</b>으로 바뀝니다.<a class="pic" href="assets/manual/thumb-go.webp"><img src="assets/manual/thumb-go.webp" width="1100" height="620" loading="lazy" alt="3쪽으로 이동한 화면. 작은 쪽 3에 1번, 쪽 번호에 2번 표시"></a></li>
+<li>사이드바의 <b>목차</b>(①)를 누르고 <b>3. 물 주기</b>(②)를 누릅니다. 4쪽으로 이동합니다.<a class="pic" href="assets/manual/outline.webp"><img src="assets/manual/outline.webp" width="900" height="520" loading="lazy" alt="목차 탭을 연 화면. 목차 탭에 1번, 3. 물 주기 항목에 2번 표시"></a></li>
+<li><kbd>Ctrl</kbd>+<kbd>F</kbd>(맥은 <kbd>⌘</kbd>+<kbd>F</kbd>)를 누르고 찾기 칸(①)에 <code>화분</code>을 입력합니다. 왼쪽에 4곳이 나옵니다. <kbd>Enter</kbd>를 누르거나 목록의 줄(②)을 누르면 그 자리로 갑니다.<a class="pic" href="assets/manual/find.webp"><img src="assets/manual/find.webp" width="1100" height="560" loading="lazy" alt="화분을 찾은 화면. 찾기 칸에 1번, 결과 목록 둘째 줄에 2번 표시, 본문의 낱말이 주황색"></a></li>
+<li><kbd>Esc</kbd>를 눌러 찾기를 닫습니다. <b>보기 설정</b>(①)을 누르고 <b>두 쪽 나란히</b>(②)를 고릅니다.<a class="pic" href="assets/manual/view-menu.webp"><img src="assets/manual/view-menu.webp" width="620" height="480" loading="lazy" alt="보기 설정 메뉴. 보기 설정 단추에 1번, 두 쪽 나란히에 2번, 어둡게에 3번 표시"></a></li>
+<li>두 쪽이 나란히 보입니다. 다시 <b>보기 설정</b>에서 <b>연속 스크롤</b>을 고르면 처음처럼 돌아갑니다.<a class="pic" href="assets/manual/two-up.webp"><img src="assets/manual/two-up.webp" width="1100" height="700" loading="lazy" alt="1쪽과 2쪽이 나란히 보이는 화면"></a></li>
+<li><b>보기 설정</b>에서 <b>어둡게</b>를 고릅니다. 바탕이 어두워지면 성공입니다. <b>밝게</b>를 고르면 돌아옵니다. 화면에만 적용되고 파일은 바뀌지 않습니다.<a class="pic" href="assets/manual/dark.webp"><img src="assets/manual/dark.webp" width="1100" height="520" loading="lazy" alt="어둡게 테마로 본 1쪽"></a></li>
+</ol>
+<h3 id="lab2">실습 2. 강조하고 메모 붙이기</h3>
+<p class="goal"><b>목표:</b> 중요한 문장에 색을 칠하고 내 생각 적기</p>
+<p class="goal"><b>준비 파일:</b> 실습 1에서 연 「도시 텃밭 안내서.pdf」</p>
+<ol class="steps">
+<li>작은 쪽에서 2쪽을 누르고, 위쪽 <b>메모·펜</b>(①)을 누릅니다.<a class="pic" href="assets/manual/mk-mode.webp"><img src="assets/manual/mk-mode.webp" width="1100" height="330" loading="lazy" alt="2쪽을 연 화면. 메모·펜 단추에 1번 표시"></a></li>
+<li>첫 문장 「상추와 시금치는…」을 처음부터 끝까지 끌어서 고릅니다. 작은 막대가 나오면 <b>강조</b>(①)를 누릅니다.<a class="pic" href="assets/manual/mk-select.webp"><img src="assets/manual/mk-select.webp" width="900" height="370" loading="lazy" alt="첫 문장을 고른 화면. 작은 막대의 강조에 1번, 밑줄에 2번 표시"></a></li>
+<li>문장이 노랗게 칠해집니다.<a class="pic" href="assets/manual/mk-highlight.webp"><img src="assets/manual/mk-highlight.webp" width="900" height="330" loading="lazy" alt="첫 문장이 노란색으로 강조된 화면"></a></li>
+<li>둘째 문장도 끌어서 고르고, 이번에는 막대에서 <b>밑줄</b>을 누릅니다.<a class="pic" href="assets/manual/mk-underline.webp"><img src="assets/manual/mk-underline.webp" width="900" height="370" loading="lazy" alt="첫 문장은 노란 강조, 둘째 문장은 빨간 밑줄이 된 화면"></a></li>
+<li>도구 줄에서 <b>붙임 메모</b>(①)를 누릅니다.<a class="pic" href="assets/manual/mk-note-tool.webp"><img src="assets/manual/mk-note-tool.webp" width="1100" height="90" loading="lazy" alt="메모·펜 도구 줄. 붙임 메모 단추에 1번 표시"></a></li>
+<li>문장 오른쪽 빈 곳을 누릅니다. 노란 칸(①)에 <code>우리 집 베란다는 다섯 시간</code>이라고 쓰고 <kbd>Esc</kbd>를 누릅니다.<a class="pic" href="assets/manual/mk-note.webp"><img src="assets/manual/mk-note.webp" width="700" height="360" loading="lazy" alt="붙임 메모를 쓰는 화면. 노란 메모 칸에 1번 표시"></a></li>
+<li>사이드바의 <b>주석</b>(①)을 누릅니다. 방금 넣은 강조 · 밑줄 · 메모 세 개가 목록(③)에 있으면 성공입니다. 색 단추(②)를 누르면 그 색만 골라 봅니다.<a class="pic" href="assets/manual/mk-notes-list.webp"><img src="assets/manual/mk-notes-list.webp" width="1100" height="430" loading="lazy" alt="주석 목록 화면. 주석 탭에 1번, 색 단추에 2번, 강조와 밑줄과 메모가 있는 목록에 3번 표시"></a></li>
+</ol>
+<h3 id="lab3">실습 3. 펜으로 판서하기</h3>
+<p class="goal"><b>목표:</b> 풀이 칸에 손글씨를 쓰고 지우기</p>
+<p class="goal"><b>준비 파일:</b> 실습 2를 마친 「도시 텃밭 안내서.pdf」</p>
+<ol class="steps">
+<li>작은 쪽에서 3쪽으로 가서, 풀이 칸이 보이게 조금 내립니다.</li>
+<li><kbd>P</kbd>를 누르거나 도구 줄의 <b>펜</b>(①)을 누릅니다. 색은 빨강(②), 굵기는 2(③)를 고릅니다. 투명도(④)는 100으로 둡니다. 창이 좁아 숫자 단추가 안 보이면 굵기 막대를 움직이시면 됩니다.<a class="pic" href="assets/manual/pen-strip.webp"><img src="assets/manual/pen-strip.webp" width="1010" height="90" loading="lazy" alt="펜 도구 줄. 펜에 1번, 빨강에 2번, 굵기 숫자에 3번, 투명도 숫자에 4번 표시"></a></li>
+<li>풀이 칸에 마우스나 펜으로 <code>14+6=20</code>을 씁니다. 상토 14리터, 마사토 6리터라는 뜻입니다.<a class="pic" href="assets/manual/pen-write.webp"><img src="assets/manual/pen-write.webp" width="1100" height="560" loading="lazy" alt="풀이 칸에 빨간 손글씨로 14+6=20을 쓴 화면"></a></li>
+<li><kbd>H</kbd>를 누르거나 <b>형광펜</b>(①)을 누릅니다. 손글씨 위에 칠할 것이므로 칠하는 방식(②)에서 <b>자유</b>를 고르고 <code>20</code> 위를 긋습니다.<a class="pic" href="assets/manual/pen-marker.webp"><img src="assets/manual/pen-marker.webp" width="1100" height="560" loading="lazy" alt="20 위에 노란 형광펜을 칠한 화면. 형광펜에 1번, 글자 맞춤과 자유 단추에 2번 표시"></a></li>
+<li><kbd>D</kbd>를 눌러 <b>지우개</b>(①)를 고릅니다. 지우개 단추를 한 번 더 누르면 지우는 방식(②)이 나옵니다. <b>획 전체</b>로 두고 <kbd>Esc</kbd>를 한 번 눌러 카드를 닫습니다.<a class="pic" href="assets/manual/pen-eraser.webp"><img src="assets/manual/pen-eraser.webp" width="1000" height="330" loading="lazy" alt="지우개 카드를 연 화면. 지우개 단추에 1번, 획 전체와 지나간 부분만 단추에 2번 표시"></a></li>
+<li>형광펜으로 그은 선을 누릅니다. 선이 통째로 사라집니다. <b>실행 취소</b>(①)를 누르면 되돌아옵니다.<a class="pic" href="assets/manual/pen-erased.webp"><img src="assets/manual/pen-erased.webp" width="1100" height="560" loading="lazy" alt="형광펜 선이 지워지고 손글씨만 남은 화면. 실행 취소 단추에 1번 표시"></a></li>
+</ol>
+<p>글자가 있는 문장을 칠할 때는 형광펜의 <b>글자 맞춤</b>을 고르고 문장을 끌면 글줄에 맞춰 반듯하게 칠해집니다.</p>
+<h3 id="lab4">실습 4. 파일에 저장하기</h3>
+<p class="goal"><b>목표:</b> 메모와 판서를 PDF 파일 안에 남기기</p>
+<p class="goal"><b>준비 파일:</b> 실습 3을 마친 「도시 텃밭 안내서.pdf」</p>
+<ol class="steps">
+<li>고친 내용이 있으면 문서 이름 옆에 점(①)이 생기고 <b>저장</b>(②)이 파랗게 바뀝니다. <b>저장</b>을 누릅니다.<a class="pic" href="assets/manual/save-dirty.webp"><img src="assets/manual/save-dirty.webp" width="1100" height="330" loading="lazy" alt="저장하지 않은 변경이 있는 화면. 문서 이름 옆 점에 1번, 파란 저장 단추에 2번 표시"></a></li>
+<li>처음 저장할 때만 아래 창이 나옵니다. <b>파일 고르기</b>(①)를 누르고 같은 폴더의 같은 파일을 고릅니다. 바꿀지 묻는 창이 나오면 바꾸기를 고릅니다. 크롬이 파일을 고쳐도 되는지 물으면 허용합니다.<a class="pic" href="assets/manual/save-pick.webp"><img src="assets/manual/save-pick.webp" width="460" height="265" loading="lazy" alt="원본 파일에 저장하려면 한 번 골라 주세요 창. 파일 고르기 단추에 1번 표시"></a></li>
+<li>화면 아래에 「도시 텃밭 안내서.pdf」에 저장했다는 안내가 나오면 성공입니다. 다음부터는 <b>저장</b>만 누르시면 됩니다.<a class="pic" href="assets/manual/save-done.webp"><img src="assets/manual/save-done.webp" width="900" height="700" loading="lazy" alt="저장했다는 안내가 아래에 나온 화면"></a></li>
+<li>원본은 두고 새 파일로 남기려면 <b>다른 이름으로 저장</b>을 누릅니다. 파일 이름(①)을 확인하고 <b>저장</b>(②)을 누릅니다.<a class="pic" href="assets/manual/save-as.webp"><img src="assets/manual/save-as.webp" width="460" height="310" loading="lazy" alt="다른 이름으로 저장 창. 파일 이름에 1번, 저장 단추에 2번 표시"></a></li>
+<li>새 파일이 내려받기 폴더에 생기고, 화면의 문서 이름(①)도 새 이름으로 바뀝니다. 이제부터의 저장은 새 파일에 됩니다.<a class="pic" href="assets/manual/save-as-done.webp"><img src="assets/manual/save-as-done.webp" width="1100" height="700" loading="lazy" alt="새 이름 도시 텃밭 안내서-메모.pdf로 저장된 화면. 문서 이름에 1번 표시"></a></li>
+</ol>
+<div class="note">「메모·판서」를 <b>쪽에 굳혀 저장</b>으로 바꾸면 메모와 판서가 종이에 인쇄된 것처럼 붙어 나중에 고칠 수 없습니다. 제출용 사본에만 쓰시고, 고칠 파일은 <b>함께 저장</b>으로 두세요.</div>
+<h3 id="lab5">실습 5. 쪽 정리하기</h3>
+<p class="goal"><b>목표:</b> 빈 쪽 넣기, 옮기기, 다른 PDF 합치기, 지우기, 뽑아내기</p>
+<p class="goal"><b>준비 파일:</b> <a href="assets/files/garden-guide.pdf" download="도시 텃밭 안내서.pdf">도시 텃밭 안내서.pdf</a>, <a href="assets/files/garden-appendix.pdf" download="부록 물 주기 기록표.pdf">부록 물 주기 기록표.pdf</a></p>
+<ol class="steps">
+<li>「도시 텃밭 안내서.pdf」를 엽니다. 실습 4에서 저장한 파일을 그대로 여셔도 됩니다. <b>쪽</b>(①)을 누릅니다. 여섯 쪽이 한눈에 보입니다. <b>빈 쪽 추가</b>(②)와 <b>PDF 끼워 넣기</b>(③)를 쓸 것입니다.<a class="pic" href="assets/manual/pg-mode.webp"><img src="assets/manual/pg-mode.webp" width="1100" height="400" loading="lazy" alt="쪽 모드 화면. 쪽 단추에 1번, 빈 쪽 추가에 2번, PDF 끼워 넣기에 3번 표시"></a></li>
+<li>1쪽을 눌러 고르고 <b>빈 쪽 추가</b>(①)를 누릅니다. 1쪽 뒤에 빈 쪽(②)이 생깁니다.<a class="pic" href="assets/manual/pg-blank.webp"><img src="assets/manual/pg-blank.webp" width="1100" height="400" loading="lazy" alt="1쪽 뒤에 빈 쪽이 들어간 화면. 빈 쪽 추가에 1번, 새 빈 쪽에 2번 표시"></a></li>
+<li>빈 쪽을 마지막 쪽 오른쪽까지 끕니다. 파란 세로 선이 들어갈 자리입니다.<a class="pic" href="assets/manual/pg-drag.webp"><img src="assets/manual/pg-drag.webp" width="1100" height="400" loading="lazy" alt="빈 쪽을 끌어 마지막 쪽 오른쪽에 파란 세로 선이 나타난 화면"></a></li>
+<li>마우스를 놓으면 빈 쪽이 7쪽(①)이 됩니다.<a class="pic" href="assets/manual/pg-moved.webp"><img src="assets/manual/pg-moved.webp" width="1100" height="400" loading="lazy" alt="빈 쪽이 7쪽으로 옮겨진 화면. 7쪽에 1번 표시"></a></li>
+<li>6쪽을 누르고 <b>PDF 끼워 넣기</b>(①)를 누른 뒤 「부록 물 주기 기록표.pdf」를 고릅니다. 고른 쪽 뒤에 두 쪽이 들어가고 <b>새로 넣음</b> 표시가 잠시 보입니다.<a class="pic" href="assets/manual/pg-insert.webp"><img src="assets/manual/pg-insert.webp" width="1100" height="560" loading="lazy" alt="부록 두 쪽이 7쪽과 8쪽으로 들어간 화면. PDF 끼워 넣기에 1번 표시"></a></li>
+<li>필요 없는 9쪽(빈 쪽)을 누릅니다. 아래 막대에 <b>회전</b>(①), <b>새 PDF로 추출</b>(②), <b>삭제</b>(③)가 나옵니다. <b>삭제</b>를 누릅니다.<a class="pic" href="assets/manual/pg-select.webp"><img src="assets/manual/pg-select.webp" width="1100" height="560" loading="lazy" alt="9쪽을 고른 화면. 아래 막대의 회전에 1번, 새 PDF로 추출에 2번, 삭제에 3번 표시"></a></li>
+<li>쪽이 지워집니다. 잘못 지웠으면 안내의 <b>실행 취소</b>(①)를 누릅니다. 이번에는 누르지 않고 넘어갑니다.<a class="pic" href="assets/manual/pg-delete.webp"><img src="assets/manual/pg-delete.webp" width="1100" height="560" loading="lazy" alt="1쪽을 지웠다는 안내. 실행 취소에 1번 표시"></a></li>
+<li>7쪽을 누르고 <kbd>Shift</kbd>를 누른 채 8쪽을 누릅니다. <b>새 PDF로 추출</b>을 누르고 저장할 곳을 고르면 부록 두 쪽만 든 새 파일이 생깁니다.<a class="pic" href="assets/manual/pg-extract.webp"><img src="assets/manual/pg-extract.webp" width="1100" height="560" loading="lazy" alt="7쪽과 8쪽을 고르고 새 PDF로 추출한 화면. 2쪽을 저장했다는 안내"></a></li>
+<li><b>보기</b>를 누릅니다. 문서가 모두 8쪽이면 성공입니다. 추출한 파일은 이미 저장되었지만, 지금 문서의 바뀐 쪽은 <b>저장</b>을 눌러야 파일에 남습니다.</li>
+</ol>
+<h3 id="lab6">실습 6. 발표하면서 판서하기</h3>
+<p class="goal"><b>목표:</b> 화면 전체에 띄우고, 설명하며 긋고, 끝내기</p>
+<p class="goal"><b>준비 파일:</b> <a href="assets/files/garden-slides.pdf" download="텃밭 발표 자료.pdf">텃밭 발표 자료.pdf</a></p>
+<ol class="steps">
+<li>준비 파일을 열고 <kbd>F</kbd>를 누르거나 <b>발표 모드</b>(①)를 누릅니다. <kbd>F11</kbd>을 눌러도 바로 발표 모드로 들어갑니다.<a class="pic" href="assets/manual/pr-start.webp"><img src="assets/manual/pr-start.webp" width="1100" height="700" loading="lazy" alt="발표 자료를 연 화면. 발표 모드 단추에 1번 표시"></a></li>
+<li>화면 전체에 한 쪽만 보입니다.<a class="pic" href="assets/manual/pr-first.webp"><img src="assets/manual/pr-first.webp" width="1100" height="700" loading="lazy" alt="발표 모드에서 첫 쪽이 화면 전체에 보이는 모습"></a></li>
+<li><kbd>→</kbd>를 눌러 다음 쪽으로 갑니다. <kbd>←</kbd>를 누르면 앞쪽으로 갑니다. 마우스 휠로도 넘깁니다.<a class="pic" href="assets/manual/pr-next.webp"><img src="assets/manual/pr-next.webp" width="1100" height="700" loading="lazy" alt="발표 모드에서 둘째 쪽으로 넘어간 모습"></a></li>
+<li><kbd>P</kbd>를 누르고 밑줄을 긋습니다. 왼쪽 아래(①)에 지금 도구와 색이 보입니다. 숫자 <kbd>1</kbd>~<kbd>5</kbd>로 색을 바꿉니다.<a class="pic" href="assets/manual/pr-pen.webp"><img src="assets/manual/pr-pen.webp" width="1100" height="700" loading="lazy" alt="발표 화면에 빨간 밑줄을 그은 모습. 왼쪽 아래 도구 표시에 1번 표시"></a></li>
+<li><kbd>L</kbd>을 누르면 <b>지워지는 펜</b>입니다. 설명할 곳에 동그라미를 그립니다.<a class="pic" href="assets/manual/pr-fade.webp"><img src="assets/manual/pr-fade.webp" width="1100" height="700" loading="lazy" alt="지워지는 펜으로 상토와 마사토에 동그라미를 그린 모습"></a></li>
+<li>3초 뒤 동그라미만 저절로 사라집니다. 지워지는 펜으로 그은 선은 파일에 남지 않습니다.<a class="pic" href="assets/manual/pr-faded.webp"><img src="assets/manual/pr-faded.webp" width="1100" height="700" loading="lazy" alt="동그라미가 사라지고 빨간 밑줄만 남은 모습"></a></li>
+<li><kbd>L</kbd>을 다시 눌러 끄고 <kbd>W</kbd>를 누릅니다. 지금 쪽 뒤에 <b>빈 칠판 쪽</b>이 생기고 바로 넘어갑니다. <kbd>P</kbd>를 누르고 자유롭게 그립니다.<a class="pic" href="assets/manual/pr-board.webp"><img src="assets/manual/pr-board.webp" width="1100" height="700" loading="lazy" alt="빈 칠판 쪽에 화분 그림을 그린 모습"></a></li>
+<li><kbd>Alt</kbd>(맥은 <kbd>⌥</kbd>)를 누르고 있으면 도구 모음과 사이드바가 잠깐 나와 마우스로 쓸 수 있습니다. 떼면 다시 숨습니다.<a class="pic" href="assets/manual/pr-alt.webp"><img src="assets/manual/pr-alt.webp" width="1100" height="700" loading="lazy" alt="Alt를 누르는 동안 도구 모음과 사이드바가 나타난 모습"></a></li>
+<li><kbd>Esc</kbd>를 누르면 펜이 꺼지고, 한 번 더 누르면 발표가 끝나 <b>보기</b> 모드로 돌아옵니다. 펜을 고르지 않았다면 <kbd>Esc</kbd> 한 번에 끝납니다. 아래처럼 칠판 쪽이 3쪽에 남아 있으면 성공입니다.<a class="pic" href="assets/manual/pr-end.webp"><img src="assets/manual/pr-end.webp" width="1100" height="700" loading="lazy" alt="발표를 끝내고 보기 모드로 돌아온 화면. 칠판에 그린 그림이 3쪽에 있음"></a></li>
+</ol>
+<p>칠판 쪽도 파일에 남기려면 <b>저장</b>을 누릅니다. 필요 없으면 저장하지 않고 닫으시면 됩니다.</p>
+<div class="note">맥에서 <kbd>F11</kbd>은 처음에 데스크탑 보기 키이고 <kbd>F4</kbd>는 Spotlight나 Launchpad 키라서 뷰어에 닿지 않을 수 있습니다. 맥에서는 <kbd>F</kbd>가 가장 편합니다.</div>
+<h2 id="features">기능별 사용법</h2>
+<h3 id="f-open">문서 여는 방법</h3>
+<ul>
+<li>크롬에서 <kbd>Ctrl</kbd>+<kbd>O</kbd>(맥은 <kbd>⌘</kbd>+<kbd>O</kbd>)로 파일 고르기</li>
+<li>툴바의 확장 아이콘을 누르고 <b>파일 열기…</b> 고르기</li>
+<li>빈 화면에 PDF 끌어다 놓기</li>
+<li><b>최근 문서</b>에서 다시 열기</li>
+</ul>
+<p>확장 아이콘은 주소창 오른쪽 퍼즐 모양 단추 안에 있습니다. 아이콘을 누르면 아래 메뉴가 나옵니다. <b>파일 열기…</b>(①), 최근 문서(②), <b>웹 PDF 자동으로 열기</b>(③), <b>설정</b>(④)입니다.</p>
+<a class="pic" href="assets/manual/popup.webp"><img src="assets/manual/popup.webp" width="360" height="286" loading="lazy" alt="확장 아이콘을 누르면 나오는 메뉴. 파일 열기에 1번, 최근 문서에 2번, 웹 PDF 자동으로 열기에 3번, 설정에 4번 표시"></a>
+<p>빈 화면에서는 점선 칸(①)에 PDF를 끌어다 놓거나 <b>파일 열기</b>(②)를 누릅니다.</p>
+<a class="pic" href="assets/manual/empty.webp"><img src="assets/manual/empty.webp" width="600" height="400" loading="lazy" alt="문서를 열지 않은 빈 화면. 끌어다 놓는 점선 칸에 1번, 파일 열기 단추에 2번 표시"></a>
+<p>한 번 연 문서는 <b>최근 문서</b>(①)에 남습니다. 누르면 마지막으로 보던 쪽에서 이어집니다.</p>
+<a class="pic" href="assets/manual/recent.webp"><img src="assets/manual/recent.webp" width="600" height="520" loading="lazy" alt="빈 화면 아래 최근 문서 목록. 도시 텃밭 안내서에 1번 표시"></a>
+<h3 id="f-web">웹에 있는 PDF 열기</h3>
+<p>웹의 PDF는 저절로 이 뷰어로 열리지 않습니다. 그 PDF가 보이는 탭에서 툴바의 확장 아이콘을 누르고 <b>이 탭의 PDF를 뷰어로 열기</b>를 누릅니다. 처음 여는 사이트면 아래 창이 나옵니다. <b>허락하고 열기</b>(①)를 누르고 크롬이 묻는 창에서 허용합니다. 그 사이트에만 허락됩니다.</p>
+<a class="pic" href="assets/manual/web-access.webp"><img src="assets/manual/web-access.webp" width="360" height="324" loading="lazy" alt="웹 PDF를 열기 전 허락을 묻는 창. 허락하고 열기에 1번 표시"></a>
+<p><b>웹 PDF 자동으로 열기</b>를 켜면 주소가 .pdf로 끝나는 웹 문서가 바로 이 뷰어로 열립니다. 켤 때 크롬이 모든 사이트 접근 권한을 묻습니다. 웹에서 연 문서는 원래 자리에 저장할 수 없어 다른 이름으로 저장합니다.</p>
+<h3 id="f-view">확대와 읽기 테마</h3>
+<ul>
+<li>확대와 축소: <kbd>Ctrl</kbd>+<kbd>+</kbd>, <kbd>Ctrl</kbd>+<kbd>-</kbd>(맥은 <kbd>⌘</kbd>), 또는 <kbd>Ctrl</kbd>을 누른 채 마우스 휠</li>
+<li>100%: <kbd>Ctrl</kbd>+<kbd>0</kbd>(맥은 <kbd>⌘</kbd>+<kbd>0</kbd>)</li>
+<li>화면에 맞추기: <b>보기 설정</b>의 <b>폭 맞춤</b>, <b>쪽 맞춤</b></li>
+<li>읽기 테마: <b>보기 설정</b>의 <b>밝게</b>, <b>세피아</b>, <b>어둡게</b></li>
+</ul>
+<p>슬라이드처럼 가로가 넓은 문서는 한 쪽씩, 100%로 열립니다. 화면 밖으로 넘치면 <b>쪽 맞춤</b>을 고르세요.</p>
+<a class="pic" href="assets/manual/sepia.webp"><img src="assets/manual/sepia.webp" width="1100" height="520" loading="lazy" alt="세피아 테마로 본 1쪽"></a>
+<h3 id="f-bookmark">북마크</h3>
+<p>다시 볼 쪽에서 사이드바의 <b>북마크</b>(①)를 누르고 <b>이 쪽에 북마크 추가</b>(②)를 누릅니다.</p>
+<a class="pic" href="assets/manual/bookmark-add.webp"><img src="assets/manual/bookmark-add.webp" width="700" height="360" loading="lazy" alt="북마크 탭. 북마크 탭에 1번, 이 쪽에 북마크 추가에 2번 표시"></a>
+<p>목록의 북마크(①)를 누르면 그 쪽으로 갑니다. 두 번 누르면 이름을 바꾸고, 오른쪽 ×로 지웁니다. 북마크는 이 브라우저에만 저장되고 PDF 파일에는 들어가지 않습니다.</p>
+<a class="pic" href="assets/manual/bookmark.webp"><img src="assets/manual/bookmark.webp" width="700" height="360" loading="lazy" alt="3. 물 주기 북마크가 추가된 화면. 북마크에 1번 표시"></a>
+<h3 id="f-copy">글 복사와 영역 캡처</h3>
+<p><b>보기</b> 모드에서 글을 끌어서 고르고 <kbd>Ctrl</kbd>+<kbd>C</kbd>(맥은 <kbd>⌘</kbd>+<kbd>C</kbd>)를 누르면 복사됩니다.</p>
+<a class="pic" href="assets/manual/select.webp"><img src="assets/manual/select.webp" width="900" height="330" loading="lazy" alt="첫 문장의 일부를 끌어서 고른 화면"></a>
+<p>표나 그림은 영역 캡처로 복사합니다.</p>
+<ol class="steps">
+<li><b>더 보기</b>에서 <b>영역 캡처</b>를 누르고, 복사할 곳을 끌어서 두릅니다.<a class="pic" href="assets/manual/capture-drag.webp"><img src="assets/manual/capture-drag.webp" width="1100" height="700" loading="lazy" alt="영역 캡처로 표를 두르는 화면"></a></li>
+<li>「고른 곳을 그림으로 복사했습니다」가 나오면 한글이나 파워포인트 같은 곳에 붙여넣습니다.<a class="pic" href="assets/manual/capture-done.webp"><img src="assets/manual/capture-done.webp" width="900" height="360" loading="lazy" alt="고른 곳을 그림으로 복사했다는 안내"></a></li>
+</ol>
+<h3 id="f-translate">고른 글 번역</h3>
+<p>크롬 138 이상 데스크톱에서 쓸 수 있습니다. 글을 외부로 보내지 않고 컴퓨터 안에서 번역합니다. 한국어는 영어로, 다른 언어는 한국어로 옮깁니다. 예제 문서 4쪽의 영어 문장으로 해 보세요.</p>
+<ol class="steps">
+<li>번역할 글을 끌어서 고르고 <b>고른 글 번역</b>(①)을 누릅니다.<a class="pic" href="assets/manual/tr-select.webp"><img src="assets/manual/tr-select.webp" width="900" height="620" loading="lazy" alt="영어 문장 세 줄을 고른 화면. 고른 글 번역 단추에 1번 표시"></a></li>
+<li>처음에는 번역 모델(번역에 쓰는 파일)이 없다고 나옵니다. <b>내려받기</b>(①)를 누르고 기다립니다. 언어를 알아내는 모델과 번역 모델을 차례로 받으므로 한 번 더 누르라고 할 수 있습니다.<a class="pic" href="assets/manual/tr-get.webp"><img src="assets/manual/tr-get.webp" width="700" height="360" loading="lazy" alt="번역 모델이 아직 없다는 카드. 내려받기에 1번 표시"></a></li>
+<li>번역한 글이 나옵니다. <b>복사</b>(①)를 누르면 복사됩니다.<a class="pic" href="assets/manual/tr-done.webp"><img src="assets/manual/tr-done.webp" width="900" height="620" loading="lazy" alt="영어 문장이 한국어로 번역된 카드. 복사 단추에 1번 표시"></a></li>
+</ol>
+<h3 id="f-text">글 상자</h3>
+<ol class="steps">
+<li><b>메모·펜</b>에서 <b>글 상자</b>(①)를 누르고 글자 크기(②)를 눌러 원하는 크기(③)를 고릅니다.<a class="pic" href="assets/manual/mk-size.webp"><img src="assets/manual/mk-size.webp" width="1000" height="560" loading="lazy" alt="글 상자 글자 크기 메뉴. 글 상자에 1번, 글자 크기에 2번, 16pt에 3번 표시"></a></li>
+<li>글꼴 단추(①)를 누르면 컴퓨터에 깔린 글꼴을 고를 수 있습니다. 찾기 칸(②)에 이름을 넣으세요. 처음 누를 때 크롬이 글꼴 권한을 묻습니다.<a class="pic" href="assets/manual/font.webp"><img src="assets/manual/font.webp" width="850" height="400" loading="lazy" alt="글꼴 메뉴에서 Nanum을 찾은 화면. 글꼴 단추에 1번, 찾기 칸에 2번 표시"></a></li>
+<li>쪽에서 글을 넣을 곳을 누르고 글(①)을 쓴 뒤 <kbd>Esc</kbd>를 누릅니다.<a class="pic" href="assets/manual/mk-text.webp"><img src="assets/manual/mk-text.webp" width="900" height="360" loading="lazy" alt="글 상자에 심기 2주 전에 준비!라고 쓴 화면. 글 상자에 1번 표시"></a></li>
+</ol>
+<h3 id="f-shape">도형</h3>
+<ol class="steps">
+<li><b>도형</b>(①)을 누르고 <b>사각형</b>, <b>원</b>(②), <b>화살표</b> 가운데 하나를 고릅니다.<a class="pic" href="assets/manual/mk-shape-menu.webp"><img src="assets/manual/mk-shape-menu.webp" width="760" height="260" loading="lazy" alt="도형 메뉴. 도형 단추에 1번, 원에 2번 표시"></a></li>
+<li>쪽 위를 끌어서 그립니다.<a class="pic" href="assets/manual/mk-shape.webp"><img src="assets/manual/mk-shape.webp" width="900" height="360" loading="lazy" alt="상토 7, 마사토 3에 파란 원을 그린 화면"></a></li>
+</ol>
+<h3 id="f-image">그림 넣기</h3>
+<p><b>그림 넣기</b>(①)를 누르고 <a href="assets/files/garden-picture.png" download="텃밭 그림.png">텃밭 그림.png</a>를 고릅니다. 그림을 끌면 옮겨지고, 위쪽 동그란 손잡이(②)를 끌면 돌아가고, 모서리(③)를 끌면 비율을 지키며 크기가 바뀝니다.</p>
+<a class="pic" href="assets/manual/image.webp"><img src="assets/manual/image.webp" width="1100" height="656" loading="lazy" alt="쪽에 그림을 넣은 화면. 그림 넣기 단추에 1번, 돌리는 손잡이에 2번, 모서리에 3번 표시"></a>
+<h3 id="f-sign">서명</h3>
+<ol class="steps">
+<li><b>서명</b>을 누르고 칸(①)에 서명을 그린 뒤 <b>저장하고 넣기</b>(②)를 누릅니다.<a class="pic" href="assets/manual/sign-sheet.webp"><img src="assets/manual/sign-sheet.webp" width="460" height="346" loading="lazy" alt="서명 만들기 창. 서명 칸에 1번, 저장하고 넣기에 2번 표시"></a></li>
+<li>쪽에 들어간 서명을 끌어 서명할 자리에 놓습니다. 한 번 만든 서명은 이 브라우저에 저장되어 다음에는 고르기만 하면 됩니다. 인증서로 하는 전자 서명은 아닙니다.<a class="pic" href="assets/manual/sign-done.webp"><img src="assets/manual/sign-done.webp" width="900" height="656" loading="lazy" alt="확인 서명 줄 위에 서명을 놓은 화면"></a></li>
+</ol>
+<h3 id="f-edit">넣은 것 고치고 지우기</h3>
+<p><b>보기</b> 모드에서 손글씨의 선을 누르면 골라집니다(①). 가운데를 끌면 옮겨지고, 위 손잡이(②)로 돌리고, 모서리(③)로 크기를 바꿉니다. 작은 막대(④)에서 색과 굵기를 바꾸거나 휴지통으로 지웁니다. <kbd>Delete</kbd>로도 지웁니다.</p>
+<a class="pic" href="assets/manual/pick.webp"><img src="assets/manual/pick.webp" width="1100" height="560" loading="lazy" alt="손글씨를 고른 화면. 고른 테두리에 1번, 돌리는 손잡이에 2번, 모서리에 3번, 작은 막대에 4번 표시"></a>
+<p>강조 · 밑줄 · 도형 · 붙임 메모는 <b>메모·펜</b> 모드에서 눌러 고릅니다. 잘못 고쳤으면 <kbd>Ctrl</kbd>+<kbd>Z</kbd>(맥은 <kbd>⌘</kbd>+<kbd>Z</kbd>)로 되돌립니다.</p>
+<h3 id="f-form">양식 채우기</h3>
+<p><a href="assets/files/garden-form.pdf" download="텃밭 분양 신청서.pdf">텃밭 분양 신청서.pdf</a>처럼 입력 칸이 있는 PDF는 칸(①)을 누르고 바로 씁니다.</p>
+<a class="pic" href="assets/manual/form-empty.webp"><img src="assets/manual/form-empty.webp" width="900" height="656" loading="lazy" alt="빈 텃밭 분양 신청서. 이름 칸에 1번 표시"></a>
+<p>목록은 눌러서 고르고, 네모와 동그라미는 눌러서 표시합니다. 다 채웠으면 저장합니다.</p>
+<a class="pic" href="assets/manual/form-done.webp"><img src="assets/manual/form-done.webp" width="900" height="656" loading="lazy" alt="이름과 연락처, 텃밭 번호, 채소, 경험을 채운 신청서"></a>
+<h3 id="f-cut">쪽 잘라 붙이기</h3>
+<ol class="steps">
+<li><b>쪽</b> 모드에서 옮길 쪽을 마우스 오른쪽 단추로 누릅니다. 메뉴(①)에서 <b>잘라내기</b>를 고릅니다.<a class="pic" href="assets/manual/pg-menu.webp"><img src="assets/manual/pg-menu.webp" width="1100" height="560" loading="lazy" alt="3쪽에서 오른쪽 단추 메뉴를 연 화면. 잘라내기, 삭제, 회전 메뉴에 1번 표시"></a></li>
+<li>넣을 자리의 쪽과 쪽 사이를 오른쪽 단추로 누르고 <b>붙여넣기</b>(①)를 고릅니다. 붙여넣을 때까지 잘라낸 쪽은 흐리게 남아 있습니다.<a class="pic" href="assets/manual/pg-paste.webp"><img src="assets/manual/pg-paste.webp" width="1100" height="560" loading="lazy" alt="5쪽과 6쪽 사이에서 연 메뉴. 붙여넣기에 1번 표시"></a></li>
+</ol>
+<p>쪽을 두 번 누르면 <b>보기</b> 모드에서 그 쪽이 열립니다.</p>
+<h3 id="f-print">인쇄</h3>
+<p><b>인쇄</b> 단추나 <kbd>Ctrl</kbd>+<kbd>P</kbd>(맥은 <kbd>⌘</kbd>+<kbd>P</kbd>)를 누릅니다. 범위(①)를 고르고, <b>고른 쪽</b>이면 쪽 번호(②)를 <code>1-3, 5</code>처럼 씁니다. 메모를 빼고 인쇄하려면 <b>메모·판서</b>(③)를 끕니다. <b>인쇄 창 열기</b>(④)를 누르면 크롬 인쇄 창이 나옵니다.</p>
+<a class="pic" href="assets/manual/print.webp"><img src="assets/manual/print.webp" width="460" height="263" loading="lazy" alt="인쇄 창. 범위에 1번, 쪽 번호에 2번, 메모·판서에 3번, 인쇄 창 열기에 4번 표시"></a>
+<h3 id="f-compress">파일 크기 줄이기</h3>
+<p><b>더 보기</b>에서 <b>파일 크기 줄이기…</b>를 누릅니다. 줄어든 크기(①)를 보고 <b>저장</b>을 누르면 이름 뒤에 <code>-압축</code>이 붙은 새 파일이 생깁니다. 글자와 그림의 화질은 그대로입니다. 이미 압축된 파일이나 사진이 대부분인 파일은 거의 줄지 않습니다.</p>
+<a class="pic" href="assets/manual/compress.webp"><img src="assets/manual/compress.webp" width="460" height="358" loading="lazy" alt="파일 크기 줄이기 창. 104KB에서 98KB로 줄어든다는 안내에 1번 표시"></a>
+<h3 id="f-lock">암호와 권한</h3>
+<p>암호가 걸린 PDF를 열면 암호를 묻습니다. <a href="assets/files/garden-locked.pdf" download="암호 걸린 안내서.pdf">암호 걸린 안내서.pdf</a>의 열기 암호는 <code>open1234</code>입니다. 암호(①)를 넣고 <b>열기</b>(②)를 누릅니다.</p>
+<a class="pic" href="assets/manual/lock-open.webp"><img src="assets/manual/lock-open.webp" width="360" height="328" loading="lazy" alt="암호를 묻는 창. 암호 칸에 1번, 열기 단추에 2번 표시"></a>
+<p>만든 사람이 기능을 막아 둔 문서는 위에 안내 줄이 나옵니다. <b>권한 보기</b>(①)로 막힌 기능을 보고, 소유자 암호를 알면 <b>소유자 암호로 풀기</b>(②)를 누릅니다. 예제의 소유자 암호는 <code>owner1234</code>입니다. ×(③)는 안내 줄만 닫습니다.</p>
+<a class="pic" href="assets/manual/lock-banner.webp"><img src="assets/manual/lock-banner.webp" width="1100" height="330" loading="lazy" alt="권한이 제한된 문서 안내 줄. 권한 보기에 1번, 소유자 암호로 풀기에 2번, 닫기에 3번 표시"></a>
+<a class="pic" href="assets/manual/lock-list.webp"><img src="assets/manual/lock-list.webp" width="316" height="343" loading="lazy" alt="이 문서의 권한 목록. 메모·펜 판서, 쪽 편집, 인쇄, 글 복사가 막힘"></a>
+<p>소유자 암호를 넣으면 문서를 닫을 때까지 모든 기능을 씁니다.</p>
+<a class="pic" href="assets/manual/lock-free.webp"><img src="assets/manual/lock-free.webp" width="1100" height="700" loading="lazy" alt="권한을 풀었다는 안내가 나오고 안내 줄이 사라진 화면"></a>
+<p>내 파일에 암호를 걸려면 <b>더 보기</b>에서 <b>암호와 권한…</b>을 누릅니다. 열기 암호(①)와 소유자 암호(②)를 서로 다르게 넣고, 허용할 기능(③)을 정한 뒤 <b>적용</b>(④)을 누릅니다. 그다음 저장해야 암호가 걸립니다.</p>
+<a class="pic" href="assets/manual/secure.webp"><img src="assets/manual/secure.webp" width="460" height="484" loading="lazy" alt="암호와 권한 창. 열기 암호에 1번, 소유자 암호에 2번, 허용할 기능에 3번, 적용에 4번 표시"></a>
+<div class="note">암호를 잊으면 파일을 열 방법이 없습니다. 암호는 따로 적어 두고, 암호 없는 원본을 남긴 채 <b>다른 이름으로 저장</b>하세요.</div>
+<h3 id="f-settings">환경 설정</h3>
+<p><b>더 보기</b>에서 <b>환경 설정</b>을 누르면 새 탭이 열립니다. 왼쪽 목록(①)에서 항목을 고릅니다. <b>여는 방식</b>에서는 컴퓨터의 PDF를 이 뷰어로 열지(②), 처음 열 때 쪽을 어떻게 보일지(③) 정합니다.</p>
+<a class="pic" href="assets/manual/set-open.webp"><img src="assets/manual/set-open.webp" width="1100" height="560" loading="lazy" alt="환경 설정의 여는 방식. 왼쪽 목록에 1번, 주소창으로 연 PDF를 이 뷰어로 열기에 2번, 쪽 표시에 3번 표시"></a>
+<p><b>펜과 메모</b>에서는 펜 색(①)과 형광펜 색(②)을 바꾸고 더합니다. 지워지는 펜이 사라지는 시간도 여기에 있습니다.</p>
+<a class="pic" href="assets/manual/set-pen.webp"><img src="assets/manual/set-pen.webp" width="1100" height="700" loading="lazy" alt="환경 설정의 펜과 메모. 펜 색에 1번, 형광펜 색에 2번 표시"></a>
+<p><b>단축키</b>에서는 키(①)를 누른 뒤 새 키를 눌러 바꾸고, +(②)로 키를 더합니다.</p>
+<a class="pic" href="assets/manual/set-keys.webp"><img src="assets/manual/set-keys.webp" width="1100" height="700" loading="lazy" alt="환경 설정의 단축키. 펜의 P 키에 1번, 더하기 단추에 2번 표시"></a>
+<p><b>저장</b>에서는 다른 이름으로 저장할 위치와 임시 보관을 정합니다.</p>
+<a class="pic" href="assets/manual/set-save.webp"><img src="assets/manual/set-save.webp" width="1100" height="330" loading="lazy" alt="환경 설정의 저장. 다른 이름으로 저장할 위치와 저장하지 않은 변경 임시 보관"></a>
+<h2 id="trouble">막힐 때</h2>
+<h3 id="t-chrome">크롬 기본 PDF 화면으로 열리는 경우</h3>
+<p>크롬은 열렸는데 쪽 번호와 확대 단추만 있는 크롬 기본 PDF 화면이 보이는 경우입니다.</p>
+<ol class="steps">
+<li><code>chrome://extensions</code>에서 Hossam PDF Viewer 카드의 스위치가 켜져 있는지 봅니다.</li>
+<li>같은 카드의 <b>세부정보</b>에서 <b>파일 URL에 대한 액세스 허용</b>이 켜져 있는지 봅니다.</li>
+<li>툴바의 Hossam PDF Viewer 아이콘 → <b>설정</b>을 눌러 환경 설정을 열고, <b>내 컴퓨터의 PDF</b> 묶음의 <b>주소창으로 연 PDF를 이 뷰어로 열기</b>가 켜져 있는지 봅니다. 그 줄 아래에 <b>지금 꺼짐</b>이라고 보이면 2번 스위치가 꺼진 것입니다.</li>
+<li>파일 이름이 <code>.pdf</code>로 끝나는지 봅니다. 이 뷰어는 주소 끝이 .pdf인 파일만 받아 엽니다.</li>
+</ol>
+<p>스위치를 바꾼 뒤에는 PDF를 다시 열어 주세요. 이미 열려 있던 탭은 바뀌지 않습니다.</p>
+<h3 id="t-access">「내 컴퓨터의 PDF를 열지 못합니다」가 뜨는 경우</h3>
+<p><b>파일 URL에 대한 액세스 허용</b>이 꺼져 있다는 뜻입니다. <b>확장 설정 열기</b>(①)를 누르고 그 스위치를 켠 뒤 PDF를 다시 여세요.</p>
+<a class="pic" href="assets/manual/access-sheet.webp"><img src="assets/manual/access-sheet.webp" width="380" height="308" loading="lazy" alt="내 컴퓨터의 PDF를 열지 못합니다 창. 확장 설정 열기에 1번 표시"></a>
+<p>툴바의 확장 아이콘을 눌렀을 때 아래처럼 보여도 같은 뜻입니다.</p>
+<a class="pic" href="assets/manual/popup-off.webp"><img src="assets/manual/popup-off.webp" width="360" height="334" loading="lazy" alt="확장 메뉴의 내 컴퓨터의 PDF를 자동으로 열지 못합니다 안내. 확장 설정 열기에 1번 표시"></a>
+<h3 id="t-switch">「파일 URL에 대한 액세스 허용」이 보이지 않는 경우</h3>
+<p><code>chrome://extensions</code> 목록 화면에는 없고, Hossam PDF Viewer 카드의 <b>세부정보</b>를 눌러 들어간 화면에서 아래로 내리면 있습니다.</p>
+<h3 id="t-other">두 번 누르면 엣지나 미리보기, Acrobat이 열리는 경우</h3>
+<p>.pdf 파일이 아직 크롬으로 지정되지 않은 것입니다. <a href="windows.html">윈도우 기본 프로그램</a> 또는 <a href="mac.html">맥 기본 프로그램</a>을 따라 지정하세요. PDF 프로그램을 설치하거나 업데이트한 뒤 지정이 되돌아갔다면 다시 지정하면 됩니다.</p>
+<h3 id="t-store">크롬 웹 스토어 페이지가 열리지 않는 경우</h3>
+<p>잠시 뒤 다시 시도해 주세요. 계속 열리지 않으면 <a href="install.html">설치</a> 페이지의 「대안: GitHub 릴리스 파일로 설치」를 쓸 수 있습니다.</p>
+<h3 id="t-web">웹의 PDF가 크롬 기본 화면으로 열리는 경우</h3>
+<p>처음 값이 그렇습니다. <a href="#f-web">웹에 있는 PDF 열기</a>를 따라 해 주세요.</p>
+<h3 id="t-save">원래 파일에 저장되지 않는 경우</h3>
+<p>웹 주소로 연 문서는 원래 자리에 쓸 수 없어 다른 이름으로 저장합니다. 컴퓨터의 PDF인데 「쓸 수 없어 저장하지 못했습니다」가 나오면 크롬이 물을 때 파일 수정을 허용했는지 확인하고, 안내의 <b>다른 이름으로 저장</b>을 누르세요. 고친 내용은 그대로 남아 있습니다.</p>
+<h3 id="t-restore">저장하지 않고 닫은 경우</h3>
+<p>고친 뒤 10초가 지난 내용은 이 브라우저에 임시로 보관됩니다. 같은 파일을 다시 열고 <b>되살리기</b>(①)를 누르세요. 되살린 뒤에는 꼭 저장합니다.</p>
+<a class="pic" href="assets/manual/restore.webp"><img src="assets/manual/restore.webp" width="380" height="342" loading="lazy" alt="저장하지 않은 변경이 남아 있습니다 창. 되살리기에 1번 표시"></a>
+<p><b>문서 닫기</b>를 누르거나 다른 문서를 열 때 아래 창이 나오면 <b>저장</b>을 누르시면 됩니다. <b>저장하지 않고 닫기</b>는 고친 내용을 버립니다.</p>
+<a class="pic" href="assets/manual/unsaved.webp"><img src="assets/manual/unsaved.webp" width="360" height="304" loading="lazy" alt="저장하지 않은 변경이 있습니다 창. 저장, 저장하지 않고 닫기, 취소 단추"></a>
+<h3 id="t-gray">단추가 회색이거나 자물쇠가 보이는 경우</h3>
+<ul>
+<li>자물쇠: 문서를 만든 사람이 막은 기능. <a href="#f-lock">암호와 권한</a> 참고</li>
+<li>회색 번역 단추: 크롬 138보다 낮은 판이거나 컴퓨터가 번역을 지원하지 않는 경우. 단추를 누르면 까닭 표시</li>
+<li>형광펜의 <b>글자 맞춤</b>이 안 되는 쪽: 스캔한 그림처럼 글자 정보가 없는 쪽. <b>자유</b>로 바꿔 사용</li>
+</ul>
+<h3 id="t-keys">단축키가 듣지 않는 경우</h3>
+<p>메모나 글 상자에 글을 쓰는 중이거나 메뉴 · 창이 열려 있으면 단축키를 받지 않습니다. <kbd>Esc</kbd>를 누르고 본문을 한 번 누른 뒤 다시 해 보세요. 한글 입력 상태에서도 같은 자리의 키를 누르시면 됩니다.</p>
+<h3 id="t-ask">그래도 해결되지 않는 경우</h3>
+<p>쓰시는 운영체제와 크롬 판, 보이는 화면을 적어 <a href="https://github.com/leekh4232/hossam-pdf-viewer/issues" target="_blank" rel="noopener">GitHub Issues</a>에 남겨 주세요.</p>
+<h2 id="keys">단축키 표</h2>
+<table>
+<tr><th scope="col">하는 일</th><th scope="col">윈도우</th><th scope="col">맥</th></tr>
+<tr><th scope="row">파일 열기(크롬)</th><td><kbd>Ctrl</kbd>+<kbd>O</kbd></td><td><kbd>⌘</kbd>+<kbd>O</kbd></td></tr>
+<tr><th scope="row">찾기</th><td><kbd>Ctrl</kbd>+<kbd>F</kbd></td><td><kbd>⌘</kbd>+<kbd>F</kbd></td></tr>
+<tr><th scope="row">저장</th><td><kbd>Ctrl</kbd>+<kbd>S</kbd></td><td><kbd>⌘</kbd>+<kbd>S</kbd></td></tr>
+<tr><th scope="row">다른 이름으로 저장</th><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></td><td><kbd>⇧</kbd>+<kbd>⌘</kbd>+<kbd>S</kbd></td></tr>
+<tr><th scope="row">인쇄</th><td><kbd>Ctrl</kbd>+<kbd>P</kbd></td><td><kbd>⌘</kbd>+<kbd>P</kbd></td></tr>
+<tr><th scope="row">실행 취소</th><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td><kbd>⌘</kbd>+<kbd>Z</kbd></td></tr>
+<tr><th scope="row">확대 · 축소 · 100%</th><td><kbd>Ctrl</kbd>+<kbd>+</kbd> · <kbd>-</kbd> · <kbd>0</kbd></td><td><kbd>⌘</kbd>+<kbd>+</kbd> · <kbd>-</kbd> · <kbd>0</kbd></td></tr>
+<tr><th scope="row">다음 쪽</th><td><kbd>→</kbd> <kbd>↓</kbd> <kbd>]</kbd> <kbd>Page Down</kbd></td><td>같음</td></tr>
+<tr><th scope="row">이전 쪽</th><td><kbd>←</kbd> <kbd>↑</kbd> <kbd>[</kbd> <kbd>Page Up</kbd></td><td>같음</td></tr>
+<tr><th scope="row">펜 · 형광펜 · 지우개 · 글 상자</th><td><kbd>P</kbd> · <kbd>H</kbd> · <kbd>D</kbd> · <kbd>T</kbd></td><td>같음</td></tr>
+<tr><th scope="row">색 고르기(메모·펜)</th><td><kbd>1</kbd>~<kbd>9</kbd>, <kbd>0</kbd></td><td>같음</td></tr>
+<tr><th scope="row">보기 모드</th><td><kbd>Esc</kbd></td><td><kbd>Esc</kbd></td></tr>
+<tr><th scope="row">빈 쪽 추가</th><td><kbd>Insert</kbd></td><td>맥 자판에는 없음</td></tr>
+<tr><th scope="row">발표 모드</th><td><kbd>F</kbd> <kbd>F4</kbd> <kbd>F11</kbd></td><td><kbd>F</kbd></td></tr>
+<tr><th scope="row">지워지는 펜(발표 중)</th><td><kbd>L</kbd></td><td><kbd>L</kbd></td></tr>
+<tr><th scope="row">빈 칠판 쪽(발표 중)</th><td><kbd>W</kbd></td><td><kbd>W</kbd></td></tr>
+<tr><th scope="row">도구 모음 잠깐 보기(발표 중)</th><td><kbd>Alt</kbd> 누르고 있기</td><td><kbd>⌥</kbd> 누르고 있기</td></tr>
+<tr><th scope="row">발표 끝내기</th><td><kbd>Esc</kbd>(도구를 켰으면 두 번)</td><td>같음</td></tr>
+</table>
+<p>글자 키와 쪽 넘김 키는 <b>환경 설정</b>의 <b>단축키</b>에서 바꿀 수 있습니다.</p>
 </main>
+</div>
 
 <footer>
   <div class="wrap">
-    <p>© 2026 이광호</p>
-    <nav aria-label="바닥글"><a href="privacy.html">개인정보처리방침</a><a href="https://github.com/leekh4232/hossam-pdf-viewer/issues" target="_blank" rel="noopener">문의</a><a href="https://github.com/leekh4232/hossam-pdf-viewer" target="_blank" rel="noopener">GitHub</a></nav>
+    <span>© 2026 이광호</span>
+    <span><a href="./">소개</a> · <a href="https://github.com/leekh4232/hossam-pdf-viewer/issues" target="_blank" rel="noopener">문의</a></span>
   </div>
 </footer>
 </body>

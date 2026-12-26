@@ -209,6 +209,31 @@ kbd {
 /* the first row names the columns */
 .doc tr:first-child > * { padding-block: 6px; font-size: 13px; font-weight: 600; color: var(--dim); }
 
+/* the manual (help.html): its contents beside the steps on wide screens, above them on narrow ones */
+.manual { display: grid; grid-template-columns: 220px minmax(0, 760px); gap: clamp(32px, 5vw, 80px); }
+.toc { position: sticky; top: 61px; align-self: start; max-height: calc(100vh - 61px); overflow-y: auto; padding-block: 40px; font-size: 14px; line-height: 1.5; }
+.toc p { margin: 0 0 10px; font-weight: 700; }
+.toc ul { margin: 0; padding: 0; list-style: none; }
+.toc ul ul { margin: 0 0 12px; padding-left: 12px; border-left: 1px solid var(--line); }
+.toc a { display: block; padding: 4px 0; color: var(--ink-2); text-decoration: none; }
+.toc a:hover { color: var(--ink); text-decoration: underline; }
+.toc > ul > li > a { font-weight: 600; color: var(--ink); }
+.manual :is(h2, h3) { scroll-margin-top: 84px; }
+.manual h2 { margin-top: 80px; padding-top: 28px; border-top: 1px solid var(--line); font-size: clamp(26px, 3vw, 34px); }
+.manual h3 { margin-top: 44px; font-size: 20px; }
+.manual .goal { margin-bottom: 6px; }
+.manual .steps li { margin-bottom: 26px; }
+.pic { display: block; width: fit-content; max-width: 100%; margin: 12px 0 22px; cursor: zoom-in; }
+.pic img { border-radius: 8px; border: 1px solid var(--line); }
+/* numbered like the red marks on the pictures */
+.nums { margin: 0 0 22px; padding: 0; list-style: none; counter-reset: num; }
+.doc .nums li { counter-increment: num; position: relative; margin-bottom: 8px; padding-left: 34px; }
+.nums li::before {
+  content: counter(num); position: absolute; left: 0; top: 0.2em;
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: #e53935; color: #fff; font-size: 12px; font-weight: 700; line-height: 1;
+}
+
 footer { background: var(--canvas); padding: 24px 0 40px; font-size: 13px; color: var(--dim); }
 footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; }
 footer p { margin: 0; }
@@ -227,4 +252,8 @@ footer a { color: var(--ink-2); }
   .top-links { grid-column: 1 / -1; grid-row: 3; justify-self: end; }
   .stage { background: linear-gradient(var(--bg) 0 18%, var(--canvas) 18% 100%); }
   .parts-in { justify-content: flex-start; }
+  .manual { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .toc { position: static; max-height: none; margin-top: 32px; padding: 20px 22px; border-radius: 12px; background: var(--canvas); }
+  .manual .doc { padding-top: 40px; }
+  .manual :is(h2, h3) { scroll-margin-top: 16px; }
 }

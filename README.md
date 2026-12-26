@@ -3,6 +3,7 @@
 - PDF를 읽고, 메모하고, 펜으로 판서하는 크롬 확장
 - 메모와 판서는 PDF 표준 주석으로 파일 안에 저장함. 다른 PDF 프로그램에서도 보이고, 다시 열면 이 확장에서 고침
 - 문서는 브라우저 안에서만 읽고 그리며 바깥 서버로 보내지 않음
+- 사용법 매뉴얼: https://hpv.hossam.kr/help.html (예제 PDF로 따라 하는 실습, 기능별 사용법, 문제 해결, 단축키 표)
 - 소개 페이지는 [`docs/index.html`](docs/index.html), 개인정보처리방침은 [`docs/privacy.html`](docs/privacy.html)
 
 ## 기능
@@ -173,6 +174,7 @@
 - 크롬 웹 스토어(https://chromewebstore.google.com/detail/dogojfoafjnlkcejfhoeaeaheidppnee)에서 설치함. 크롬 125 이상이 필요함
 - 컴퓨터의 PDF를 열려면 확장의 「세부정보」에서 「파일 URL에 대한 액세스 허용」을 켬. 스토어에서 설치해도 처음에는 꺼져 있음
 - 학생용 설치·기본 프로그램 안내: https://hpv.hossam.kr/install.html
+- 설치 뒤 따라 하는 사용법: https://hpv.hossam.kr/help.html
 
 ### 저장소에서 빌드해 설치
 
