@@ -14,7 +14,7 @@ import { NOTE_SIZE, type Annot, type Change, type Color, type Edited, type Font,
 import { whenLabel } from '../shared/recent.ts';
 import { DEFAULTS, MARKER_SWATCHES, MARKER_TOOLS, SWATCHES, type Tools } from '../shared/settings.ts';
 import { eraserCursor, textCursor, TOOL_CURSORS } from './cursors.ts';
-import { closeSheet, follow, icon, isTyping, showSheet, showToast } from './dom.ts';
+import { closeSheet, follow, icon, isTyping, sheetOpen, showSheet, showToast } from './dom.ts';
 import type { Edits } from './edits.ts';
 import { cssFamily, FontPicker, LocalFonts, type FontParts } from './fonts.ts';
 import { showFields } from './forms.ts';
@@ -1275,10 +1275,10 @@ export class Markup {
       event.preventDefault(); // so the same press does not also leave the mode (단축키)
       if (this.editor) this.closeEditor();
       else this.unpick();
-    } else if ((event.key === 'Delete' || event.key === 'Backspace') && this.picked && !isTyping(event.target)) {
+    } else if ((event.key === 'Delete' || event.key === 'Backspace') && this.picked && !isTyping(event.target) && !sheetOpen()) {
       event.preventDefault();
       this.remove();
-    } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && this.on && !isTyping(event.target) && !document.querySelector('.sheet[open]')) {
+    } else if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && this.on && !isTyping(event.target) && !sheetOpen()) {
       // by the key's place, which a Korean keyboard layout leaves as it is
       if (event.code === 'KeyX' && this.picked?.annot.picture) {
         event.preventDefault();

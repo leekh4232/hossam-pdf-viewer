@@ -238,6 +238,9 @@ function hideToast(): void {
   document.getElementById('toast')!.hidden = true;
 }
 
+/** Whether a sheet is open: it asks something first, and the keys of the document under it wait. */
+export const sheetOpen = (): boolean => document.querySelector('.sheet[open]') !== null;
+
 /** Whether keys pressed on `target` go into text: a form field, a note or a text box. */
 export function isTyping(target: EventTarget | null): boolean {
   return target instanceof Element && target.matches('input, textarea, select, [contenteditable]');

@@ -5,7 +5,7 @@
 // the dot by the document's name shows that it differs from its file, as it
 // was opened or last saved.
 import type { Change, Edited, History, PageSize } from '../shared/protocol.ts';
-import { isTyping } from './dom.ts';
+import { isTyping, sheetOpen } from './dom.ts';
 import type { PdfWorker } from './worker-client.ts';
 
 const NONE: History = { undo: false, redo: false, dirty: false };
@@ -90,6 +90,6 @@ export class Edits {
     const key = event.key.toLowerCase();
     if (key !== 'z' && key !== 'y') return;
     event.preventDefault();
-    void this.undo(key === 'y' || event.shiftKey);
+    if (!sheetOpen()) void this.undo(key === 'y' || event.shiftKey);
   }
 }

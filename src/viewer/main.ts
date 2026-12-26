@@ -20,7 +20,7 @@ import { Permissions, type Feature } from './access.ts';
 import { Bookmarks } from './bookmarks.ts';
 import { Capture } from './capture.ts';
 import { compress } from './compress.ts';
-import { askPassword, byId, closeSheet, isTyping, PDF_TYPES, perFrame, recentRow, showSheet } from './dom.ts';
+import { askPassword, byId, closeSheet, isTyping, PDF_TYPES, perFrame, recentRow, sheetOpen, showSheet } from './dom.ts';
 import { Edits } from './edits.ts';
 import { Find } from './find.ts';
 import { stepZoom } from './geometry.ts';
@@ -815,11 +815,14 @@ menu.addEventListener('click', (event) => {
 // page, and ⌘F finds in the document instead of in the page around it.
 document.addEventListener('keydown', (event) => {
   if (!(event.metaKey || event.ctrlKey) || event.altKey || !view.hasPages) return;
+  // with Caps Lock on, F comes as a capital
+  const finds = event.key.toLowerCase() === 'f' && !event.shiftKey;
   if (event.key === '=' || event.key === '+') view.setZoom(stepZoom(view.zoom, 1));
   else if (event.key === '-') view.setZoom(stepZoom(view.zoom, -1));
   else if (event.key === '0') view.setZoom(1);
-  else if (event.key === 'f') find.open();
-  else return;
+  else if (!finds) return;
+  // the sidebar it lists in is away in 발표 모드
+  else if (!presenting && !sheetOpen()) find.open();
   event.preventDefault();
 });
 
@@ -875,7 +878,7 @@ document.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if (!(event.metaKey || event.ctrlKey) || event.altKey || !docOpen || (key !== 's' && key !== 'p')) return;
   event.preventDefault();
-  if (document.querySelector('.sheet[open]')) return; // a sheet asks something already
+  if (sheetOpen()) return; // it asks something already
   if (key === 'p') return print();
   // a note or a text box being typed in keeps what it holds as it closes
   if (isTyping(event.target)) (event.target as HTMLElement).blur();
@@ -1027,7 +1030,7 @@ byId('present-btn').addEventListener('click', () => (presenting ? stopPresenting
 // sheet asks something, it stays the browser's.
 document.addEventListener('keydown', (event) => {
   if (event.code !== 'F11' || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-  if (!docOpen || document.querySelector('.sheet[open]')) return;
+  if (!docOpen || sheetOpen()) return;
   event.preventDefault();
   if (event.repeat) return;
   if (presenting) return stopPresenting();
