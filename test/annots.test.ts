@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { after, test } from 'node:test';
 import type { Annot, Change, Color, Point, Rect } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
-import { annotatedPdf, bookletPdf, formPdf, grained, inkedPdf, lockedPdf, pencilPdf, redOverBluePng, squaresPdf, withoutResources } from './fixtures.ts';
+import { annotatedPdf, bookletPdf, choicesPdf, drawnFields, formPdf, grained, inkedPdf, keptValues, lockedPdf, pencilPdf, redOverBluePng, repeatedPdf, squaresPdf, withoutResources } from './fixtures.ts';
 
 // as the worker does
 engine.useKoreanFont(readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url)));
@@ -433,8 +433,8 @@ test('form fields are listed, filled in Korean, checked, picked and taken back',
   const korean = inked();
   assert.ok(korean > kim, `field ink ${korean}, with "Kim" ${kim}`);
 
-  engine.change({ op: 'field', page: 0, ref: fields().plot.ref, value: 'B-12' });
-  assert.equal(fields().plot.value, 'B-12');
+  engine.change({ op: 'field', page: 0, ref: fields().plot.ref, value: [1] });
+  assert.deepEqual(fields().plot.picked, [1]);
   engine.change({ op: 'toggle', page: 0, ref: fields().agree.ref });
   assert.ok(fields().agree.on);
 
@@ -452,7 +452,7 @@ test('form fields are listed, filled in Korean, checked, picked and taken back',
   engine.undo(false);
   engine.undo(false);
   assert.ok(!fields().agree.on);
-  assert.equal(fields().plot.value, 'A-1');
+  assert.deepEqual(fields().plot.picked, [0]);
   assert.equal(fields()['Applicant name'].value, '김예시');
 
   // the Korean font's widths close up the digits and spaces among Korean in a field too
@@ -471,4 +471,46 @@ test('a document that denies annotating refuses marks until the owner password l
   engine.unlock('owner');
   engine.change(mark);
   assert.equal(only('Underline').kind, 'Underline');
+});
+
+test('a list keeps the value of the option picked, not what it shows, and takes several where it lets', () => {
+  engine.open(choicesPdf());
+  const fields = () => Object.fromEntries(engine.overlay(0).fields.map((field) => [field.label, field]));
+  const { city, crop, days, bed } = fields();
+  assert.deepEqual([city.options, city.picked, city.multiple], [['Seoul', 'Busan', 'Daegu'], [0], false]);
+  // earlier versions kept what the option shows
+  assert.deepEqual([crop.picked, crop.multiple], [[1], false]);
+  assert.deepEqual([days.picked, days.multiple], [[0, 2], true]);
+
+  const picked = (r: number, g: number, b: number) => b > r + 40 && b > 200 && g > 170;
+  const rows = () => [0, 1, 2].map((row) => count([112, 40 + row * 15, 198, 54 + row * 15], picked) > 400);
+  engine.change({ op: 'field', page: 0, ref: city.ref, value: [1] });
+  engine.change({ op: 'field', page: 0, ref: days.ref, value: [1, 2] });
+  engine.change({ op: 'field', page: 0, ref: bed.ref, value: [2] });
+  assert.deepEqual(rows(), [false, true, true]);
+  // the field is on the second page too
+  assert.equal(engine.overlay(1).fields[0].picked[0], 1);
+  assert.throws(() => engine.change({ op: 'field', page: 0, ref: city.ref, value: [0, 1] }));
+  assert.throws(() => engine.change({ op: 'field', page: 0, ref: city.ref, value: [3] }));
+
+  const file = engine.save(null, false);
+  assert.deepEqual(keptValues(file), { city: '(b)', crop: '(Lettuce)', days: '[(tue)(wed)]', bed: '(3)' });
+  // what the page draws is what the option shows, on every page the field is on
+  assert.deepEqual(drawnFields(file, 'city'), ['Busan', 'Busan']);
+  engine.open(file);
+  assert.deepEqual([fields().city.picked, fields().days.picked, fields().bed.picked], [[1], [1, 2], [2]]);
+  engine.change({ op: 'field', page: 0, ref: fields().days.ref, value: [] });
+  assert.deepEqual(fields().days.picked, []);
+  assert.deepEqual(rows(), [false, false, false]);
+  engine.undo(false);
+  assert.deepEqual(fields().days.picked, [1, 2]);
+});
+
+test('a field on several pages is filled in and drawn on each of them, and taken back there too', () => {
+  engine.open(repeatedPdf());
+  const [name] = engine.overlay(0).fields;
+  assert.deepEqual(engine.change({ op: 'field', page: 0, ref: name.ref, value: 'Lee' }).pages, [0, 2]);
+  assert.deepEqual(drawnFields(engine.save(null, false), 'name'), ['Lee', 'Lee']);
+  assert.deepEqual(engine.undo(false).pages, [0, 2]);
+  assert.deepEqual(engine.overlay(2).fields[0].value, 'Kim');
 });

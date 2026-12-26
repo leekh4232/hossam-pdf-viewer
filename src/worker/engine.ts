@@ -1206,6 +1206,8 @@ function fieldOf(index: number, widget: mupdf.PDFWidget): Field[] {
         value: widget.getValue(),
         on: state.isName() && state.asName() !== 'Off',
         options: widget.isChoice() ? widget.getOptions() : [],
+        picked: widget.isChoice() ? pickedIn(widget) : [],
+        multiple: isMultiple(widget),
         multiline: widget.isMultiline(),
         password: widget.isPassword(),
         maxLength: kind === 'text' ? widget.getMaxLen() : 0,
@@ -1216,6 +1218,76 @@ function fieldOf(index: number, widget: mupdf.PDFWidget): Field[] {
     obj.destroy();
   }
 }
+
+const isMultiple = (widget: mupdf.PDFWidget) => widget.isListBox() && (widget.getFieldFlags() & mupdf.PDFWidget.CH_FIELD_IS_MULTI_SELECT) !== 0;
+
+/** The options picked in the list `widget`: those whose value it keeps, or that show what it keeps, as versions before 0.1.8 wrote. */
+function pickedIn(widget: mupdf.PDFWidget): number[] {
+  const obj = widget.getObject();
+  try {
+    const kept = obj.getInheritable('V');
+    const chosen = kept.isArray() ? Array.from({ length: kept.length }, (_, i) => kept.get(i)) : [kept];
+    const values = widget.getOptions(true);
+    const labels = widget.getOptions();
+    const places = chosen.filter((value) => value.isString()).map((value) => {
+      const text = value.asString();
+      const at = values.indexOf(text);
+      return at < 0 ? labels.indexOf(text) : at;
+    });
+    return places.filter((at) => at >= 0).sort((a, b) => a - b);
+  } finally {
+    obj.destroy();
+  }
+}
+
+/**
+ * Picks the options at `picked` in the list `widget`. mupdf keeps and draws
+ * one text, so it is given what the first option shows, and the values the
+ * PDF keeps for the options go in after it drew that.
+ */
+function pickOptions(page: mupdf.PDFPage, widget: mupdf.PDFWidget, picked: number[], others: number[]): void {
+  const labels = widget.getOptions();
+  const values = widget.getOptions(true);
+  if (picked.some((at) => !(at in labels)) || (picked.length > 1 && !isMultiple(widget))) throw new Error(`no options ${picked} in the list`);
+  widget.setChoiceValue(picked.length ? labels[picked[0]] : '');
+  redrawField(page, others);
+  const obj = widget.getObject();
+  try {
+    const field = fieldHolding(obj, 'V');
+    const texts = picked.map((at) => opened().newString(values[at]));
+    field.put('V', texts.length === 1 ? texts[0] : texts);
+    field.put('I', picked);
+    if (!widget.isListBox()) return;
+    const kids = field.get('Kids');
+    if (kids.length) kids.forEach((kid) => showPicked(kid, picked));
+    else showPicked(obj, picked);
+  } finally {
+    obj.destroy();
+  }
+}
+
+/** The field `obj` or the one above it that holds `key`. */
+function fieldHolding(obj: mupdf.PDFObject, key: string): mupdf.PDFObject {
+  let at = obj;
+  while (at.get(key).isNull() && at.get('Parent').isDictionary()) at = at.get('Parent');
+  return at;
+}
+
+/** Colors the rows at `picked` of the list `obj` as mupdf drew it, which shows every row alike. */
+function showPicked(obj: mupdf.PDFObject, picked: number[]): void {
+  const ap = obj.get('AP', 'N');
+  if (!ap.isStream()) return;
+  const content = ap.readStream().asString();
+  // the box the rows are clipped to, the top they start from, and the step from one down to the next (pdf-appearance.c)
+  const found = /^(\S+) \S+ (\S+) \S+ re\nW\nn\n[^]*?^\S+ (\S+) Td\n0 -(\S+) Td$/m.exec(content);
+  if (!found) return;
+  const [x, width, top, step] = found.slice(1).map(Number);
+  const rows = picked.map((at) => `${x} ${(top - step * (at + 1.25)).toFixed(2)} ${width} ${step} re f\n`).join('');
+  ap.writeStream(content.replace(/^W\nn\n/m, (clip) => `${clip}q ${PICKED_COLOR} rg\n${rows}Q\n`));
+}
+
+/** The color other PDF programs show a picked row of a list in. */
+const PICKED_COLOR = '0.6 0.757 0.855';
 
 /** A PDF color as red, green and blue; null for none. */
 function rgb(color: mupdf.AnnotColor): Color | null {
@@ -1236,16 +1308,18 @@ function rgb(color: mupdf.AnnotColor): Color | null {
 export function change(change: Change): Edited {
   if (!allows(access().denied, change.op === 'field' || change.op === 'toggle' ? 'form' : 'annotate')) throw new Error(`${change.op} is not allowed`);
   notice = undefined;
-  // the step is named with its page, which an undo or a redo draws again: "note 3", and a mark by its kind: "Underline 3";
+  // a form field may be on other pages too
+  const pages = change.op === 'field' || change.op === 'toggle' ? [change.page, ...otherPagesOf(change.ref, change.page)] : [change.page];
+  // the step is named with its pages, which an undo or a redo draws again: "note 3", and a mark by its kind: "Underline 3";
   // a change that changes nothing leaves no step, and one after an undo drops the steps it undid
-  const ref = journaled(`${change.op === 'mark' ? change.kind : change.op} ${change.page}`, () =>
+  const ref = journaled(`${change.op === 'mark' ? change.kind : change.op} ${pages.join(' ')}`, () =>
     withPage(change.page, (page) => {
-      const result = apply(page, change);
+      const result = apply(page, change, pages.slice(1));
       addKoreanWidths(page);
       return result;
     }),
   );
-  const result = edited([change.page], ref);
+  const result = edited(pages, ref);
   if (notice) result.notice = notice;
   return result;
 }
@@ -1258,7 +1332,7 @@ export function undo(redo: boolean): Edited {
   if (redo) pdf.redo();
   else pdf.undo();
   if (step?.startsWith(`${PAGES} `)) return repaged();
-  return edited(step ? [Number(step.split(' ')[1])] : []);
+  return edited(step ? step.split(' ').slice(1).map(Number) : []);
 }
 
 function edited(pages: number[], ref?: number): Edited {
@@ -1268,8 +1342,32 @@ function edited(pages: number[], ref?: number): Edited {
   return result;
 }
 
-/** Makes one change on `page`, and gives the number of the annotation it made or added lines to. */
-function apply(page: mupdf.PDFPage, change: Change): number | undefined {
+/** The pages other than `index` that show the form field whose widget is numbered `ref`. */
+function otherPagesOf(ref: number, index: number): number[] {
+  const pdf = opened();
+  const kids = pdf.newIndirect(ref).get('Parent', 'Kids');
+  if (kids.length < 2) return [];
+  const refs = new Set(Array.from({ length: kids.length }, (_, i) => kids.get(i).asIndirect()));
+  return pageRefsOf(pdf).flatMap((page, i) => {
+    if (i === index) return [];
+    const annots = pdf.newIndirect(page).get('Annots');
+    return Array.from({ length: annots.length }, (_, k) => annots.get(k).asIndirect()).some((annot) => refs.has(annot)) ? [i] : [];
+  });
+}
+
+/** Has mupdf draw the form field just changed wherever it shows: on `page`, and on the pages `others`. */
+function redrawField(page: mupdf.PDFPage, others: number[]): void {
+  page.update(); // the other radio buttons of the field turn off too
+  for (const index of others) {
+    withPage(index, (other) => {
+      other.update();
+      addKoreanWidths(other);
+    });
+  }
+}
+
+/** Makes one change on `page`, and gives the number of the annotation it made or added lines to; a changed form field is on the pages `others` too. */
+function apply(page: mupdf.PDFPage, change: Change, others: number[]): number | undefined {
   const index = change.page;
   switch (change.op) {
     case 'mark': {
@@ -1366,10 +1464,13 @@ function apply(page: mupdf.PDFPage, change: Change): number | undefined {
     case 'toggle': {
       const widget = byRef(page.getWidgets(), change.ref);
       if (widget.isReadOnly()) throw new Error(`field ${change.ref} is read-only`);
+      if (change.op === 'field' && typeof change.value !== 'string') {
+        pickOptions(page, widget, change.value, others);
+        return;
+      }
       if (change.op === 'toggle') widget.toggle();
-      else if (widget.isChoice()) widget.setChoiceValue(change.value);
-      else widget.setTextValue(change.value);
-      page.update(); // the other radio buttons of the field turn off
+      else widget.setTextValue(change.value as string);
+      redrawField(page, others);
       return;
     }
     case 'move':

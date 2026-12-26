@@ -106,7 +106,12 @@ export type Field = {
   value: string;
   /** Whether a check box or radio button is on. */
   on: boolean;
+  /** What a list shows for each of its options; a PDF may keep another value for one. */
   options: string[];
+  /** The options picked, by their place in `options`. */
+  picked: number[];
+  /** Whether more than one option can be picked. */
+  multiple: boolean;
   multiline: boolean;
   password: boolean;
   /** Most characters a text field takes; 0 for no limit. */
@@ -154,8 +159,8 @@ export type Change =
   | { op: 'image'; page: number; rect: Rect; angle: number; data?: ArrayBuffer; source?: number }
   /** Turns a picture about its middle to `angle` degrees clockwise; a drawing, which keeps no angle, turns about its middle by `angle` degrees. */
   | { op: 'turn'; page: number; ref: number; angle: number }
-  /** A text field's text or a list's choice. */
-  | { op: 'field'; page: number; ref: number; value: string }
+  /** A text field's text, or the options picked in a list, by their place. */
+  | { op: 'field'; page: number; ref: number; value: string | number[] }
   /** Turns a check box or radio button on or off. */
   | { op: 'toggle'; page: number; ref: number };
 

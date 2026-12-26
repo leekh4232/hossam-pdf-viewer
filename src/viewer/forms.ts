@@ -41,11 +41,12 @@ function make(field: Field, page: number, change: (change: Change) => void): Inp
       el.spellcheck = false;
     } else {
       el = document.createElement('select');
-      el.append(...field.options.map((option) => new Option(option, option)));
+      el.multiple = field.multiple;
+      el.append(...field.options.map((option, i) => new Option(option, String(i))));
     }
     el.className = 'field ui';
     // an input's change event comes once the entry is done: on Enter, on leaving it, on a choice
-    el.addEventListener('change', () => change({ op: 'field', page, ref, value: el.value }));
+    el.addEventListener('change', () => change({ op: 'field', page, ref, value: el instanceof HTMLSelectElement ? Array.from(el.selectedOptions, (option) => Number(option.value)) : el.value }));
   }
   el.dataset.ref = String(ref);
   el.setAttribute('aria-label', field.label);
@@ -56,6 +57,9 @@ function setValue(el: Input, field: Field): void {
   if (el instanceof HTMLButtonElement) {
     el.setAttribute('aria-checked', String(field.on));
     el.textContent = field.on ? (field.kind === 'checkbox' ? '✓' : '●') : '';
+  } else if (el instanceof HTMLSelectElement) {
+    for (const option of el.options) option.selected = field.picked.includes(Number(option.value));
+    if (!field.picked.length) el.selectedIndex = -1;
   } else {
     el.value = field.value;
   }

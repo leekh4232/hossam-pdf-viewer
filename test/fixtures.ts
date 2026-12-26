@@ -273,6 +273,75 @@ export function formPdf(): Uint8Array<ArrayBuffer> {
   });
 }
 
+/**
+ * Two pages with lists whose options keep another value than they show:
+ * "city" to pick one from, on both pages; "crop", which keeps what its option
+ * shows, as earlier versions wrote; "days" to pick several from; and "bed",
+ * a list of one pick. Boxes are in PDF space, from the bottom left.
+ */
+export function choicesPdf(): Uint8Array<ArrayBuffer> {
+  const { CH_FIELD_IS_COMBO, CH_FIELD_IS_MULTI_SELECT } = mupdf.PDFWidget;
+  const small = { width: 300, height: 300 };
+  return makePdf([small, small], () => '', '', (doc) => {
+    const pages = [doc.findPage(0), doc.findPage(1)];
+    const options = (...pairs: string[][]) => pairs.map((pair) => pair.map((text) => `(${text})`));
+    const choice = (entries: Record<string, unknown>) => ({ FT: 'Ch', DA: '(/Helv 11 Tf 0 g)', ...entries });
+    const widget = (page: number, rect: number[], entries: Record<string, unknown>) => doc.addObject({ Type: 'Annot', Subtype: 'Widget', F: 4, P: pages[page], Rect: rect, ...entries });
+    const city = doc.addObject(choice({ T: '(city)', Ff: CH_FIELD_IS_COMBO, V: '(s)', Opt: options(['s', 'Seoul'], ['b', 'Busan'], ['d', 'Daegu']) }));
+    const cities = pages.map((_, i) => widget(i, [10, 240, 100, 260], { Parent: city }));
+    city.put('Kids', cities);
+    const others = [
+      widget(0, [10, 200, 100, 220], choice({ T: '(crop)', Ff: CH_FIELD_IS_COMBO, V: '(Lettuce)', Opt: options(['t', 'Tomato'], ['l', 'Lettuce']) })),
+      widget(0, [110, 200, 200, 262], choice({ T: '(days)', Ff: CH_FIELD_IS_MULTI_SELECT, V: ['(mon)', '(wed)'], I: [0, 2], Opt: options(['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday']) })),
+      widget(0, [210, 200, 290, 262], choice({ T: '(bed)', V: '(1)', Opt: options(['1', 'North'], ['2', 'South'], ['3', 'East']) })),
+    ];
+    pages[0].put('Annots', [cities[0], ...others]);
+    pages[1].put('Annots', [cities[1]]);
+    const helv = doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' });
+    doc.getTrailer().get('Root').put('AcroForm', { Fields: [city, ...others], DA: '(/Helv 0 Tf 0 g)', DR: { Font: { Helv: helv } } });
+  });
+}
+
+/** Three pages with one text field, "name", on the first and the last of them, filled in with Kim and drawn on both. */
+export function repeatedPdf(): Uint8Array<ArrayBuffer> {
+  const small = { width: 300, height: 300 };
+  return makePdf([small, small, small], () => '', '', (doc) => {
+    const field = doc.addObject({ FT: 'Tx', T: '(name)', V: '(Kim)', DA: '(/Helv 11 Tf 0 g)' });
+    const shown = [0, 2].map((i) => doc.addObject({ Type: 'Annot', Subtype: 'Widget', F: 4, P: doc.findPage(i), Rect: [10, 240, 100, 260], Parent: field }));
+    field.put('Kids', shown);
+    const helv = doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' });
+    doc.getTrailer().get('Root').put('AcroForm', { Fields: [field], DA: '(/Helv 0 Tf 0 g)', DR: { Font: { Helv: helv } } });
+    [0, 2].forEach((i, k) => {
+      doc.findPage(i).put('Annots', [shown[k]]);
+      doc.loadPage(i).update();
+    });
+  });
+}
+
+/** The value each field of `bytes` keeps, by its name. */
+export function keptValues(bytes: Uint8Array): Record<string, string> {
+  const doc = new mupdf.PDFDocument(bytes);
+  try {
+    const fields = doc.getTrailer().get('Root', 'AcroForm', 'Fields');
+    return Object.fromEntries(Array.from({ length: fields.length }, (_, i) => [fields.get(i, 'T').asString(), String(fields.get(i, 'V'))]));
+  } finally {
+    doc.destroy();
+  }
+}
+
+/** The text drawn for the field named `name` wherever `bytes` shows it. */
+export function drawnFields(bytes: Uint8Array, name: string): (string | undefined)[] {
+  const doc = new mupdf.PDFDocument(bytes);
+  try {
+    return Array.from({ length: doc.countPages() }, (_, i) => doc.loadPage(i).getWidgets())
+      .flat()
+      .filter((widget) => widget.getName() === name)
+      .map((widget) => /\((.*)\) Tj/.exec(widget.getObject().get('AP', 'N').readStream().asString())?.[1]);
+  } finally {
+    doc.destroy();
+  }
+}
+
 /** The links bookletPdf puts on its first page. */
 export const LINKS = (count: number): [mupdf.Rect, string][] => [
   [[72, 770, 168, 786], `#page=${count}`],
