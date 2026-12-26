@@ -7,11 +7,13 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { after, test } from 'node:test';
 import * as mupdf from 'mupdf';
 import type { Annot, Change, Color, Font, Rect } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
-import { oneStyle, styleOf } from '../src/worker/variable.ts';
+import { plainFont, styleOf } from '../src/worker/variable.ts';
 import { asFamily, isFound, namedApart } from '../src/viewer/fonts.ts';
 import { bookletPdf, lockedPdf, saved } from './fixtures.ts';
 
@@ -295,10 +297,10 @@ const SKIA = '/System/Library/Fonts/Supplemental/Skia.ttf';
 test('a style of a variable font is drawn in its own weight, and a font that is not variable is used as it is', { skip: existsSync(SKIA) ? false : 'not a Mac with this font' }, async () => {
   const file = (bytes: Uint8Array) => new Uint8Array(bytes).buffer;
   const wasm = async () => file(readFileSync(new URL('../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm', import.meta.url)));
-  assert.equal(await oneStyle('NanumGothic', 'Regular', file(NANUM), wasm), null);
+  assert.equal(await plainFont('NanumGothic', 'Regular', file(NANUM), wasm), null);
   const drawn: number[] = [];
   for (const [name, style] of [['Skia-Regular_Light', 'Light'], ['Skia-Regular', 'Regular'], ['Skia-Regular_Bold', 'Bold'], ['Skia-Regular_Black', 'Black']]) {
-    assert.ok(engine.useFont(name, (await oneStyle(name, style, file(readFileSync(SKIA)), wasm))!).ok);
+    assert.ok(engine.useFont(name, (await plainFont(name, style, file(readFileSync(SKIA)), wasm))!).ok);
     engine.open(bookletPdf(1));
     engine.change({ op: 'text', page: 0, rect: BOX, color: BLUE, size: 24, contents: 'HIHIHI', font: { name, label: name } });
     const bytes = engine.save(null, false);
@@ -381,4 +383,25 @@ test('the families of Windows, which Chrome names in English only, are listed an
   // the name the font itself has, as on a Mac, and a family with no Korean name
   assert.equal(asFamily('NanumGothic', [{ name: 'NanumGothic', label: '나눔고딕', style: 'Regular' }]).label, '나눔고딕');
   assert.equal(asFamily('Arial', [{ name: 'ArialMT', label: 'Arial', style: 'Regular' }]).label, 'Arial');
+});
+
+const NOTO_CJK = ['Library/Fonts/NotoSansCJKkr-Regular.otf', 'AppData/Local/Microsoft/Windows/Fonts/NotoSansCJKkr-Regular.otf'].map((path) => join(homedir(), path)).find(existsSync);
+
+test('a font with outlines of many parts, as Noto Sans CJK KR, goes in cut to its letters, drawn as in the whole font', { skip: NOTO_CJK ? false : 'not a computer with this font' }, async () => {
+  const font: Font = { name: 'NotoSansCJKkr-Regular', label: 'Noto Sans CJK KR' };
+  const file = new Uint8Array(readFileSync(NOTO_CJK!));
+  const wasm = async () => new Uint8Array(readFileSync(new URL('../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm', import.meta.url))).buffer;
+  const drawn = [file, (await plainFont(font.name, 'Regular', file.slice().buffer, wasm))!].map((bytes) => {
+    assert.ok(engine.useFont(font.name, bytes).ok);
+    engine.open(bookletPdf(1));
+    engine.change(textIn(font, BOX, '한글 Latin 뷁 漢字 123'));
+    const pdf = engine.save(null, false);
+    // drawn as the file has it, without the font
+    engine.forgetFonts();
+    engine.open(pdf);
+    return { size: pdf.length, pixels: engine.render(0, 2).pixels, text: engine.list()[0][0].contents };
+  });
+  assert.ok(drawn[1].size < 1_500_000, `${drawn[1].size} bytes, with the font whole ${drawn[0].size}`);
+  assert.deepEqual(drawn[1].pixels, drawn[0].pixels);
+  assert.equal(drawn[1].text, '한글 Latin 뷁 漢字 123');
 });

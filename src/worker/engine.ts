@@ -125,6 +125,7 @@ export function useKoreanFont(data: ArrayBuffer | Uint8Array): void {
 const KEPT_OUT = 0x0002 | 0x0200;
 /** The fsType bit of a font whose maker lets it into a document only whole. */
 const WHOLE_ONLY = 0x0100;
+export const isWholeOnly = ({ fsType }: { fsType: number }) => (fsType & WHOLE_ONLY) !== 0;
 
 /**
  * Takes font `name` (PostScript) of this computer from its file `data`, or
@@ -137,7 +138,7 @@ export function useFont(name: string, data: ArrayBuffer | Uint8Array): FontCheck
     const face = faceOf(bytes, name);
     if (!face) return { ok: false, reason: 'broken' };
     if (face.fsType & KEPT_OUT) return { ok: false, reason: 'restricted' };
-    const whole = (face.fsType & WHOLE_ONLY) !== 0;
+    const whole = isWholeOnly(face);
     fonts.set(name, { font: new mupdf.Font(name, bytes, face.index), whole });
     return { ok: true, whole };
   } catch {

@@ -5,7 +5,7 @@
 import * as mupdf from 'mupdf';
 import type { CallName, Calls, WorkerReply, WorkerRequest } from '../shared/protocol.ts';
 import * as engine from './engine.ts';
-import { oneStyle } from './variable.ts';
+import { plainFont } from './variable.ts';
 
 // mupdf reports a damaged or foreign file on the console as an error, but the
 // viewer already explains it to the user, so it is logged as a warning.
@@ -39,7 +39,7 @@ const handlers: { [K in CallName]: Handler<K> } = {
   change: ({ change }) => engine.change(change),
   undo: ({ redo }) => engine.undo(redo),
   font: async ({ name, style, data }) => {
-    const made = await oneStyle(name, style, data, harfbuzz);
+    const made = await plainFont(name, style, data, harfbuzz);
     const check = engine.useFont(name, made ?? data);
     return check.ok && made ? { ...check, made } : check;
   },

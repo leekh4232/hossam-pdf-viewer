@@ -1,11 +1,20 @@
-// Variable fonts of this computer: one file holds every weight, and Chrome
-// hands over that same file for each style of it. A PDF cannot hold such a
-// font, so mupdf would put in the outlines the file starts from (Thin in Noto
-// Sans KR), whatever the style. HarfBuzz makes a font of the one style first.
-import { faceOf, namesOf } from './engine.ts';
+// Fonts of this computer that mupdf cannot put into a PDF as they are, which
+// HarfBuzz makes anew first. A variable font holds every weight in one file,
+// and Chrome hands over that same file for each style of it: a PDF cannot
+// hold such a font, so mupdf would put in the outlines the file starts from
+// (Thin in Noto Sans KR), whatever the style. A font with CFF outlines, as
+// Noto Sans CJK KR, shares pieces of them among its letters (subroutines), and
+// mupdf, looking for those its letters use, takes them from the wrong part of
+// a font of many parts (subset-cff.c, get_font_locals) and gives up: the font
+// went into the PDF whole, 16MB. Without subroutines it is cut to its letters.
+import { faceOf, isWholeOnly, namesOf } from './engine.ts';
 
+/** hb-subset.h: writes each letter's outlines whole, without subroutines. */
+const DESUBROUTINIZE = 0x4;
 /** hb-subset.h: writes CFF2 outlines, which PDF does not know, as CFF. */
 const DOWNGRADE_CFF2 = 0x4000;
+/** Where a style lies on one axis of a variable font. */
+type Place = { axis: number; value: number };
 /** The tag of the weight axis, wght, and the normal weight on it. */
 const WEIGHT = 0x77676874;
 const NORMAL = 400;
@@ -15,30 +24,36 @@ const MORE_MEMORY = [5, 6, 1, 1, 0x80, 0x40, 0x80, 0x40];
 
 /**
  * Font `name` (PostScript) alone, of `style` in its family, as a font file of
- * its own, from the variable font file `data`; null when the file is not
- * variable, and can be used as it is. `wasm` gives HarfBuzz's
- * harfbuzz-subset.wasm, asked for only when needed.
+ * its own mupdf can cut, from the font file `data`; null when that file can be
+ * used as it is. `wasm` gives HarfBuzz's harfbuzz-subset.wasm, asked for only
+ * when needed.
  */
-export async function oneStyle(name: string, style: string, data: ArrayBuffer, wasm: () => Promise<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer> | null> {
+export async function plainFont(name: string, style: string, data: ArrayBuffer, wasm: () => Promise<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer> | null> {
   const bytes = new Uint8Array(data);
   const face = faceOf(bytes, name);
   const fvar = face?.tables.get('fvar');
-  if (!face || fvar === undefined) return null;
-  const places = styleOf(bytes, fvar, face.tables.get('name'), name, style);
+  if (!face) return null;
+  if (fvar !== undefined) return remade(bytes, face.index, name, styleOf(bytes, fvar, face.tables.get('name'), name, style), await wasm());
+  if (!face.tables.has('CFF ') || isWholeOnly(face)) return null;
+  // one HarfBuzz cannot read still goes in, whole
+  return remade(bytes, face.index, name, null, await wasm()).catch(() => null);
+}
 
+/** Font number `index`, `name`, of the font file `bytes` as a file of its own, at `places` on its axes, or null for a font without axes. */
+async function remade(bytes: Uint8Array, index: number, name: string, places: Place[] | null, wasm: ArrayBuffer): Promise<Uint8Array<ArrayBuffer>> {
   // an instance of its own for each font: its memory goes with it, so nothing is freed by hand
-  const { instance } = await WebAssembly.instantiate(withMoreMemory(await wasm()));
+  const { instance } = await WebAssembly.instantiate(withMoreMemory(wasm));
   const hb = instance.exports as Record<string, (...args: number[]) => number>;
   const memory = instance.exports.memory as WebAssembly.Memory;
   hb._initialize();
   const at = hb.malloc(bytes.length);
   new Uint8Array(memory.buffer).set(bytes, at);
-  const source = hb.hb_face_create(hb.hb_blob_create(at, bytes.length, 1 /* read only */, 0, 0), face.index);
+  const source = hb.hb_face_create(hb.hb_blob_create(at, bytes.length, 1 /* read only */, 0, 0), index);
   const input = hb.hb_subset_input_create_or_fail();
   hb.hb_subset_input_keep_everything(input);
-  hb.hb_subset_input_set_flags(input, hb.hb_subset_input_get_flags(input) | DOWNGRADE_CFF2);
-  hb.hb_subset_input_pin_all_axes_to_default(input, source);
-  for (const { axis, value } of places) hb.hb_subset_input_pin_axis_location(input, source, axis, value);
+  hb.hb_subset_input_set_flags(input, hb.hb_subset_input_get_flags(input) | DOWNGRADE_CFF2 | DESUBROUTINIZE);
+  if (places) hb.hb_subset_input_pin_all_axes_to_default(input, source);
+  for (const { axis, value } of places ?? []) hb.hb_subset_input_pin_axis_location(input, source, axis, value);
   const made = hb.hb_subset_or_fail(source, input);
   if (!made) throw new Error(`no font of the style ${name} could be made`);
   const blob = hb.hb_face_reference_blob(made);
@@ -73,7 +88,7 @@ function withMoreMemory(wasm: ArrayBuffer): ArrayBuffer {
  * style name `name` ends with, as in Skia-Regular_Black-Condensed. A font none
  * of them tells is of normal weight: the one it starts from may be Thin.
  */
-export function styleOf(bytes: Uint8Array, fvar: number, names: number | undefined, name: string, style: string): { axis: number; value: number }[] {
+export function styleOf(bytes: Uint8Array, fvar: number, names: number | undefined, name: string, style: string): Place[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const [axesAt, , axisCount, axisSize, styleCount, styleSize] = Array.from({ length: 6 }, (_, i) => view.getUint16(fvar + 4 + 2 * i));
   // values are 16.16 fixed point
