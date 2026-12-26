@@ -11,8 +11,8 @@ import { after, test } from 'node:test';
 import * as mupdf from 'mupdf';
 import type { Annot, Change, Color, Font, Rect } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
-import { oneStyle } from '../src/worker/variable.ts';
-import { namedApart } from '../src/viewer/fonts.ts';
+import { oneStyle, styleOf } from '../src/worker/variable.ts';
+import { asFamily, isFound, namedApart } from '../src/viewer/fonts.ts';
 import { bookletPdf, lockedPdf, saved } from './fixtures.ts';
 
 const NANUM = readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url));
@@ -295,10 +295,10 @@ const SKIA = '/System/Library/Fonts/Supplemental/Skia.ttf';
 test('a style of a variable font is drawn in its own weight, and a font that is not variable is used as it is', { skip: existsSync(SKIA) ? false : 'not a Mac with this font' }, async () => {
   const file = (bytes: Uint8Array) => new Uint8Array(bytes).buffer;
   const wasm = async () => file(readFileSync(new URL('../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm', import.meta.url)));
-  assert.equal(await oneStyle('NanumGothic', file(NANUM), wasm), null);
+  assert.equal(await oneStyle('NanumGothic', 'Regular', file(NANUM), wasm), null);
   const drawn: number[] = [];
-  for (const name of ['Skia-Regular_Light', 'Skia-Regular', 'Skia-Regular_Bold', 'Skia-Regular_Black']) {
-    assert.ok(engine.useFont(name, (await oneStyle(name, file(readFileSync(SKIA)), wasm))!).ok);
+  for (const [name, style] of [['Skia-Regular_Light', 'Light'], ['Skia-Regular', 'Regular'], ['Skia-Regular_Bold', 'Bold'], ['Skia-Regular_Black', 'Black']]) {
+    assert.ok(engine.useFont(name, (await oneStyle(name, style, file(readFileSync(SKIA)), wasm))!).ok);
     engine.open(bookletPdf(1));
     engine.change({ op: 'text', page: 0, rect: BOX, color: BLUE, size: 24, contents: 'HIHIHI', font: { name, label: name } });
     const bytes = engine.save(null, false);
@@ -310,6 +310,19 @@ test('a style of a variable font is drawn in its own weight, and a font that is 
   assert.deepEqual(drawn, [...new Set(drawn)].sort((a, b) => a - b), `blue pixels, from light to black: ${drawn}`);
 });
 
+test('a style Windows leaves out of the PostScript name is found by its own name, and one not found is of normal weight, not Thin', { skip: existsSync(SKIA) ? false : 'not a Mac with this font' }, () => {
+  const bytes = new Uint8Array(readFileSync(SKIA));
+  const { tables } = engine.faceOf(bytes, 'Skia-Regular')!;
+  const place = (name: string, style: string) => styleOf(bytes, tables.get('fvar')!, tables.get('name'), name, style);
+  assert.deepEqual(place('Windows-Name', 'Bold'), place('Skia-Regular_Bold', 'Bold'));
+  assert.notDeepEqual(place('Windows-Name', 'Bold'), place('Windows-Name', 'Regular'));
+  // an fvar table of no styles, whose weight goes from 100, where it starts, to 900
+  const fvar = new DataView(new ArrayBuffer(36));
+  [1, 0, 16, 2, 1, 20, 0, 8].forEach((value, i) => fvar.setUint16(2 * i, value));
+  [0x77676874, 100 << 16, 100 << 16, 900 << 16].forEach((value, i) => fvar.setUint32(16 + 4 * i, value));
+  assert.deepEqual(styleOf(new Uint8Array(fvar.buffer), 0, undefined, 'Noto-Sans-KR', 'Regular'), [{ axis: 0x77676874, value: 400 }]);
+});
+
 test('the styles of a variable font, which share the full name of their file on a Mac, are each named by their own', () => {
   const named = (all: [label: string, style: string][]) => namedApart(all.map(([label, style]) => ({ name: style, label, style }))).map(({ label }) => label);
   assert.deepEqual(named([['Asta Sans Light', 'Light'], ['Asta Sans Light', 'Regular'], ['Asta Sans Light', 'Bold']]), ['Asta Sans Light', 'Asta Sans Regular', 'Asta Sans Bold']);
@@ -317,4 +330,18 @@ test('the styles of a variable font, which share the full name of their file on 
   assert.deepEqual(named([['Skia', 'Regular'], ['Skia', 'Black Condensed']]), ['Skia Regular', 'Skia Black Condensed']);
   // names of their own stay as they are
   assert.deepEqual(named([['나눔고딕', 'Regular'], ['나눔고딕 Bold', 'Bold']]), ['나눔고딕', '나눔고딕 Bold']);
+});
+
+test('the families of Windows, which Chrome names in English only, are listed and found by their Korean names, and found by the English ones', () => {
+  const malgun = asFamily('Malgun Gothic', [
+    { name: 'MalgunGothic', label: 'Malgun Gothic', style: 'Regular' },
+    { name: 'MalgunGothicBold', label: 'Malgun Gothic Bold', style: 'Bold' },
+  ]);
+  assert.equal(malgun.label, '맑은 고딕');
+  assert.deepEqual(malgun.faces.map((face) => face.label), ['맑은 고딕', '맑은 고딕 Bold']);
+  for (const words of ['맑은', '맑은 고딕 bold', 'malgun', 'malgun gothic bold', '']) assert.ok(isFound(malgun, words), words);
+  assert.ok(!isFound(malgun, '굴림'));
+  // the name the font itself has, as on a Mac, and a family with no Korean name
+  assert.equal(asFamily('NanumGothic', [{ name: 'NanumGothic', label: '나눔고딕', style: 'Regular' }]).label, '나눔고딕');
+  assert.equal(asFamily('Arial', [{ name: 'ArialMT', label: 'Arial', style: 'Regular' }]).label, 'Arial');
 });

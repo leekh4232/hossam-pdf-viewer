@@ -38,8 +38,8 @@ const handlers: { [K in CallName]: Handler<K> } = {
   overlay: ({ page }) => engine.overlay(page),
   change: ({ change }) => engine.change(change),
   undo: ({ redo }) => engine.undo(redo),
-  font: async ({ name, data }) => {
-    const made = await oneStyle(name, data, harfbuzz);
+  font: async ({ name, style, data }) => {
+    const made = await oneStyle(name, style, data, harfbuzz);
     const check = engine.useFont(name, made ?? data);
     return check.ok && made ? { ...check, made } : check;
   },

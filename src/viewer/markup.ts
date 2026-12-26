@@ -227,7 +227,7 @@ export class Markup {
       parts.sizes.hidePopover();
       this.onTools();
     });
-    this.fonts = new LocalFonts((name, data) => worker.request('font', this.doc, { name, data }, [data]).catch(() => null));
+    this.fonts = new LocalFonts((name, style, data) => worker.request('font', this.doc, { name, style, data }, [data]).catch(() => null));
     this.fontPicker = new FontPicker(this.fonts, parts.font);
     this.fontPicker.onPick = (font) => {
       this.setTextFont(font);

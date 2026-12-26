@@ -6,21 +6,25 @@ import { faceOf, namesOf } from './engine.ts';
 
 /** hb-subset.h: writes CFF2 outlines, which PDF does not know, as CFF. */
 const DOWNGRADE_CFF2 = 0x4000;
+/** The tag of the weight axis, wght, and the normal weight on it. */
+const WEIGHT = 0x77676874;
+const NORMAL = 400;
 /** The memory section of harfbuzz-subset.wasm, which holds it to 1040 pages of 64KB (68MB), and the same with 8192 (512MB). */
 const MEMORY = [5, 6, 1, 1, 0x90, 0x08, 0x90, 0x08];
 const MORE_MEMORY = [5, 6, 1, 1, 0x80, 0x40, 0x80, 0x40];
 
 /**
- * Font `name` (PostScript) alone, as a font file of its own, from the variable
- * font file `data`; null when the file is not variable, and can be used as it
- * is. `wasm` gives HarfBuzz's harfbuzz-subset.wasm, asked for only when needed.
+ * Font `name` (PostScript) alone, of `style` in its family, as a font file of
+ * its own, from the variable font file `data`; null when the file is not
+ * variable, and can be used as it is. `wasm` gives HarfBuzz's
+ * harfbuzz-subset.wasm, asked for only when needed.
  */
-export async function oneStyle(name: string, data: ArrayBuffer, wasm: () => Promise<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer> | null> {
+export async function oneStyle(name: string, style: string, data: ArrayBuffer, wasm: () => Promise<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer> | null> {
   const bytes = new Uint8Array(data);
   const face = faceOf(bytes, name);
   const fvar = face?.tables.get('fvar');
   if (!face || fvar === undefined) return null;
-  const places = styleOf(bytes, fvar, face.tables.get('name'), name);
+  const places = styleOf(bytes, fvar, face.tables.get('name'), name, style);
 
   // an instance of its own for each font: its memory goes with it, so nothing is freed by hand
   const { instance } = await WebAssembly.instantiate(withMoreMemory(await wasm()));
@@ -60,31 +64,41 @@ function withMoreMemory(wasm: ArrayBuffer): ArrayBuffer {
 }
 
 /**
- * Where the style named `name` (PostScript) lies on each axis of the variable
- * font `bytes`, whose fvar and name tables are at `fvar` and `names`; none for
- * a name of no style, which is the font as it starts. A style may have its
- * PostScript name in the file; without one the system makes it of the
- * family's name and the style's, as in NotoSansKR-Bold or
- * Skia-Regular_Black-Condensed, so the longest style name it ends with counts.
+ * Where the style `style`, whose font is named `name` (PostScript), lies on
+ * each axis of the variable font `bytes`, whose fvar and name tables are at
+ * `fvar` and `names`; an axis left out stays where the font starts. The font's
+ * own PostScript name for a style tells first, then the style's name, which
+ * Windows gives without its Regular (Display for Display Regular), then the
+ * longest style name `name` ends with, as in Skia-Regular_Black-Condensed. A
+ * font none of them tells is of normal weight: the one it starts from may be
+ * Thin.
  */
-function styleOf(bytes: Uint8Array, fvar: number, names: number | undefined, name: string): { axis: number; value: number }[] {
+export function styleOf(bytes: Uint8Array, fvar: number, names: number | undefined, name: string, style: string): { axis: number; value: number }[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const [axesAt, , axisCount, axisSize, styleCount, styleSize] = Array.from({ length: 6 }, (_, i) => view.getUint16(fvar + 4 + 2 * i));
-  const axes = fvar + axesAt;
-  const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
-  let best = { length: 0, at: -1 };
-  for (let i = 0; i < styleCount; i++) {
-    const at = axes + axisCount * axisSize + i * styleSize;
-    const own = at + 4 + 4 * axisCount;
-    if (styleSize >= own + 2 - at && namesOf(bytes, names, view.getUint16(own)).includes(name)) {
-      best = { length: Infinity, at };
-      break;
-    }
-    for (const style of namesOf(bytes, names, view.getUint16(at)).map(plain)) {
-      if (style.length > best.length && plain(name).endsWith(style)) best = { length: style.length, at };
-    }
-  }
-  if (best.at < 0) return [];
   // values are 16.16 fixed point
-  return Array.from({ length: axisCount }, (_, i) => ({ axis: view.getUint32(axes + i * axisSize), value: view.getInt32(best.at + 4 + 4 * i) / 0x10000 }));
+  const fixed = (at: number) => view.getInt32(at) / 0x10000;
+  const axes = Array.from({ length: axisCount }, (_, i) => fvar + axesAt + i * axisSize).map((at) => ({ axis: view.getUint32(at), min: fixed(at + 4), max: fixed(at + 12) }));
+  const letters = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const styles = Array.from({ length: styleCount }, (_, i) => {
+    const at = fvar + axesAt + axisCount * axisSize + i * styleSize;
+    const values = at + 4;
+    const own = values + 4 * axisCount;
+    return {
+      values,
+      // a name in Korean has no letters to go by
+      names: namesOf(bytes, names, view.getUint16(at)).map(letters).filter(Boolean),
+      postScript: styleSize >= own + 2 - at ? namesOf(bytes, names, view.getUint16(own)) : [],
+    };
+  });
+  const short = (text: string) => text.replace('regular', '');
+  const wanted = letters(style);
+  const ending = Math.max(0, ...styles.flatMap((s) => s.names).filter((n) => letters(name).endsWith(n)).map((n) => n.length));
+  const found =
+    styles.find((s) => s.postScript.includes(name)) ??
+    (wanted ? styles.find((s) => s.names.some((n) => short(n) === short(wanted))) : undefined) ??
+    styles.find((s) => s.names.some((n) => n.length === ending && letters(name).endsWith(n)));
+  if (found) return axes.map(({ axis }, i) => ({ axis, value: fixed(found.values + 4 * i) }));
+  // a weight axis on a scale of its own, as Skia's from 0.48 to 3.2, has no 400
+  return axes.filter(({ axis, min, max }) => axis === WEIGHT && min <= NORMAL && NORMAL <= max).map(({ axis }) => ({ axis, value: NORMAL }));
 }

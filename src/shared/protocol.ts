@@ -232,8 +232,8 @@ export type Calls = {
   /** Refused when the document's permissions do not allow the change. */
   change: { args: { change: Change }; result: Edited };
   undo: { args: { redo: boolean }; result: Edited };
-  /** Gives the worker the file of font `name` of this computer (a collection holds it with others), which text boxes may then be written in. */
-  font: { args: { name: string; data: ArrayBuffer }; result: FontCheck };
+  /** Gives the worker the file of font `name` of this computer, of `style` in its family (a collection holds it with others), which text boxes may then be written in. */
+  font: { args: { name: string; style: string; data: ArrayBuffer }; result: FontCheck };
   /** Each page's object number, in page order; a page keeps its own through every change of the pages. */
   pageRefs: { args: Record<string, never>; result: number[] };
   list: { args: Record<string, never>; result: Listed[][] };

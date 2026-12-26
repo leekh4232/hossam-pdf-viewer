@@ -38,23 +38,51 @@ export function namedApart(faces: Face[]): Face[] {
 }
 const plainFace = (faces: Face[]) => faces.find((face) => PLAIN.test(face.style));
 /**
- * The name to list family `name` by: the Korean one its plain font's full name
- * has, without the style, else `name`. Chrome gives family names in English on
- * Windows, and full names in its own language.
+ * The Korean names of families Chrome names in English only: on Windows it
+ * gives no other name, in Korean Chrome too, and reading them from the font
+ * files would read every file whole.
  */
-function familyLabel(name: string, faces: Face[]): string {
-  const label = plainFace(faces)?.label.replace(/\s+(regular|일반체)$/i, '') ?? '';
-  return /[가-힣]/.test(label) ? label : name;
+const KOREAN: Record<string, string> = {
+  'Malgun Gothic': '맑은 고딕',
+  Gulim: '굴림',
+  GulimChe: '굴림체',
+  'New Gulim': '새굴림',
+  Dotum: '돋움',
+  DotumChe: '돋움체',
+  Batang: '바탕',
+  BatangChe: '바탕체',
+  Gungsuh: '궁서',
+  GungsuhChe: '궁서체',
+  HYSinMyeongJo: 'HY신명조',
+  'HCR Batang': '함초롬바탕',
+  'HCR Dotum': '함초롬돋움',
+  NanumGothic: '나눔고딕',
+  NanumGothicCoding: '나눔고딕코딩',
+  NanumBarunGothic: '나눔바른고딕',
+  NanumMyeongjo: '나눔명조',
+};
+/**
+ * Family `name` of `faces` as the menu lists it: by the Korean name its plain
+ * font's full name has, as on a Mac, else the one known here, else `name`.
+ */
+export function asFamily(name: string, faces: Face[]): Family {
+  const apart = namedApart(faces);
+  const full = plainFace(apart)?.label.replace(/\s+(regular|일반체)$/i, '') ?? '';
+  const label = /[가-힣]/.test(full) ? full : (KOREAN[name] ?? name);
+  return { name, label, faces: apart.map((face) => (face.label.startsWith(name) ? { ...face, label: label + face.label.slice(name.length) } : face)) };
 }
+/** Whether `family` is found by `words`, in lower case: by its names, or its fonts' names. */
+export const isFound = ({ name, label, faces }: Family, words: string) =>
+  [name, label, ...faces.flatMap((face) => [face.label, `${name} ${face.style}`])].some((text) => text.toLowerCase().includes(words));
 
 /** The fonts of this computer the worker and the page's CSS were given, read once each. */
 export class LocalFonts {
-  /** Gives the worker a font's file, which it answers with whether the font may go into a PDF; null when it could not answer. */
-  private readonly send: (name: string, data: ArrayBuffer) => Promise<FontCheck | null>;
+  /** Gives the worker a font's file and its style, which it answers with whether the font may go into a PDF; null when it could not answer. */
+  private readonly send: (name: string, style: string, data: ArrayBuffer) => Promise<FontCheck | null>;
   /** The fonts read or being read, by PostScript name; null for one this computer lacks, or the viewer may not see, which is read again next time. */
   private readonly loaded = new Map<string, Promise<Loaded | null>>();
 
-  constructor(send: (name: string, data: ArrayBuffer) => Promise<FontCheck | null>) {
+  constructor(send: (name: string, style: string, data: ArrayBuffer) => Promise<FontCheck | null>) {
     this.send = send;
   }
 
@@ -73,10 +101,7 @@ export class LocalFonts {
       families.set(family, [...(families.get(family) ?? []), { name, label, style }]);
     }
     return [...families]
-      .map(([name, all]) => {
-        const faces = namedApart(all);
-        return { name, label: familyLabel(name, faces), faces };
-      })
+      .map(([name, faces]) => asFamily(name, faces))
       .sort((a, b) => a.label.localeCompare(b.label, 'ko'));
   }
 
@@ -97,7 +122,7 @@ export class LocalFonts {
       if (!found) return null;
       const data = await (await found.blob()).arrayBuffer();
       // the worker takes a copy of its own
-      const check = await this.send(name, data.slice(0));
+      const check = await this.send(name, found.style, data.slice(0));
       if (!check) return null;
       // the editor shows the same weight as the PDF
       const used = (check.ok && check.made) || data;
@@ -192,7 +217,7 @@ export class FontPicker {
   /** Lists 「기본 글꼴」 and the families whose names, or their fonts' names, have the words searched. */
   private showFamilies(): void {
     const words = this.parts.search.value.trim().toLowerCase();
-    const found = (this.families ?? []).filter((family) => !words || [family.name, ...family.faces.map((face) => face.label)].some((name) => name.toLowerCase().includes(words)));
+    const found = (this.families ?? []).filter((family) => isFound(family, words));
     const rows = found.map((family) => {
       const row = this.row(family.label, quoted(family.name));
       row.dataset.family = family.name;
