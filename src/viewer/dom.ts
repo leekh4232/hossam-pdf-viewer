@@ -299,22 +299,44 @@ const SLOP = 3;
 
 /**
  * Follows a press on `box` until it ends: `move` hears of every move once the
- * press has gone farther than SLOP, and `up` of the end and whether it did.
+ * press has gone farther than SLOP, and `up` of the end and whether it did, or
+ * `cancel` when the browser took the press, as to scroll by touch. Another
+ * finger, or the palm beside a pen, is no part of the press, and does nothing
+ * until it ends.
  */
-export function follow(event: PointerEvent, box: HTMLElement, move: (e: PointerEvent) => void, up: (e: PointerEvent, moved: boolean) => void): void {
-  const [x, y] = [event.clientX, event.clientY];
+export function follow(
+  event: PointerEvent,
+  box: HTMLElement,
+  move: (e: PointerEvent) => void,
+  up: (e: PointerEvent, moved: boolean) => void,
+  cancel: (e: PointerEvent, moved: boolean) => void,
+): void {
+  const { clientX: x, clientY: y, pointerId } = event;
   let moved = false;
   const onMove = (e: PointerEvent) => {
+    if (e.pointerId !== pointerId) return;
     moved ||= Math.abs(e.clientX - x) + Math.abs(e.clientY - y) > SLOP;
     if (moved) move(e);
   };
-  const onUp = (e: PointerEvent) => {
+  const stop = () => {
     box.removeEventListener('pointermove', onMove);
     box.removeEventListener('pointerup', onUp);
     box.removeEventListener('pointercancel', onUp);
-    up(e, moved);
+    document.removeEventListener('pointerdown', onOther, true);
   };
-  box.setPointerCapture(event.pointerId);
+  const onUp = (e: PointerEvent) => {
+    if (e.pointerId !== pointerId) return;
+    stop();
+    (e.type === 'pointerup' ? up : cancel)(e, moved);
+  };
+  const onOther = (e: PointerEvent) => {
+    // the box may have gone from the page, and the end of the press with it
+    if (!box.hasPointerCapture(pointerId)) return stop();
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  box.setPointerCapture(pointerId);
+  document.addEventListener('pointerdown', onOther, true);
   box.addEventListener('pointermove', onMove);
   box.addEventListener('pointerup', onUp);
   box.addEventListener('pointercancel', onUp);

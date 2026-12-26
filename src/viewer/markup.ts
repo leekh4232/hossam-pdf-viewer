@@ -659,10 +659,11 @@ export class Markup {
     if (this.tool === 'shape') return this.drawShape(event, page, from);
     if (isPen(this.tool)) return this.drawLine(event, page, from);
     // the box opens when the press ends, after the browser has moved the focus for it
-    this.track(event, page, () => {}, () => {
+    const open = () => {
       if (this.tool === 'note') this.openNote(page, null, [from[0] - NOTE_SIZE / 2, from[1] - NOTE_SIZE / 2]);
       else this.openTextBox(page, null, from);
-    });
+    };
+    this.track(event, page, () => {}, open, () => {});
   }
 
   /** Says so when page `page` has no text to mark, as a page scanned as a picture, and offers to draw freely instead. */
@@ -681,9 +682,10 @@ export class Markup {
 
   /**
    * Follows a press on page `page` until it ends: `move` hears of every place
-   * it moves to, with its event, and `up` of where it ended and whether it moved.
+   * it moves to, with its event, and `up` of where it ended and whether it
+   * moved, or `cancel` of a press the browser took.
    */
-  private track(event: PointerEvent, page: number, move: (at: Point, event: PointerEvent) => void, up: (at: Point, moved: boolean) => void): void {
+  private track(event: PointerEvent, page: number, move: (at: Point, event: PointerEvent) => void, up: (at: Point, moved: boolean) => void, cancel: () => void): void {
     const doc = this.doc;
     const at = (e: PointerEvent) => this.view.pointOn(page, e.clientX, e.clientY);
     follow(
@@ -692,6 +694,9 @@ export class Markup {
       (e) => move(at(e), e),
       (e, moved) => {
         if (doc === this.doc) up(at(e), moved);
+      },
+      () => {
+        if (doc === this.doc) cancel();
       },
     );
   }
@@ -728,6 +733,7 @@ export class Markup {
         const big = moved && Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1])) >= SMALLEST;
         this.endSketch(svg, page, big ? await this.change({ op: 'shape', page, kind, from, to, color }) : null);
       },
+      () => svg.remove(),
     );
   }
 
@@ -750,6 +756,15 @@ export class Markup {
     path.setAttribute('d', d);
     // the lines of 지워지는 펜 drawn before wait for this one
     if (tool === 'fade') clearTimeout(this.fadeTimer);
+    const end = (moved: boolean) => {
+      if (tool === 'fade') return this.fadeLater(svg);
+      const change: Change =
+        tool === 'eraser'
+          ? { op: 'erase', page, path: line, radius: width / 2, part: this.part }
+          : { op: 'ink', page, strokes: [moved ? smooth(line, JITTER / (this.view.zoom * PX_PER_PT)) : [from, from]], color, width, opacity };
+      // one after another, as a line may join the drawing the line before it made
+      this.inking = this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg));
+    };
     this.track(
       event,
       page,
@@ -760,15 +775,9 @@ export class Markup {
         d += lineTo(added);
         path.setAttribute('d', d);
       },
-      (_, moved) => {
-        if (tool === 'fade') return this.fadeLater(svg);
-        const change: Change =
-          tool === 'eraser'
-            ? { op: 'erase', page, path: line, radius: width / 2, part: this.part }
-            : { op: 'ink', page, strokes: [moved ? smooth(line, JITTER / (this.view.zoom * PX_PER_PT)) : [from, from]], color, width, opacity };
-        // one after another, as a line may join the drawing the line before it made
-        this.inking = this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg));
-      },
+      (_, moved) => end(moved),
+      // what was drawn before the browser took the press stays
+      () => end(line.length > 1),
     );
   }
 
@@ -894,6 +903,11 @@ export class Markup {
     const start = this.view.pointOn(page, event.clientX, event.clientY);
     const { picture } = annot;
     let rect = annot.rect;
+    // a picture grows as the box around it does
+    const show = () => {
+      const scale = (rect[2] - rect[0]) / (annot.rect[2] - annot.rect[0]);
+      place(picked!.frame, picture ? upright(rect, picture.width * scale, picture.height * scale) : rect, this.view.sizeOf(page));
+    };
     this.track(
       event,
       page,
@@ -901,9 +915,7 @@ export class Markup {
         if (!picked || annot.drag === 'none') return;
         if (corner < 0) rect = shift(annot.rect, at[0] - start[0], at[1] - start[1]);
         else rect = picture ? scaled(annot.rect, picture, corner, at) : stretch(annot.rect, corner, at);
-        // a picture grows as the box around it does
-        const scale = (rect[2] - rect[0]) / (annot.rect[2] - annot.rect[0]);
-        place(picked.frame, picture ? upright(rect, picture.width * scale, picture.height * scale) : rect, this.view.sizeOf(page));
+        show();
         picked.bar.hidden = true;
       },
       (_, moved) => {
@@ -915,6 +927,12 @@ export class Markup {
         } else if (again && this.on && annot.kind === 'FreeText') {
           this.openTextBox(page, annot);
         }
+      },
+      () => {
+        if (!picked) return;
+        rect = annot.rect;
+        show();
+        picked.bar.hidden = false;
       },
     );
   }
@@ -942,6 +960,10 @@ export class Markup {
       () => {
         bar.hidden = false;
         if (angle !== was) void this.change({ op: 'turn', page, ref: annot.ref, angle });
+      },
+      () => {
+        bar.hidden = false;
+        frame.style.rotate = `${was}deg`;
       },
     );
   }
@@ -1117,6 +1139,11 @@ export class Markup {
       const line = [at(event)];
       const path = svg.appendChild(document.createElementNS(SVG, 'path'));
       path.setAttribute('d', pathOf([line[0], line[0]]));
+      const end = (_: PointerEvent, moved: boolean) => {
+        const stroke = moved ? smooth(line, JITTER) : [line[0], line[0]];
+        strokes.push(stroke);
+        path.setAttribute('d', pathOf(stroke));
+      };
       follow(
         event,
         pad,
@@ -1124,11 +1151,8 @@ export class Markup {
           line.push(...coalesced(e).map(at));
           path.setAttribute('d', pathOf(line));
         },
-        (_, moved) => {
-          const stroke = moved ? smooth(line, JITTER) : [line[0], line[0]];
-          strokes.push(stroke);
-          path.setAttribute('d', pathOf(stroke));
-        },
+        end,
+        end,
       );
     });
     const again = Object.assign(document.createElement('button'), { type: 'button', className: 'btn plain', textContent: '지우고 다시' });

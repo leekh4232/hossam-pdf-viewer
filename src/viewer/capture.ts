@@ -69,6 +69,7 @@ export class Capture {
         this.stop();
         void this.copy(page, rect).finally(() => frame.remove());
       },
+      () => frame.remove(),
     );
   }
 
