@@ -6,6 +6,9 @@ import { faceOf, namesOf } from './engine.ts';
 
 /** hb-subset.h: writes CFF2 outlines, which PDF does not know, as CFF. */
 const DOWNGRADE_CFF2 = 0x4000;
+/** The memory section of harfbuzz-subset.wasm, which holds it to 1040 pages of 64KB (68MB), and the same with 8192 (512MB). */
+const MEMORY = [5, 6, 1, 1, 0x90, 0x08, 0x90, 0x08];
+const MORE_MEMORY = [5, 6, 1, 1, 0x80, 0x40, 0x80, 0x40];
 
 /**
  * Font `name` (PostScript) alone, as a font file of its own, from the variable
@@ -20,7 +23,7 @@ export async function oneStyle(name: string, data: ArrayBuffer, wasm: () => Prom
   const places = styleOf(bytes, fvar, face.tables.get('name'), name);
 
   // an instance of its own for each font: its memory goes with it, so nothing is freed by hand
-  const { instance } = await WebAssembly.instantiate(await wasm());
+  const { instance } = await WebAssembly.instantiate(withMoreMemory(await wasm()));
   const hb = instance.exports as Record<string, (...args: number[]) => number>;
   const memory = instance.exports.memory as WebAssembly.Memory;
   hb._initialize();
@@ -36,7 +39,24 @@ export async function oneStyle(name: string, data: ArrayBuffer, wasm: () => Prom
   if (!made) throw new Error(`no font of the style ${name} could be made`);
   const blob = hb.hb_face_reference_blob(made);
   const start = hb.hb_blob_get_data(blob, 0);
-  return new Uint8Array(memory.buffer.slice(start, start + hb.hb_blob_get_length(blob)));
+  const file = new Uint8Array(memory.buffer.slice(start, start + hb.hb_blob_get_length(blob)));
+  // HarfBuzz leaves out a table it has no memory for, and says nothing
+  const { tables } = faceOf(file, name)!;
+  if (!tables.has('glyf') && !tables.has('CFF ')) throw new Error(`the font of the style ${name} has no outlines`);
+  return file;
+}
+
+/**
+ * `wasm` with room for the largest fonts: in the memory it comes with, a font
+ * of 25MB, as Noto Serif SC, loses its outlines. The system gives memory only
+ * as it is used.
+ */
+function withMoreMemory(wasm: ArrayBuffer): ArrayBuffer {
+  const code = new Uint8Array(wasm);
+  const at = code.findIndex((_, i) => MEMORY.every((byte, j) => code[i + j] === byte));
+  if (at < 0) throw new Error('harfbuzz-subset.wasm is not the one known here');
+  code.set(MORE_MEMORY, at);
+  return wasm;
 }
 
 /**

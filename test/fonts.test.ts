@@ -12,6 +12,7 @@ import * as mupdf from 'mupdf';
 import type { Annot, Change, Color, Font, Rect } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
 import { oneStyle } from '../src/worker/variable.ts';
+import { namedApart } from '../src/viewer/fonts.ts';
 import { bookletPdf, lockedPdf, saved } from './fixtures.ts';
 
 const NANUM = readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url));
@@ -307,4 +308,13 @@ test('a style of a variable font is drawn in its own weight, and a font that is 
     drawn.push(ink(only().rect, blue).count);
   }
   assert.deepEqual(drawn, [...new Set(drawn)].sort((a, b) => a - b), `blue pixels, from light to black: ${drawn}`);
+});
+
+test('the styles of a variable font, which share the full name of their file on a Mac, are each named by their own', () => {
+  const named = (all: [label: string, style: string][]) => namedApart(all.map(([label, style]) => ({ name: style, label, style }))).map(({ label }) => label);
+  assert.deepEqual(named([['Asta Sans Light', 'Light'], ['Asta Sans Light', 'Regular'], ['Asta Sans Light', 'Bold']]), ['Asta Sans Light', 'Asta Sans Regular', 'Asta Sans Bold']);
+  assert.deepEqual(named([['Arimo Regular', 'Regular'], ['Arimo Regular', 'Bold'], ['Arimo Italic', 'Italic'], ['Arimo Italic', 'Bold Italic']]), ['Arimo Regular', 'Arimo Bold', 'Arimo Italic', 'Arimo Bold Italic']);
+  assert.deepEqual(named([['Skia', 'Regular'], ['Skia', 'Black Condensed']]), ['Skia Regular', 'Skia Black Condensed']);
+  // names of their own stay as they are
+  assert.deepEqual(named([['나눔고딕', 'Regular'], ['나눔고딕 Bold', 'Bold']]), ['나눔고딕', '나눔고딕 Bold']);
 });

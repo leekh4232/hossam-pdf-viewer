@@ -22,6 +22,20 @@ const faceName = (name: string) => `hpv-${name}`;
 export const cssFamily = (font: Font) => quoted(faceName(font.name));
 /** The style of a family's face that the family itself picks: the upright one of normal weight, as its name goes. */
 const PLAIN = /^(regular|normal|book|roman|plain|일반체|보통)$/i;
+/**
+ * `faces` of a family, each with a name of its own. On a Mac every style of a
+ * variable font comes with the full name of its file, as Asta Sans Light: the
+ * style in that name gives way to the face's own.
+ */
+export function namedApart(faces: Face[]): Face[] {
+  return faces.map((face) => {
+    const sharing = faces.filter((other) => other.label === face.label);
+    if (sharing.length === 1) return face;
+    const ends = sharing.map(({ style }) => ` ${style}`).filter((end) => face.label.endsWith(end));
+    const longest = Math.max(0, ...ends.map((end) => end.length)); // Bold Italic, not Italic
+    return { ...face, label: `${face.label.slice(0, face.label.length - longest)} ${face.style}` };
+  });
+}
 const plainFace = (faces: Face[]) => faces.find((face) => PLAIN.test(face.style));
 /**
  * The name to list family `name` by: the Korean one its plain font's full name
@@ -58,7 +72,12 @@ export class LocalFonts {
     for (const { postscriptName: name, fullName: label, family, style } of fonts.filter((f) => !f.postscriptName.startsWith('.'))) {
       families.set(family, [...(families.get(family) ?? []), { name, label, style }]);
     }
-    return [...families].map(([name, faces]) => ({ name, label: familyLabel(name, faces), faces })).sort((a, b) => a.label.localeCompare(b.label, 'ko'));
+    return [...families]
+      .map(([name, all]) => {
+        const faces = namedApart(all);
+        return { name, label: familyLabel(name, faces), faces };
+      })
+      .sort((a, b) => a.label.localeCompare(b.label, 'ko'));
   }
 
   /** Reads font `name` and gives it to the worker and to the page's CSS, once; null when this computer lacks it or the viewer may not read it. */
