@@ -52,10 +52,11 @@ export const NOTE_SIZE = 16;
 export type Font = { name: string; label: string };
 /**
  * Whether a font of this computer may go into a PDF: `whole` when its maker
- * lets it in only whole, not cut to the letters used; refused when its maker
- * keeps it out of documents, or when it cannot be read.
+ * lets it in only whole, not cut to the letters used, and `made` the font file
+ * used when it is not the one given, which held other weights too; refused when
+ * its maker keeps it out of documents, or when it cannot be read.
  */
-export type FontCheck = { ok: true; whole: boolean } | { ok: false; reason: 'restricted' | 'broken' };
+export type FontCheck = { ok: true; whole: boolean; made?: Uint8Array<ArrayBuffer> } | { ok: false; reason: 'restricted' | 'broken' };
 
 /** A picture put on a page (그림 넣기): its PDF image object, its size in points before it turns, and how far it turns clockwise, in degrees. */
 export type Picture = { source: number; width: number; height: number; angle: number };

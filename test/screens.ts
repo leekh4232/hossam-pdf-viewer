@@ -1939,7 +1939,7 @@ try {
       await options.getByRole('tab', { name: '정보와 라이선스' }).click();
       await shot(options, 'settings-about');
       const agpl = /^\s*GNU AFFERO GENERAL PUBLIC LICENSE\s+Version 3/;
-      for (const [href, start] of [['LICENSE.txt', agpl], ['vendor/mupdf/LICENSE.txt', agpl], ['fonts/OFL.txt', /^\s*Copyright \(c\) 2010, NHN Corporation/]] as const) {
+      for (const [href, start] of [['LICENSE.txt', agpl], ['vendor/mupdf/LICENSE.txt', agpl], ['vendor/harfbuzz/LICENSE.txt', /^\s*harfbuzz-subset\.wasm is built by harfbuzzjs from HarfBuzz/], ['fonts/OFL.txt', /^\s*Copyright \(c\) 2010, NHN Corporation/]] as const) {
         const [license] = await Promise.all([context.waitForEvent('page'), options.locator(`#sec-about a[href="${href}"]`).click()]);
         try {
           await license.waitForLoadState();

@@ -34,6 +34,8 @@
 - 글 상자 글꼴: 띠의 글꼴 단추에서 이 컴퓨터에 깔린 글꼴을 찾아 고름. 고른 글꼴은 다음 글 상자에도 쓰고, 열린 글 상자는 쓰던 자리에서 이어 씀
   - 처음 누를 때 크롬이 「글꼴」 권한을 물음. 허용하지 않으면 기본 글꼴만 씀
   - PDF에는 그 글꼴을 글 상자에 쓴 글자만큼 줄여 넣고, 같은 글꼴로 쓴 글 상자들은 한 벌을 함께 씀. 그 글꼴이 없는 컴퓨터에서도 이 뷰어는 같은 모양으로 그림
+  - 굵기 여럿이 한 파일에 든 가변 글꼴도 고른 굵기로 화면에 보이고 PDF에 들어감
+  - 한국어 크롬에서는 한글 이름이 있는 글꼴을 한글로 보여 줌. 영어 이름으로도 찾음
   - 만든 곳이 PDF에 넣지 못하게 한 글꼴은 쓸 수 없음. 줄이지 못하게 한 글꼴은 통째로 넣고 알림
   - 고른 글꼴에 없는 글자는 다른 글꼴로 그리고 몇 자인지 알림. 한글은 확장의 나눔고딕이 그림
   - 그 글꼴이 없는 컴퓨터에서는 옮기기만 하면 그대로 두고, 글·크기·색을 고치면 기본 글꼴로 바꾼 뒤 알림. 알림의 「실행 취소」로 되돌림
@@ -241,7 +243,7 @@
 
 ## 개발
 
-- TypeScript와 esbuild로 묶고, mupdf.js(WASM)를 모듈 워커에서 돌림. 라이브러리는 mupdf.js 하나
+- TypeScript와 esbuild로 묶고, mupdf.js(WASM)를 모듈 워커에서 돌림. 라이브러리는 mupdf.js와, 가변 글꼴에서 고른 굵기만 꺼낼 때 부르는 HarfBuzz(WASM) 둘
 - `npm run build`: `dist/`에 확장을 만듦
 - `npm run typecheck`: 형식 검사
 - `npm test`: 단위 시험(`test/*.test.ts`)
@@ -258,6 +260,7 @@
 - 소스 코드는 https://github.com/leekh4232/hossam-pdf-viewer 에 있음. 크롬 웹 스토어에서 받은 확장도 같은 라이선스를 따름
 - 빌드하면 `dist/LICENSE.txt`에 전문이 들어가고, 환경 설정 「정보와 라이선스」에서 열림
 - MuPDF.js(`mupdf` 1.28.6): GNU AGPL-3.0-or-later. 빌드하면 `dist/vendor/mupdf/LICENSE.txt`에 전문이 들어감
+- HarfBuzz(`harfbuzzjs` 1.6.4): MIT. 전문은 [`static/vendor/harfbuzz/LICENSE.txt`](static/vendor/harfbuzz/LICENSE.txt)
 - 나눔고딕: SIL Open Font License 1.1. 아래 「함께 넣은 글꼴」
 
 ## 함께 넣은 글꼴

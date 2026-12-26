@@ -11,6 +11,7 @@ import { after, test } from 'node:test';
 import * as mupdf from 'mupdf';
 import type { Annot, Change, Color, Font, Rect } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
+import { oneStyle } from '../src/worker/variable.ts';
 import { bookletPdf, lockedPdf, saved } from './fixtures.ts';
 
 const NANUM = readFileSync(new URL('../static/fonts/NanumGothic-Regular.ttf', import.meta.url));
@@ -286,4 +287,24 @@ test('fonts of a Mac: a face of a collection by its PostScript name, and a font 
   engine.change(textIn(georgia, [72, 660, 300, 700], 'XG'));
   const korean = ink(BOX, blue).count - ink([72, 660, 300, 700], blue).count;
   assert.ok(korean > 20, `blue pixels of 상자 ${korean}`);
+});
+
+const SKIA = '/System/Library/Fonts/Supplemental/Skia.ttf';
+
+test('a style of a variable font is drawn in its own weight, and a font that is not variable is used as it is', { skip: existsSync(SKIA) ? false : 'not a Mac with this font' }, async () => {
+  const file = (bytes: Uint8Array) => new Uint8Array(bytes).buffer;
+  const wasm = async () => file(readFileSync(new URL('../node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm', import.meta.url)));
+  assert.equal(await oneStyle('NanumGothic', file(NANUM), wasm), null);
+  const drawn: number[] = [];
+  for (const name of ['Skia-Regular_Light', 'Skia-Regular', 'Skia-Regular_Bold', 'Skia-Regular_Black']) {
+    assert.ok(engine.useFont(name, (await oneStyle(name, file(readFileSync(SKIA)), wasm))!).ok);
+    engine.open(bookletPdf(1));
+    engine.change({ op: 'text', page: 0, rect: BOX, color: BLUE, size: 24, contents: 'HIHIHI', font: { name, label: name } });
+    const bytes = engine.save(null, false);
+    // drawn as the file has it, without the font
+    engine.forgetFonts();
+    engine.open(bytes);
+    drawn.push(ink(only().rect, blue).count);
+  }
+  assert.deepEqual(drawn, [...new Set(drawn)].sort((a, b) => a - b), `blue pixels, from light to black: ${drawn}`);
 });

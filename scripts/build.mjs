@@ -1,6 +1,6 @@
 // Builds the unpacked extension into dist/, or the folder given after the
 // command: the static pages from static/, the TypeScript entry points bundled
-// by esbuild, and mupdf copied as is.
+// by esbuild, and mupdf and HarfBuzz copied as they are.
 import { cp, rm } from 'node:fs/promises';
 import { build } from 'esbuild';
 
@@ -20,6 +20,8 @@ for (const file of ['mupdf.js', 'mupdf-wasm.js', 'mupdf-wasm.wasm']) {
   await cp(`node_modules/mupdf/dist/${file}`, `${out}/vendor/mupdf/${file}`);
 }
 await cp('node_modules/mupdf/LICENSE', `${out}/vendor/mupdf/LICENSE.txt`);
+// the worker calls HarfBuzz's WASM itself (src/worker/variable.ts), so its JavaScript is left out; its license is in static/
+await cp('node_modules/harfbuzzjs/dist/harfbuzz-subset.wasm', `${out}/vendor/harfbuzz/harfbuzz-subset.wasm`);
 
 // `import ... from "mupdf"` in the worker becomes an import of the copy above.
 const mupdfCopy = {

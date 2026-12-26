@@ -9,9 +9,9 @@ import { icon, showToast } from './dom.ts';
 
 /** A font of this computer as the menu shows it: a font, and its style in its family. */
 type Face = Font & { style: string };
-/** A family of fonts of this computer, as the menu lists it. */
-type Family = { name: string; faces: Face[] };
-/** A font read: whether it may go into a PDF, and its file's size in bytes. */
+/** A family of fonts of this computer, and the name the menu lists it by. */
+type Family = { name: string; label: string; faces: Face[] };
+/** A font read: whether it may go into a PDF, and the size in bytes of the file that goes in. */
 type Loaded = { check: FontCheck; size: number };
 
 /** A font family name for CSS, quoted. */
@@ -22,6 +22,16 @@ const faceName = (name: string) => `hpv-${name}`;
 export const cssFamily = (font: Font) => quoted(faceName(font.name));
 /** The style of a family's face that the family itself picks: the upright one of normal weight, as its name goes. */
 const PLAIN = /^(regular|normal|book|roman|plain|일반체|보통)$/i;
+const plainFace = (faces: Face[]) => faces.find((face) => PLAIN.test(face.style));
+/**
+ * The name to list family `name` by: the Korean one its plain font's full name
+ * has, without the style, else `name`. Chrome gives family names in English on
+ * Windows, and full names in its own language.
+ */
+function familyLabel(name: string, faces: Face[]): string {
+  const label = plainFace(faces)?.label.replace(/\s+(regular|일반체)$/i, '') ?? '';
+  return /[가-힣]/.test(label) ? label : name;
+}
 
 /** The fonts of this computer the worker and the page's CSS were given, read once each. */
 export class LocalFonts {
@@ -48,7 +58,7 @@ export class LocalFonts {
     for (const { postscriptName: name, fullName: label, family, style } of fonts.filter((f) => !f.postscriptName.startsWith('.'))) {
       families.set(family, [...(families.get(family) ?? []), { name, label, style }]);
     }
-    return [...families].map(([name, faces]) => ({ name, faces })).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    return [...families].map(([name, faces]) => ({ name, label: familyLabel(name, faces), faces })).sort((a, b) => a.label.localeCompare(b.label, 'ko'));
   }
 
   /** Reads font `name` and gives it to the worker and to the page's CSS, once; null when this computer lacks it or the viewer may not read it. */
@@ -70,9 +80,11 @@ export class LocalFonts {
       // the worker takes a copy of its own
       const check = await this.send(name, data.slice(0));
       if (!check) return null;
+      // the editor shows the same weight as the PDF
+      const used = (check.ok && check.made) || data;
       // a file CSS cannot read, as a collection may be, leaves the editor in the default font
-      if (check.ok) await new FontFace(faceName(name), data).load().then((face) => document.fonts.add(face), () => {});
-      return { check, size: data.byteLength };
+      if (check.ok) await new FontFace(faceName(name), used).load().then((face) => document.fonts.add(face), () => {});
+      return { check, size: used.byteLength };
     } catch {
       return null; // a font gone since the list was read
     }
@@ -117,7 +129,7 @@ export class FontPicker {
       const family = this.families?.find((f) => f.name === row.dataset.family) ?? null;
       this.family = family;
       this.showFaces();
-      void this.pick(family && (family.faces.find((face) => PLAIN.test(face.style)) ?? family.faces[0]));
+      void this.pick(family && (plainFace(family.faces) ?? family.faces[0]));
     });
     parts.faces.addEventListener('click', (event) => {
       const row = (event.target as Element).closest<HTMLElement>('[data-font]');
@@ -163,7 +175,7 @@ export class FontPicker {
     const words = this.parts.search.value.trim().toLowerCase();
     const found = (this.families ?? []).filter((family) => !words || [family.name, ...family.faces.map((face) => face.label)].some((name) => name.toLowerCase().includes(words)));
     const rows = found.map((family) => {
-      const row = this.row(family.name, quoted(family.name));
+      const row = this.row(family.label, quoted(family.name));
       row.dataset.family = family.name;
       if (family.faces.every((face) => this.refused.has(face.name))) row.setAttribute('aria-disabled', 'true');
       return row;

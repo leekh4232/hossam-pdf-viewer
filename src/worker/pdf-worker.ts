@@ -5,6 +5,7 @@
 import * as mupdf from 'mupdf';
 import type { CallName, Calls, WorkerReply, WorkerRequest } from '../shared/protocol.ts';
 import * as engine from './engine.ts';
+import { oneStyle } from './variable.ts';
 
 // mupdf reports a damaged or foreign file on the console as an error, but the
 // viewer already explains it to the user, so it is logged as a warning.
@@ -13,6 +14,8 @@ mupdf.setLog((message) => console.warn(`mupdf: ${message}`));
 // the Korean font packed with the extension
 const fontFile = await fetch(new URL('fonts/NanumGothic-Regular.ttf', import.meta.url));
 engine.useKoreanFont(await fontFile.arrayBuffer());
+
+const harfbuzz = async () => (await fetch(new URL('vendor/harfbuzz/harfbuzz-subset.wasm', import.meta.url))).arrayBuffer();
 
 type Handler<K extends CallName> = (args: Calls[K]['args']) => Calls[K]['result'] | Promise<Calls[K]['result']>;
 
@@ -35,7 +38,11 @@ const handlers: { [K in CallName]: Handler<K> } = {
   overlay: ({ page }) => engine.overlay(page),
   change: ({ change }) => engine.change(change),
   undo: ({ redo }) => engine.undo(redo),
-  font: ({ name, data }) => engine.useFont(name, data),
+  font: async ({ name, data }) => {
+    const made = await oneStyle(name, data, harfbuzz);
+    const check = engine.useFont(name, made ?? data);
+    return check.ok && made ? { ...check, made } : check;
+  },
   pageRefs: () => engine.pageRefs(),
   list: () => engine.list(),
   save: ({ security, flatten }) => engine.save(security, flatten),

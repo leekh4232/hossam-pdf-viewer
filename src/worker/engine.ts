@@ -153,36 +153,37 @@ export function forgetFonts(): void {
 
 /**
  * Where font `name` lies in font file `bytes`, a collection (.ttc) or a font
- * alone, and its fsType, the embedding its maker allows; null when a
- * collection holds no font of that name.
+ * alone, where its tables start, and its fsType, the embedding its maker
+ * allows; null when a collection holds no font of that name.
  */
-function faceOf(bytes: Uint8Array, name: string): { index: number; fsType: number } | null {
+export function faceOf(bytes: Uint8Array, name: string): { index: number; tables: Map<string, number>; fsType: number } | null {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const tag = (at: number) => String.fromCharCode(...bytes.subarray(at, at + 4));
   const starts = tag(0) === 'ttcf' ? Array.from({ length: view.getUint32(8) }, (_, i) => view.getUint32(12 + 4 * i)) : [0];
   for (const [index, start] of starts.entries()) {
     const tables = new Map<string, number>();
     for (let i = 0; i < view.getUint16(start + 4); i++) tables.set(tag(start + 12 + 16 * i), view.getUint32(start + 20 + 16 * i));
-    if (starts.length > 1 && postscriptName(bytes, tables.get('name')) !== name) continue;
+    if (starts.length > 1 && namesOf(bytes, tables.get('name'), 6)[0] !== name) continue;
     const os2 = tables.get('OS/2');
-    return { index, fsType: os2 === undefined ? 0 : view.getUint16(os2 + 8) };
+    return { index, tables, fsType: os2 === undefined ? 0 : view.getUint16(os2 + 8) };
   }
   return null;
 }
 
-/** The PostScript name (name ID 6) in the name table at `at` of a font file. */
-function postscriptName(bytes: Uint8Array, at: number | undefined): string | null {
-  if (at === undefined) return null;
+/** The names of name ID `id`, 6 for the PostScript name, in the name table at `at` of a font file, one for each language it has. */
+export function namesOf(bytes: Uint8Array, at: number | undefined, id: number): string[] {
+  if (at === undefined) return [];
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const strings = at + view.getUint16(at + 4);
+  const names: string[] = [];
   for (let i = 0; i < view.getUint16(at + 2); i++) {
     const record = at + 6 + 12 * i;
-    if (view.getUint16(record + 6) !== 6) continue;
+    if (view.getUint16(record + 6) !== id) continue;
     const text = bytes.subarray(strings + view.getUint16(record + 10), strings + view.getUint16(record + 10) + view.getUint16(record + 8));
     // a Macintosh name has a byte a letter, the others two (UTF-16)
-    return view.getUint16(record) === 1 ? String.fromCharCode(...text) : String.fromCharCode(...Array.from({ length: text.length / 2 }, (_, j) => (text[2 * j] << 8) | text[2 * j + 1]));
+    names.push(view.getUint16(record) === 1 ? String.fromCharCode(...text) : String.fromCharCode(...Array.from({ length: text.length / 2 }, (_, j) => (text[2 * j] << 8) | text[2 * j + 1])));
   }
-  return null;
+  return names;
 }
 
 /**
