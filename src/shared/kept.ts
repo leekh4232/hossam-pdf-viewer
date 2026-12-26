@@ -23,10 +23,10 @@ export type Draft = { id: string; name: string; keptAt: number; size: number; da
  */
 export type DraftPages = { from: number[]; count: number; added: Bookmark[] };
 
-/** What was kept last of the file with fingerprint `file`, by any window. */
-export async function draftOf(file: string): Promise<Draft | undefined> {
+/** What was kept last of the file with fingerprint `file`, by any window: of one named `name`, before a copy of the same content with another name. */
+export async function draftOf(file: string, name: string): Promise<Draft | undefined> {
   const drafts: Draft[] = await read('drafts', (store) => store.getAll(IDBKeyRange.bound(file, `${file}\uffff`)));
-  return drafts.sort((a, b) => b.keptAt - a.keptAt)[0];
+  return drafts.sort((a, b) => Number(b.name === name) - Number(a.name === name) || b.keptAt - a.keptAt)[0];
 }
 export const draftList = (): Promise<Draft[]> => read('drafts', (store) => store.getAll());
 export const keepDraft = (draft: Draft): Promise<void> => write('drafts', (store) => store.put(draft));

@@ -159,7 +159,7 @@ export class Saver {
     return new Promise((resolve) =>
       showSheet({
         title: `「${handle.name}」의 내용이 문서를 열 때와 다릅니다`,
-        text: '문서를 연 뒤에 다른 프로그램이나 다른 창에서 이 파일을 바꿨습니다. 덮어쓰면 그 내용은 없어집니다.',
+        text: '문서를 연 뒤에 이 파일이 바뀌었습니다. 다른 프로그램이나 다른 창에서 저장한 것일 수 있습니다. 덮어쓰면 지금 파일에 든 내용은 없어집니다.',
         actions: [
           { label: '덮어쓰기', look: 'danger', apart: true, run: async () => resolve(await this.overwrite(handle, url, true)) },
           { label: '취소', run: () => resolve(false) },
@@ -295,9 +295,9 @@ export class Saver {
                 file = handle.name;
                 if (!(await this.writePicked(handle, bytes, own))) return resolve(this.cannotWrite(file));
               } else {
-                // the browser does not tell whether it arrives, so the document stays by its file, with its changes to save
+                // the browser does not tell whether it arrives, or under what name, so the document stays by its file, with its changes to save
                 download(bytes, file);
-                showToast(`「${file}」 내려받기를 시작했습니다`);
+                showToast('내려받기를 시작했습니다');
                 return resolve(flatten || !!smaller);
               }
               if (smaller) {

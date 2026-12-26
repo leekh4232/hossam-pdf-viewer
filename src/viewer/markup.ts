@@ -771,7 +771,7 @@ export class Markup {
             ? { op: 'erase', page, path: line, radius: width / 2, part: this.part }
             : { op: 'ink', page, strokes: [moved ? smooth(line, JITTER / (this.view.zoom * PX_PER_PT)) : [from, from]], color, width, opacity };
         // one after another, as a line may join the drawing the line before it made
-        this.inking = this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg));
+        this.inking = this.edits.track(this.inking.then(() => this.addLine(change, `${tool} ${color} ${width} ${opacity}`, svg)));
       },
     );
   }

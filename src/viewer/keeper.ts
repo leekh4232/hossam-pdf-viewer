@@ -12,6 +12,8 @@ import type { PdfWorker } from './worker-client.ts';
 
 /** How long after the last change the document is kept, in milliseconds. */
 const AFTER = 10_000;
+/** How long changes made one after another wait to be kept at the most. */
+const LATEST = 60_000;
 /** This window, in the ids of what it keeps. */
 const WINDOW = crypto.randomUUID();
 
@@ -30,6 +32,8 @@ export class Keeper {
   private name = '';
   private dirty = false;
   private timer: ReturnType<typeof setTimeout> | 0 = 0;
+  /** When the changes waiting to be kept are at the latest, 0 for none waiting. */
+  private due = 0;
   /** What was kept of the document, by this window or by the one it was brought back from; null for nothing since it was last saved. */
   private kept: Pick<Draft, 'id' | 'keptAt'> | null = null;
   /** Whether keeping it failed, which is said once. */
@@ -69,13 +73,15 @@ export class Keeper {
     Object.assign(this, { id, name });
   }
 
-  /** Hears of every new history: a document with changes is kept a while after the last one, and one without loses what was kept. */
+  /** Hears of every new history: a document with changes is kept a while after the last one, or after LATEST while they go on, and one without loses what was kept. */
   changed(dirty: boolean): void {
     if (!this.doc) return;
     this.dirty = dirty;
-    this.stop();
-    if (!dirty) this.forget();
-    else if (this.on()) this.timer = setTimeout(() => void this.keep(), AFTER);
+    if (!dirty) return this.drop();
+    clearTimeout(this.timer);
+    if (!this.on()) return this.stop();
+    this.due ||= Date.now() + LATEST;
+    this.timer = setTimeout(() => void this.keep(), Math.min(AFTER, this.due - Date.now()));
   }
 
   /** Lets go of what was kept, as when the changes are thrown away. */
@@ -109,7 +115,7 @@ export class Keeper {
 
   private stop(): void {
     clearTimeout(this.timer);
-    this.timer = 0;
+    this.timer = this.due = 0;
   }
 
   /** Deletes what was kept for the document's file. */
@@ -124,12 +130,12 @@ export class Keeper {
  * sheet the mockup leaves out, in the look of S18. Settles 'restore', 'drop'
  * once they are thrown away, or null for opening nothing, which keeps them.
  */
-export function askRestore(name: string, draft: Draft): Promise<'restore' | 'drop' | null> {
+export function askRestore(draft: Draft): Promise<'restore' | 'drop' | null> {
   return new Promise((resolve) =>
     showSheet({
       icon: 'save',
       title: '저장하지 않은 변경이 남아 있습니다',
-      text: `「${name}」를 고친 내용이 이 브라우저에 임시로 보관돼 있습니다(${ago(draft.keptAt, Date.now())}). 되살릴까요?`,
+      text: `「${draft.name}」를 고친 내용이 이 브라우저에 임시로 보관돼 있습니다(${ago(draft.keptAt, Date.now())}). 되살릴까요?`,
       actions: [
         { label: '되살리기', main: true, run: () => resolve('restore') },
         {

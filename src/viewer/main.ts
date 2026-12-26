@@ -479,12 +479,12 @@ async function open(name: string, read: () => Promise<ArrayBuffer>, source: Sour
   if (!data) return cannotOpen(name, `「${name}」를 읽지 못했습니다`, unreadable);
   // read before the bytes go to the worker, which takes them
   const id = await fingerprint(data);
-  const [draft, entry] = await Promise.all([draftOf(id).catch(() => undefined), recentOf(source).catch(() => undefined)]);
+  const [draft, entry] = await Promise.all([draftOf(id, name).catch(() => undefined), recentOf(source).catch(() => undefined)]);
   if (ticket !== openCount) return;
   let kept: Draft | undefined;
   if (draft) {
     showEmpty(name, '임시 보관된 변경 있음');
-    const choice = await askRestore(name, draft);
+    const choice = await askRestore(draft);
     if (ticket !== openCount) return;
     if (!choice) return showEmpty();
     if (choice === 'restore') kept = draft;
@@ -882,6 +882,7 @@ document.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if (!(event.metaKey || event.ctrlKey) || event.altKey || !docOpen || (key !== 's' && key !== 'p')) return;
   event.preventDefault();
+  if (event.repeat) return; // held down, it saves once
   if (document.querySelector('.sheet[open]')) return; // a sheet asks something already
   if (key === 'p') return print();
   // a note or a text box being typed in keeps what it holds as it closes
