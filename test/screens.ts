@@ -2,8 +2,8 @@
 // (dist/) into Playwright's Chromium without a window, takes pictures of the
 // viewer and the popup and of the matching mockup boards, and checks what the
 // pages show. Usage: node test/screens.ts <folder for pictures and result.json>
-// [built extension, dist/ when left out] [part, 1 to 3]
-// Without a part all three run side by side, each in a browser of its own.
+// [built extension, dist/ when left out] [part, 1 to 4]
+// Without a part all four run side by side, each in a browser of its own.
 // Uses the Chromium already in Playwright's cache; it downloads nothing.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -20,12 +20,12 @@ import { originPattern, viewerHref } from '../src/shared/source.ts';
 import { reduction } from '../src/viewer/compress.ts';
 import { sizeLabel } from '../src/viewer/save.ts';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, formPdf, lockedPdf, notPdf, redOverBluePng, scanPdf, squaresPdf } from './fixtures.ts';
+import { bookletPdf, choicesPdf, formPdf, keptValues, lockedPdf, notPdf, redOverBluePng, scanPdf, squaresPdf } from './fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.resolve(process.argv[3] ?? path.join(root, 'dist'));
 const out = path.resolve(process.argv[2] ?? path.join(tmpdir(), 'hpv-shots'));
-const PARTS = 3;
+const PARTS = 4;
 /** The part to run, 0 for all of them. */
 const only = Number(process.argv[4] ?? 0);
 /** The part the checks from here on belong to; one starts where a new document is opened. */
@@ -387,15 +387,15 @@ async function popupCheck(context: BrowserContext, id: string, name: string, war
 }
 
 /**
- * A copy of the build whose manifest already holds `origin`, as if the user
- * had allowed the site: a test browser cannot answer Chrome's permission prompt.
+ * A copy of the build whose manifest already holds `origins`, as if the user
+ * had allowed the sites: a test browser cannot answer Chrome's permission prompt.
  */
-async function buildAllowing(origin: string): Promise<string> {
+async function buildAllowing(...origins: string[]): Promise<string> {
   const copy = await temp('hpv-allowed-');
   await cp(dist, copy, { recursive: true });
   const file = path.join(copy, 'manifest.json');
   const manifest = JSON.parse(await readFile(file, 'utf8'));
-  manifest.host_permissions.push(origin);
+  manifest.host_permissions.push(...origins);
   await writeFile(file, JSON.stringify(manifest));
   return copy;
 }
@@ -441,6 +441,13 @@ const server = createServer((request, response) => {
   if (request.url === '/docs/guide.pdf') {
     response.writeHead(200, { 'content-type': 'application/pdf' });
     response.end(bookletPdf(2));
+  } else if (request.url?.startsWith('/docs/Mixed.Pdf')) {
+    response.writeHead(200, { 'content-type': 'application/pdf' });
+    response.end(bookletPdf(4));
+  } else if (request.url === '/docs/stalled.pdf') {
+    // the start of the file, and then nothing more
+    response.writeHead(200, { 'content-type': 'application/pdf' });
+    response.write('%PDF-1.7');
   } else {
     response.writeHead(404).end();
   }
@@ -2644,7 +2651,293 @@ try {
     assert.equal(await text(tab, '#doc-sub'), '1 / 2쪽');
   });
 
+  part = 4;
+  /** Runs `run` in a viewer tab of its own, with `bytes` open in it. */
+  const withOpen = async (bytes: Uint8Array, pages: number, run: (tab: Page) => Promise<string | void>, name = '시험.pdf') => {
+    const tab = await newPage(context, name);
+    try {
+      await tab.goto(viewerUrl);
+      // what the checks before left of the same bytes: changes kept, and where they were read
+      await tab.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            indexedDB.open('hpv').onsuccess = (event) => {
+              const db = (event.target as IDBOpenDBRequest).result;
+              const change = db.transaction(['drafts', 'recent'], 'readwrite');
+              for (const store of ['drafts', 'recent']) change.objectStore(store).clear();
+              change.oncomplete = () => (db.close(), resolve());
+            };
+          }),
+      );
+      await stubPicker(tab, name, bytes);
+      await tab.click('#open-btn');
+      await pageShown(tab, `1 / ${pages}쪽`);
+      await firstPicture(tab);
+      return await run(tab);
+    } finally {
+      await tab.close({ runBeforeUnload: false });
+    }
+  };
+  /** Touches the screen with the fingers at `points`, by number; an end lifts those given, or all of them. */
+  const toucher = async (tab: Page) => {
+    const cdp = await tab.context().newCDPSession(tab);
+    await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+    return (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: [id: number, x: number, y: number][]) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
+  };
+
+  await check('창이 열려 있을 때와 발표 중의 단축키', () =>
+    withOpen(bookletPdf(3), 3, async (tab) => {
+      const marks = tab.locator('.page').first().locator('.layer.annots .hit');
+      await tab.click('#modes [data-mode=markup]');
+      await tab.click('#strip [data-tool=shape]');
+      await dragOnFirstPage(tab, [100, 200], [200, 260]);
+      await waitForCount(marks, 1);
+      await marks.first().click();
+      await tab.locator('.selbox').waitFor();
+      await tab.keyboard.press('Control+p');
+      await tab.locator('.sheet[open]').waitFor();
+      await tab.locator('.sheet .seg button').first().focus();
+      for (const key of ['Delete', 'Control+z', 'Control+f']) await tab.keyboard.press(key);
+      await tab.waitForTimeout(400);
+      assert.equal(await marks.count(), 1);
+      assert.ok(await tab.locator('#find-box').isHidden());
+      await tab.keyboard.press('Escape');
+      await tab.locator('.sheet[open]').waitFor({ state: 'detached' });
+      // with Caps Lock on, F comes as a capital
+      await tab.locator('#main').focus();
+      const caps = () => tab.evaluate(() => document.getElementById('main')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'F', code: 'KeyF', ctrlKey: true, bubbles: true, cancelable: true })));
+      await caps();
+      await tab.locator('#find-box').waitFor();
+      await tab.locator('#find-box input').press('Escape');
+      await tab.locator('#find-box').waitFor({ state: 'hidden' });
+      await tab.click('#present-btn');
+      await tab.locator('body[data-present]').waitFor();
+      await caps();
+      assert.ok(await tab.locator('#find-box').evaluate((box) => (box as HTMLElement).hidden));
+    }));
+
+  await check('손가락과 손바닥', () =>
+    withOpen(bookletPdf(3), 3, async (tab) => {
+      const touch = await toucher(tab);
+      const marks = tab.locator('.page').first().locator('.layer.annots .hit');
+      await tab.click('#modes [data-mode=markup]');
+      await tab.locator('#main').focus();
+      await tab.keyboard.press('p');
+      const at = await firstPageAt(tab);
+      const [y, away] = [at(100, 180)[1], at(100, 320)[1]];
+      const x = (n: number) => at(100 + 20 * n, 180)[0];
+      // a palm comes down beside the pen, moves and goes; the line goes on as it was drawn
+      await touch('touchStart', [1, x(0), y]);
+      await touch('touchMove', [1, x(2), y]);
+      await touch('touchStart', [1, x(2), y], [2, x(8), away]);
+      await touch('touchMove', [1, x(3), y], [2, x(9), away + 20]);
+      await touch('touchEnd', [2, x(9), away + 20]);
+      await touch('touchMove', [1, x(5), y]);
+      await touch('touchEnd');
+      await waitForCount(marks, 1);
+      const line = await boxOf(marks.first());
+      // the box of a level line is the thickness and the margins around it; the palm was 140 points away
+      assert.ok(line.height < 40 && line.width > (x(5) - x(0)) * 0.9, `line ${line.width}×${line.height}`);
+      await tab.keyboard.press('Control+z');
+      await waitForCount(marks, 0);
+      // a shape drawn by a finger is as large as the finger went, and the page stays
+      await tab.click('#strip [data-tool=shape]');
+      const top = await tab.locator('#main').evaluate((main) => main.scrollTop);
+      const [from, to] = [at(100, 300), at(220, 180)];
+      await touch('touchStart', [1, ...from]);
+      for (let i = 1; i <= 8; i++) await touch('touchMove', [1, from[0] + ((to[0] - from[0]) * i) / 8, from[1] + ((to[1] - from[1]) * i) / 8]);
+      await touch('touchEnd');
+      await waitForCount(marks, 1);
+      const box = await boxOf(marks.first());
+      assert.ok(Math.abs(box.height - (from[1] - to[1])) < 8 && Math.abs(box.width - (to[0] - from[0])) < 8, `shape ${box.width}×${box.height}`);
+      assert.equal(await tab.locator('#main').evaluate((main) => main.scrollTop), top);
+      // so is one picked moved by a finger
+      await marks.first().click();
+      await tab.locator('.selbox').waitFor();
+      const middle: [number, number] = [box.x + box.width / 2, box.y + box.height / 2];
+      await touch('touchStart', [1, ...middle]);
+      for (let i = 1; i <= 6; i++) await touch('touchMove', [1, middle[0], middle[1] + 10 * i]);
+      await touch('touchEnd');
+      await tab.waitForFunction((y) => Math.abs(document.querySelector('.page .layer.annots .hit')!.getBoundingClientRect().top - y) < 5, box.y + 60);
+      assert.equal(await tab.locator('#main').evaluate((main) => main.scrollTop), top);
+    }));
+
+  await check('좁은 창의 도구 줄', () =>
+    withOpen(bookletPdf(3), 3, async (tab) => {
+      await tab.click('#modes [data-mode=markup]');
+      for (const width of [1240, 700, 620, 500]) {
+        await tab.setViewportSize({ width, height: 600 });
+        for (const tool of ['text', 'pen', 'marker', 'eraser', 'hl']) {
+          await tab.locator(`#strip [data-tool=${tool}]`).evaluate((button: HTMLElement) => button.click());
+          await tab.evaluate(() => document.querySelectorAll<HTMLElement>(':popover-open').forEach((popover) => popover.hidePopover()));
+          const lost = await tab.locator('#strip :is(button, input):visible').evaluateAll((controls) =>
+            controls
+              .filter((control) => {
+                const r = control.getBoundingClientRect();
+                const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                return r.left < 0 || r.right > innerWidth || !(top && (control.contains(top) || top.contains(control)));
+              })
+              .map((control) => control.id || control.getAttribute('aria-label')),
+          );
+          assert.deepEqual(lost, [], `${tool}, ${width}px`);
+        }
+        await shot(tab, `strip-${width}`);
+      }
+    }));
+
+  await check('새로 고침', () =>
+    withOpen(bookletPdf(5), 5, async (tab) => {
+      const names = () => text(tab, '#doc-name');
+      await tab.waitForURL(/\?recent=/);
+      await tab.reload();
+      // the leave to read the file is asked for again, but it is this file
+      await tab.waitForFunction(() => document.getElementById('doc-name')?.textContent === '다시 읽을 문서.pdf');
+      // a file dropped over one opened by its address takes its place
+      await tab.goto(viewerHref(viewerUrl, bookletUrl));
+      await pageShown(tab, '1 / 3쪽').catch(() => {});
+      await dropOnWindow(tab, '놓은 문서.pdf', bookletPdf(2));
+      await pageShown(tab, '1 / 2쪽');
+      await tab.reload();
+      await tab.locator('#open-btn').waitFor();
+      assert.notEqual(await names(), 'Urban garden guide.pdf');
+      await stubPicker(tab, '닫을 문서.pdf', bookletPdf(2));
+      await tab.click('#open-btn');
+      await pageShown(tab, '1 / 2쪽');
+      await tab.waitForURL(/\?recent=/);
+      await tab.click('#more-btn');
+      await tab.click('#more-menu [data-act=close]');
+      await tab.waitForURL(viewerUrl);
+    }, '다시 읽을 문서.pdf'));
+
+  await check('인쇄 준비 취소', () =>
+    withOpen(bookletPdf(40), 40, async (tab) => {
+      await tab.evaluate(() => {
+        window.print = () => void (document.body.dataset.printed = 'yes');
+      });
+      const ask = () => tab.keyboard.press('Control+p');
+      const says = tab.locator('#toast span');
+      await ask();
+      await tab.locator('.sheet').getByRole('button', { name: '인쇄 창 열기' }).click();
+      await tab.waitForFunction(() => /· [2-9] \/ 40$/.test(document.querySelector('#toast span')?.textContent ?? ''));
+      await ask();
+      assert.equal(await tab.locator('.sheet[open]').count(), 0);
+      assert.match(await says.innerText(), /^인쇄할 쪽을 준비하는 중/);
+      await tab.locator('#toast').getByRole('button', { name: '취소' }).click();
+      await tab.waitForFunction(() => document.querySelector('#toast span')?.textContent === '인쇄를 취소했습니다');
+      assert.equal(await tab.evaluate(() => document.body.dataset.printed), undefined);
+      // and it can be printed again
+      await ask();
+      await tab.locator('.sheet').getByRole('button', { name: '지금 쪽' }).click();
+      await tab.locator('.sheet').getByRole('button', { name: '인쇄 창 열기' }).click();
+      await tab.waitForFunction(() => document.body.dataset.printed === 'yes');
+    }));
+
+  await check('사라진 파일 끼워 넣기', () =>
+    withOpen(bookletPdf(3), 3, async (tab) => {
+      await tab.click('#modes [data-mode=pages]');
+      await tab.evaluate(async () => {
+        const folder = await navigator.storage.getDirectory();
+        const gone = await folder.getFileHandle('gone.pdf', { create: true });
+        await folder.removeEntry('gone.pdf');
+        window.showOpenFilePicker = async () => [gone];
+      });
+      await tab.click('#strip [data-act=insert]');
+      await tab.waitForFunction(() => document.querySelector('#toast span')?.textContent?.startsWith('파일을 읽지 못했습니다'));
+    }));
+
+  await check('보이는 값과 저장하는 값이 다른 양식 목록', () =>
+    withOpen(choicesPdf(), 2, async (tab) => {
+      const city = tab.getByRole('combobox', { name: 'city' }).first();
+      const days = tab.getByRole('listbox', { name: 'days' });
+      const shown = () => city.evaluate((el) => (el as HTMLSelectElement).selectedOptions[0]?.text);
+      assert.equal(await shown(), 'Seoul');
+      await city.selectOption('Busan');
+      await days.selectOption(['Tuesday', 'Wednesday']);
+      await tab.locator('#doc-dirty').waitFor();
+      await shot(tab, 'form-lists');
+      await tab.keyboard.press('Control+s');
+      await tab.waitForFunction(() => document.querySelector('#toast span')?.textContent?.includes('저장했습니다'));
+      const kept = keptValues(await privateFile(tab, '목록.pdf'));
+      assert.deepEqual([kept.city, kept.days], ['(b)', '[(tue)(wed)]']);
+      assert.equal(await shown(), 'Busan');
+    }, '목록.pdf'));
+
+  await check('잘못된 설정값', () =>
+    withOpen(bookletPdf(3), 3, async (tab) => {
+      const put = (values: Record<string, unknown>) =>
+        tab.evaluate(
+          (values) =>
+            new Promise<void>((resolve, reject) => {
+              const open = indexedDB.open('hpv');
+              open.onsuccess = () => {
+                const change = open.result.transaction('settings', 'readwrite');
+                for (const [id, value] of Object.entries(values)) value === undefined ? change.objectStore('settings').delete(id) : change.objectStore('settings').put({ id, value });
+                change.oncomplete = () => (open.result.close(), resolve());
+                change.onerror = () => reject(change.error);
+              };
+            }),
+          values,
+        );
+      const damaged = { shortcuts: null, penColors: null, markerColors: 'red', tools: { colors: {} }, fadeSeconds: 'long', layout: 'three' };
+      await put(damaged);
+      const before = errors.length;
+      const again = await newPage(context, 'damaged settings');
+      try {
+        await again.goto(`chrome-extension://${id}/options.html`);
+        await again.getByRole('tab', { name: '단축키' }).click();
+        assert.equal(await again.locator('#tool-keys .key').first().innerText(), 'P');
+        await again.goto(viewerUrl);
+        await again.locator('#open-btn').waitFor();
+      } finally {
+        await again.close();
+        await tab.evaluate((ids) => {
+          indexedDB.open('hpv').onsuccess = (event) => {
+            const db = (event.target as IDBOpenDBRequest).result;
+            const store = db.transaction('settings', 'readwrite').objectStore('settings');
+            for (const id of ids) store.delete(id);
+            db.close();
+          };
+        }, Object.keys(damaged));
+      }
+      assert.deepEqual(errors.splice(before), []);
+    }));
+
+  await check('들어가자마자 나간 전체 화면', () =>
+    withOpen(bookletPdf(3), 3, async (tab) => {
+      const left = await tab.evaluate(async () => {
+        const again = new Promise((resolve) => {
+          const look = () => (document.fullscreenElement ? resolve(document.exitFullscreen().then(() => 'left', String)) : setTimeout(look));
+          look();
+          setTimeout(() => resolve('no full screen'), 5_000);
+        });
+        document.getElementById('present-btn')!.click();
+        return again;
+      });
+      if (left === 'no full screen') throw new Skip(left);
+      await tab.locator('body[data-present]').waitFor({ state: 'detached', timeout: 5_000 });
+    }));
+
+  await check('웹 PDF 자동으로 열기와 멈춘 서버', async () => {
+    const { context, id } = await launch(await buildAllowing('http://*/*', 'https://*/*'));
+    // the background hears of addresses once it has started
+    const worker = context.serviceWorkers()[0];
+    for (let i = 0; i < 50 && !(await worker.evaluate(() => chrome.webNavigation.onBeforeNavigate.hasListeners())); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    const tab = await newPage(context, 'web auto');
+    await gotoRedirected(tab, webPdf.replace('guide.pdf', 'Mixed.Pdf?from=list'));
+    await pageShown(tab, '1 / 4쪽');
+    assert.ok(tab.url().startsWith(`chrome-extension://${id}/viewer.html?file=`));
+    await tab.clock.install();
+    await tab.goto(viewerHref(`chrome-extension://${id}/viewer.html`, webPdf.replace('guide.pdf', 'stalled.pdf')));
+    await pageShown(tab, '불러오는 중');
+    await tab.waitForTimeout(500);
+    await tab.clock.fastForward(31_000);
+    await tab.locator('.sheet[open]').waitFor({ timeout: 5_000 });
+    assert.equal(await text(tab, '#sheet-title'), '「stalled.pdf」 파일을 읽지 못했습니다');
+  });
+
   // Last, because turning file URL access off reloads the extension.
+  part = 3;
   const off = access && part === only ? await turnOffFileAccess(context, id) : '';
   await check('파일 주소 접근이 꺼졌을 때', async () => {
     if (off) throw new Skip(off);
