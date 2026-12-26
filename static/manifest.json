@@ -29,6 +29,7 @@
     "page": "options.html",
     "open_in_tab": true
   },
+  "incognito": "split",
   "permissions": ["activeTab", "webNavigation"],
   "host_permissions": ["file:///*"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],

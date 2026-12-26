@@ -3690,6 +3690,29 @@ try {
       assert.equal(await text(tab, '#toast span'), '브라우저가 이 문서의 원래 파일을 알려 주지 않아 사본으로 저장합니다');
     }, '안내서-메모.pdf'.normalize('NFD')));
 
+  await check('시크릿 창', async () => {
+    const { context, id } = await launch(dist);
+    const settings = await context.newPage();
+    await settings.goto(`chrome://extensions/?id=${id}`);
+    // without developer mode Chromium leaves an unpacked extension off after the reload this makes
+    await settings.evaluate(async (id) => {
+      const { developerPrivate } = chrome as unknown as { developerPrivate: any };
+      await developerPrivate.updateProfileConfiguration({ inDeveloperMode: true });
+      await developerPrivate.updateExtensionConfiguration({ extensionId: id, incognitoAccess: true });
+    }, id);
+    const options = await context.newPage();
+    for (let i = 0; i < 20 && !options.url().startsWith('chrome-extension:'); i++) {
+      await options.goto(`chrome-extension://${id}/options.html`).catch(() => options.waitForTimeout(250));
+    }
+    if (!(await options.evaluate(() => chrome.extension.isAllowedFileSchemeAccess()))) throw new Skip('file URL access is off in the test profile');
+    await options.evaluate((url) => void chrome.windows.create({ incognito: true, url }), bookletUrl);
+    const cdp = await context.newCDPSession(settings);
+    // the page is titled by its document once the viewer runs there
+    const titles = async () => (await cdp.send('Target.getTargets')).targetInfos.filter(({ url }) => url.includes('/viewer.html?file=')).map(({ title }) => title);
+    for (let i = 0; i < 50 && !(await titles()).includes('Urban garden guide.pdf'); i++) await options.waitForTimeout(100);
+    assert.deepEqual(await titles(), ['Urban garden guide.pdf']);
+  });
+
   await check('웹 PDF 자동으로 열기와 멈춘 서버', async () => {
     const { context, id } = await launch(await buildAllowing('http://*/*', 'https://*/*'));
     // the background hears of addresses once it has started
