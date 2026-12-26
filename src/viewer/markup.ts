@@ -1292,7 +1292,7 @@ export class Markup {
    * mode ⌘X cuts the picked picture, and ⌘V puts the one cut last in again.
    */
   private key(event: KeyboardEvent): void {
-    if (!this.doc) return;
+    if (!this.doc || event.isComposing) return; // a key that ends a Korean letter being put together is the letter's
     if (event.key === 'Escape') {
       // under a sheet or a menu the press is theirs, which taking it here would keep open
       if ((!this.editor && !this.picked) || document.querySelector('.sheet[open], :popover-open')) return;

@@ -87,6 +87,7 @@ export class Find {
   }
 
   private key(event: KeyboardEvent): void {
+    if (event.isComposing) return; // the key ends a Korean letter being put together
     if (event.key === 'Escape') {
       event.preventDefault(); // a search box would empty itself
       this.close();

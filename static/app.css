@@ -45,7 +45,7 @@ html,body{height:100%;margin:0}
 .inp:focus-within{outline:2px solid var(--accent);outline-offset:1px}
 .inp input{flex:1;min-width:0;height:100%;padding:0;border:0;background:none}
 .inp input:focus-visible{outline:none} /* the box around it shows the ring */
-.inp input::placeholder{color:var(--label3)}
+.inp input::placeholder{color:var(--label2)}
 #find-box{width:170px}
 .seg{display:inline-flex;gap:2px;padding:2px;border-radius:8px;background:var(--fill2);flex:none}
 .seg button{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px;border:0;border-radius:6px;background:transparent;white-space:nowrap}
