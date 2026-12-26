@@ -20,7 +20,7 @@ import { originPattern, viewerHref } from '../src/shared/source.ts';
 import { reduction } from '../src/viewer/compress.ts';
 import { sizeLabel } from '../src/viewer/save.ts';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, choicesPdf, formPdf, keptValues, lockedPdf, misplaced, notPdf, redOverBluePng, scanPdf, squaresPdf } from './fixtures.ts';
+import { bookletPdf, choicesPdf, formPdf, keptValues, lockedPdf, misplaced, notPdf, redOverBluePng, scanPdf, signedPdf, squaresPdf } from './fixtures.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
 const dist = path.resolve(process.argv[3] ?? path.join(root, 'dist'));
@@ -1931,7 +1931,7 @@ try {
     await recent.click();
     await sheet.waitFor();
     assert.equal(await text(viewer, '#sheet-title'), '저장하지 않은 변경이 남아 있습니다');
-    assert.match(await text(viewer, '#sheet-title + p'), /^「도시 텃밭 안내서\.pdf」를 고친 내용이 이 브라우저에 임시로 보관돼 있습니다\((방금|\d+분 전)\)\. 되살릴까요\?$/);
+    assert.match(await text(viewer, '#sheet-title + p'), /^「도시 텃밭 안내서\.pdf」 파일을 고친 내용이 이 브라우저에 임시로 보관돼 있습니다\((방금|\d+분 전)\)\. 되살릴까요\?$/);
     await shot(viewer, 'restore');
     await sheetButton('되살리기').click();
     // page 9, turned, is wider at 100% than its room, but the others are upright: the pages run on, on the page read last
@@ -3628,6 +3628,67 @@ try {
         await options.close();
       }
     }));
+
+  await check('전자 서명이 든 문서의 저장', () =>
+    withOpen(signedPdf(), 3, async (tab) => {
+      const sheet = tab.locator('.sheet[open]');
+      const press = (name: string) => sheet.getByRole('button', { name, exact: true }).click();
+      const signed = signedPdf();
+      await tab.click('#modes [data-mode=markup]');
+      await tab.click('#strip [data-tool=shape]');
+      await dragOnFirstPage(tab, [100, 200], [200, 260]);
+      await tab.locator('#doc-dirty').waitFor();
+      await tab.keyboard.press('Control+s');
+      await tab.waitForFunction(() => document.getElementById('sheet-title')?.textContent === '전자 서명이 든 문서입니다', null, { timeout: 3_000 });
+      await shot(tab, 'signed');
+      await press('취소');
+      await sheet.waitFor({ state: 'detached' });
+      assert.deepEqual(await privateFile(tab, '서명.pdf'), new Uint8Array(signed));
+      await tab.keyboard.press('Control+s');
+      await press('다른 이름으로 저장');
+      await tab.waitForFunction(() => document.getElementById('sheet-title')?.textContent === '다른 이름으로 저장');
+      await press('취소');
+      await tab.keyboard.press('Control+s');
+      await press('원본에 저장');
+      await tab.waitForFunction(() => document.querySelector('#toast span')?.textContent === '「서명.pdf」에 저장했습니다');
+      // asked once, as the signature is undone by then
+      await tab.locator('#main').focus();
+      await tab.keyboard.press('Control+z');
+      await tab.locator('#doc-dirty').waitFor();
+      await tab.keyboard.press('Control+s');
+      await tab.waitForTimeout(500);
+      assert.equal(await sheet.count(), 0);
+    }, '서명.pdf'));
+
+  await check('다른 이름으로 저장의 이름과 안내', () =>
+    withOpen(bookletPdf(3), 3, async (tab) => {
+      await tab.click('#modes [data-mode=markup]');
+      await tab.click('#strip [data-tool=shape]');
+      await dragOnFirstPage(tab, [100, 200], [200, 260]);
+      await tab.locator('#doc-dirty').waitFor();
+      await tab.keyboard.press('Control+Shift+s');
+      // the name says 메모 already, with its letters taken apart as on a Mac
+      const name = tab.locator('.sheet input').first();
+      await name.waitFor();
+      assert.equal((await name.inputValue()).normalize(), '안내서-메모.pdf');
+      await tab.keyboard.press('Escape');
+      await tab.locator('.sheet[open]').waitFor({ state: 'detached' });
+      // a file dropped without its handle is not from the web
+      await tab.evaluate(() => {
+        DataTransferItem.prototype.getAsFileSystemHandle = async () => null;
+      });
+      await tab.keyboard.press('Control+s');
+      await tab.locator('#doc-dirty').waitFor({ state: 'hidden' });
+      await dropOnWindow(tab, '놓은 문서.pdf', bookletPdf(2));
+      await pageShown(tab, '1 / 2쪽');
+      await tab.click('#modes [data-mode=markup]');
+      await tab.click('#strip [data-tool=shape]');
+      await dragOnFirstPage(tab, [100, 200], [200, 260]);
+      await tab.locator('#doc-dirty').waitFor();
+      await tab.keyboard.press('Control+s');
+      await tab.locator('.sheet[open]').waitFor();
+      assert.equal(await text(tab, '#toast span'), '브라우저가 이 문서의 원래 파일을 알려 주지 않아 사본으로 저장합니다');
+    }, '안내서-메모.pdf'.normalize('NFD')));
 
   await check('웹 PDF 자동으로 열기와 멈춘 서버', async () => {
     const { context, id } = await launch(await buildAllowing('http://*/*', 'https://*/*'));
