@@ -257,7 +257,7 @@ export class Saver {
     // 「-메모」 or 「-압축」 once: a copy saved as one before keeps its name
     const mark = smaller ? '-압축' : '-메모';
     const stem = target.name.replace(/\.pdf$/i, '');
-    const [nameBox, name] = textBox('text', form?.name ?? (stem.endsWith(mark) ? target.name : `${stem}${mark}.pdf`));
+    const [nameBox, name] = textBox('text', form?.name ?? (stem.normalize().endsWith(mark) ? target.name : `${stem}${mark}.pdf`));
     const [placeBox, place] = choice(
       [
         ['downloads', '내려받기'],

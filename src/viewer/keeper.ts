@@ -135,7 +135,7 @@ export function askRestore(draft: Draft): Promise<'restore' | 'drop' | null> {
     showSheet({
       icon: 'save',
       title: '저장하지 않은 변경이 남아 있습니다',
-      text: `「${draft.name}」를 고친 내용이 이 브라우저에 임시로 보관돼 있습니다(${ago(draft.keptAt, Date.now())}). 되살릴까요?`,
+      text: `「${draft.name}」 파일을 고친 내용이 이 브라우저에 임시로 보관돼 있습니다(${ago(draft.keptAt, Date.now())}). 되살릴까요?`,
       actions: [
         { label: '되살리기', main: true, run: () => resolve('restore') },
         {
