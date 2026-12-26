@@ -287,7 +287,7 @@ body:has(#gbar:not([hidden])) .toast{bottom:62px}
 .empty{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:10px;padding:24px;text-align:center}
 .dropzone{display:grid;justify-items:center;gap:8px;width:360px;max-width:100%;padding:34px 24px;border:2px dashed var(--label3);border-radius:16px;color:var(--label2)}
 .dropzone.over{border-color:var(--accent)}
-.dropzone .ic{width:40px;height:40px;stroke-width:1.2;color:var(--label3)}
+.dropzone>.ic{width:40px;height:40px;stroke-width:1.2;color:var(--label3)}
 .dropzone b{color:var(--label);font-size:15px}
 .recent{width:360px;max-width:100%;text-align:left}
 .recent h4{margin:10px 4px 4px;font-size:11px;color:var(--label2)}
@@ -441,7 +441,7 @@ body:has(> .sheet[open]) .empty{visibility:hidden}
 /* ---------- 발표 모드 ---------- */
 /* one page at a time, fit to a black screen without the bars around it */
 body[data-present] :is(.tb,.banner,.side){display:none}
-body[data-present] .main{background:#000;scrollbar-width:none}
+body[data-present] #main{background:#000;scrollbar-width:none}
 body[data-present] .pages{min-height:100%;justify-content:center;padding:0}
 /* in the 메모·펜 mode the strip shrinks to a mark of the tool and its color in a corner;
    #pens is named too, as its own display outweighs the rule for the rest */

@@ -44,7 +44,7 @@ export function extensionSettingsUrl(id: string): string {
 }
 
 /** The manual on the web, which 도움말 opens in a new tab. */
-export const HELP_URL = 'https://hpv.hossam.kr/help.html';
+export const HELP_URL = 'https://hossam.kr/apps/hossam-pdf-viewer/help.html';
 
 function decode(text: string): string {
   try {

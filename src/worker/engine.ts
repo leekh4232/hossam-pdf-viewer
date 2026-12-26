@@ -1235,9 +1235,9 @@ function rgb(color: mupdf.AnnotColor): Color | null {
 export function change(change: Change): Edited {
   if (!allows(access().denied, change.op === 'field' || change.op === 'toggle' ? 'form' : 'annotate')) throw new Error(`${change.op} is not allowed`);
   notice = undefined;
-  // the step is named with its page, which an undo or a redo draws again: "mark 3";
+  // the step is named with its page, which an undo or a redo draws again: "note 3", and a mark by its kind: "Underline 3";
   // a change that changes nothing leaves no step, and one after an undo drops the steps it undid
-  const ref = journaled(`${change.op} ${change.page}`, () =>
+  const ref = journaled(`${change.op === 'mark' ? change.kind : change.op} ${change.page}`, () =>
     withPage(change.page, (page) => {
       const result = apply(page, change);
       addKoreanWidths(page);

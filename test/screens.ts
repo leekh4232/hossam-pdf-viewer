@@ -1927,7 +1927,7 @@ try {
       assert.match(options.url(), /\/options\.html$/);
       // the version and the home page under every tab
       assert.equal(await text(options, '#footer-version'), '0.1.0');
-      assert.equal(await options.locator('footer.about-meta a[href="https://hpv.hossam.kr"]').count(), 1);
+      assert.equal(await options.locator('footer.about-meta a[href="https://hossam.kr/apps/hossam-pdf-viewer/"]').count(), 1);
       await options.locator('#web-icon[aria-checked]').waitFor();
       assert.equal(await options.locator('#file-redirect').getAttribute('aria-checked'), 'true');
       assert.equal(await options.locator('#web-auto').getAttribute('aria-checked'), 'false');

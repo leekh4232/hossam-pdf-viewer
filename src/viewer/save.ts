@@ -51,7 +51,9 @@ const SWITCHES: [Grant, string][] = [
 /** What the steps of the history are called in the sheet before closing (S18), and how they are counted. */
 const STEPS: [ops: string[], name: string, unit: string][] = [
   [['note', 'text'], '메모', '개'],
-  [['mark'], '강조', '개'],
+  [['Highlight'], '강조', '개'],
+  [['Underline'], '밑줄', '개'],
+  [['StrikeOut'], '취소선', '개'],
   [['shape'], '도형', '개'],
   [['ink'], '펜 판서', '획'],
   [['erase'], '지우개', '번'],

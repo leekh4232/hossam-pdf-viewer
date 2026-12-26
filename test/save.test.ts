@@ -261,6 +261,9 @@ test('the sheet before closing counts the steps since the last save', () => {
   assert.deepEqual(steps, ['note 0', 'shape 0', 'ink 0']);
   assert.equal(changesOf(steps, passwords), '메모 1개, 도형 1개와 펜 판서 1획을');
   assert.equal(changesOf(['note 0', 'text 2', ...Array<string>(5).fill('ink 1')], false), '메모 2개와 펜 판서 5획을');
+  engine.change({ op: 'mark', page: 0, kind: 'Underline', rects: [[100, 100, 200, 120]], color: RED });
+  assert.equal(changesOf(engine.unsaved().steps!.slice(-1), false), '밑줄 1개를');
+  assert.equal(changesOf(['Highlight 0', 'StrikeOut 0'], false), '강조 1개와 취소선 1개를');
   assert.equal(changesOf(['pages delete'], true), '쪽 변경 1번과 암호 변경을');
   assert.equal(changesOf(['image 0', 'turn 0'], false), '그림 1개와 고침 1번을');
   assert.equal(changesOf([], true), '암호 변경을');
