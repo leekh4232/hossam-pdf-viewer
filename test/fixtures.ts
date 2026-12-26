@@ -387,6 +387,86 @@ export function repeatedPdf(): Uint8Array<ArrayBuffer> {
   });
 }
 
+/**
+ * Three pages of which the second is full of what only it has, every text of
+ * it saying SECRET, and much leads there: form fields, with and without their
+ * page, one shown on the first page too, a structure tree, the page the file
+ * opens at and an article. All pages show the same picture and font, and what
+ * belongs to the others says KEEP.
+ */
+export function entangledPdf(): Uint8Array<ArrayBuffer> {
+  const small = { width: 300, height: 300 };
+  const says = (i: number) => (i === 1 ? 'SECRET' : 'KEEP');
+  const shown = (i: number) => `BT /F1 14 Tf 20 260 Td ${pdfString(`${says(i)} page ${i + 1}`)} Tj ET q 60 0 0 60 20 150 cm /Shared Do Q${i === 1 ? ' q 60 0 0 60 120 150 cm /Own Do Q' : ''}`;
+  return makePdf([small, small, small], shown, '', (doc) => {
+    const pages = [0, 1, 2].map((i) => doc.findPage(i));
+    const picture = (text: string) => doc.addStream(text.padEnd(16), { Type: 'XObject', Subtype: 'Image', Width: 4, Height: 4, BitsPerComponent: 8, ColorSpace: 'DeviceGray' });
+    const shared = picture('KEEP picture');
+    pages.forEach((page, i) => page.get('Resources').put('XObject', i === 1 ? { Shared: shared, Own: picture('SECRET picture') } : { Shared: shared }));
+    const widget = (entries: Record<string, unknown>) => doc.addObject({ Type: 'Annot', Subtype: 'Widget', F: 4, Rect: [20, 100, 120, 120], ...entries });
+    const text = { FT: 'Tx', DA: '(/Helv 11 Tf 0 g)' };
+    const named = widget({ ...text, P: pages[1], T: '(named)', V: '(SECRET one)' });
+    const loose = widget({ ...text, T: '(loose)', V: '(SECRET two)' });
+    const both = doc.addObject({ ...text, T: '(both)', V: '(KEEP both)' });
+    const places = [0, 1].map((i) => widget({ P: pages[i], Parent: both }));
+    both.put('Kids', places);
+    const group = doc.addObject({ T: '(group)' });
+    const inner = widget({ ...text, P: pages[1], Parent: group, T: '(inner)', V: '(SECRET three)' });
+    group.put('Kids', [inner]);
+    const note = doc.addObject({ Type: 'Annot', Subtype: 'Text', P: pages[1], Rect: [200, 200, 216, 216], Contents: '(SECRET note)' });
+    pages[0].put('Annots', [places[0]]);
+    pages[1].put('Annots', [named, loose, places[1], inner, note]);
+    const root = doc.getTrailer().get('Root');
+    const helv = doc.addObject({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' });
+    root.put('AcroForm', { Fields: [named, loose, both, group], CO: [named, both], DA: '(/Helv 0 Tf 0 g)', DR: { Font: { Helv: helv } } });
+    root.put('OpenAction', [pages[1], 'Fit']);
+    const bead = doc.addObject({ P: pages[1], R: [0, 0, 300, 300] });
+    for (const way of ['N', 'V']) bead.put(way, bead);
+    root.put('Threads', [doc.addObject({ F: bead })]);
+    const tree = doc.addObject({ Type: 'StructTreeRoot' });
+    const whole = doc.addObject({ S: 'Document', P: tree, Alt: '(SECRET whole)' });
+    const element = (entries: Record<string, unknown>) => doc.addObject({ P: whole, ...entries });
+    const [first, second] = [0, 1].map((i) => element({ S: 'P', Pg: pages[i], K: 0, ActualText: `(${says(i)} paragraph)` }));
+    const across = element({ S: 'Sect', K: [0, 1].map((i) => ({ Type: 'MCR', Pg: pages[i], MCID: 1 })), ActualText: '(SECRET across)' });
+    const noted = element({ S: 'Annot', K: { Type: 'OBJR', Obj: note }, Alt: '(SECRET of a note)' });
+    whole.put('K', [first, second, across, noted]);
+    tree.put('K', whole);
+    tree.put('ParentTree', { Nums: [0, [first, across], 1, [second, across], 2, noted] });
+    root.put('StructTreeRoot', tree);
+  });
+}
+
+/** All `bytes` hold, every object and stream of them, as text. */
+export function everything(bytes: Uint8Array): string {
+  const doc = new mupdf.PDFDocument(bytes);
+  try {
+    const held: string[] = [];
+    for (let n = 1; n < doc.countObjects(); n++) {
+      const obj = doc.newIndirect(n);
+      held.push(obj.resolve().toString());
+      if (obj.isStream()) held.push(obj.readStream().asString());
+    }
+    return held.join('\n');
+  } finally {
+    doc.destroy();
+  }
+}
+
+/** The booklet with a field that holds an electronic signature, or an empty one. */
+export function signedPdf(signed = true): Uint8Array<ArrayBuffer> {
+  const doc = new mupdf.PDFDocument(bookletPdf(3));
+  try {
+    const value = doc.addObject({ Type: 'Sig', Filter: 'Adobe.PPKLite', SubFilter: 'adbe.pkcs7.detached', ByteRange: [0, 10, 20, 10], Contents: '(signature)' });
+    const page = doc.findPage(2);
+    const field = doc.addObject({ Type: 'Annot', Subtype: 'Widget', FT: 'Sig', T: '(sign)', F: 4, Rect: [100, 100, 200, 140], P: page, ...(signed && { V: value }) });
+    page.put('Annots', [field]);
+    doc.getTrailer().get('Root').put('AcroForm', { Fields: [field], SigFlags: signed ? 3 : 0 });
+    return saved(doc);
+  } finally {
+    doc.destroy();
+  }
+}
+
 /** The value each field of `bytes` keeps, by its name. */
 export function keptValues(bytes: Uint8Array): Record<string, string> {
   const doc = new mupdf.PDFDocument(bytes);

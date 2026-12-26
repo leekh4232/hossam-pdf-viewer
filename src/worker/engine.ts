@@ -549,6 +549,7 @@ export function assemble(edit: PageEdit): Edited {
       if (pages.length >= boxes.length) throw new Error('a document keeps at least one page');
       return pageStep('delete', (pdf) => {
         unlink(pdf, pages);
+        dropFields(pdf, annotsOf(pages.map((index) => pdf.findPage(index))));
         for (const index of pages.reverse()) pdf.deletePage(index);
       });
     }
@@ -624,6 +625,40 @@ function unlink(pdf: mupdf.PDFDocument, pages: number[]): void {
       if (annot.get('Subtype').asName() === 'Link') strip(annot);
     });
   });
+}
+
+/** The annotations of `pages` that have a number of their own. */
+const annotsOf = (pages: mupdf.PDFObject[]): mupdf.PDFObject[] =>
+  pages.flatMap((page) => {
+    const annots: mupdf.PDFObject[] = [];
+    page.get('Annots').forEach((annot) => {
+      if (annot.isIndirect()) annots.push(annot);
+    });
+    return annots;
+  });
+
+/** Takes the form fields among `annots`, those of pages that go, out of the form, which would keep them and what they hold; a field shown on a page that stays stays too. */
+function dropFields(pdf: mupdf.PDFDocument, annots: mupdf.PDFObject[]): void {
+  const form = pdf.getTrailer().get('Root', 'AcroForm');
+  if (!form.isDictionary()) return;
+  /** Takes `ref` out of the list `key` of `holder`, and gives how many are left. */
+  const takeOut = (holder: mupdf.PDFObject, key: string, ref: number): number => {
+    const kept: mupdf.PDFObject[] = [];
+    const list = holder.get(key);
+    list.forEach((item) => {
+      if (item.asIndirect() !== ref) kept.push(item);
+    });
+    if (kept.length < list.length) holder.put(key, kept);
+    return kept.length;
+  };
+  for (const annot of annots) {
+    if (annot.get('Subtype').asName() !== 'Widget') continue;
+    let field = annot;
+    // a field goes with the last place it is shown at, and what groups fields with the last of them
+    while (field.get('Parent').isDictionary() && !takeOut(field.get('Parent'), 'Kids', field.asIndirect())) field = field.get('Parent');
+    if (!field.get('Parent').isDictionary()) takeOut(form, 'Fields', field.asIndirect());
+    takeOut(form, 'CO', field.asIndirect());
+  }
 }
 
 /** Page numbers once each, in order. */
@@ -838,6 +873,7 @@ function saveCopy(security: Security, ready: (copy: mupdf.PDFDocument) => void):
     copy.getTrailer().put('Root', root);
     ready(copy);
     sweep(copy);
+    if (emptyGonePages(copy)) sweep(copy);
     held = holdings(copy, true);
     bytes = written(copy, options);
   } finally {
@@ -877,6 +913,72 @@ function sweep(pdf: mupdf.PDFDocument): void {
   // the set grows as the objects lead to others, which the loop reaches too
   for (const n of used) if (n < count) look(pdf.newIndirect(n).resolve());
   for (let n = 1; n < count; n++) if (!used.has(n)) pdf.deleteObject(n);
+}
+
+/**
+ * Empties the pages `pdf` still has objects for but no longer shows, and what
+ * tells of them: form fields, places in the structure tree, an opening at
+ * one. Whatever leads to a deleted page would keep its text and pictures in
+ * the file. What the pages that stay use too is left. Says whether there were any.
+ */
+function emptyGonePages(pdf: mupdf.PDFDocument): boolean {
+  const shown = new Set(pageRefsOf(pdf));
+  const gone = new Map<number, mupdf.PDFObject>();
+  for (let n = 1; n < pdf.countObjects(); n++) {
+    if (shown.has(n)) continue;
+    const obj = pdf.newIndirect(n);
+    if (obj.isDictionary() && !obj.isStream() && obj.get('Type').asName() === 'Page') gone.set(n, obj);
+    else obj.destroy();
+  }
+  if (!gone.size) return false;
+  const root = pdf.getTrailer().get('Root');
+  const stay = new Set(annotsOf([...shown].map((n) => pdf.newIndirect(n))).map((annot) => annot.asIndirect()));
+  const annots = annotsOf([...gone.values()]).filter((annot) => !stay.has(annot.asIndirect()));
+  dropFields(pdf, annots);
+  for (const annot of annots) gone.set(annot.asIndirect(), annot);
+  const opens = root.get('OpenAction');
+  if (gone.has((opens.isArray() ? opens : opens.get('D')).get(0).asIndirect())) root.delete('OpenAction');
+  const tree = root.get('StructTreeRoot');
+  if (tree.isDictionary()) prune(tree, gone, 0, new Set());
+  // an empty object, as the references to it stay
+  for (const obj of gone.values()) obj.writeObject(pdf.newNull());
+  return true;
+}
+
+/** Texts an element of the structure tree gives for all that is under it. */
+const ELEMENT_TEXTS = ['ActualText', 'Alt', 'E', 'T'];
+
+/**
+ * Takes what lies on the pages and annotations of `gone` out of the element
+ * `element` of the structure tree, whose content lies on page `page` when it
+ * names none. Gives what is left: all of it, some or nothing; an element with
+ * nothing left joins `gone`.
+ */
+function prune(element: mupdf.PDFObject, gone: Map<number, mupdf.PDFObject>, page: number, seen: Set<number>): 'all' | 'some' | 'nothing' {
+  const own = element.get('Pg').asIndirect() || page;
+  const list = element.get('K');
+  const kids: mupdf.PDFObject[] = [];
+  if (list.isArray()) list.forEach((kid) => void kids.push(kid));
+  else if (!list.isNull()) kids.push(list);
+  let left: 'all' | 'some' | 'nothing' = 'all';
+  const kept = kids.filter((kid) => {
+    if (!kid.isDictionary()) return !gone.has(own);
+    const kind = kid.get('Type').asName();
+    if (kind === 'MCR' || kind === 'OBJR') return !gone.has(kid.get('Pg').asIndirect() || own) && !gone.has(kid.get('Obj').asIndirect());
+    // a damaged tree may loop
+    if (seen.has(kid.asIndirect())) return true;
+    if (kid.isIndirect()) seen.add(kid.asIndirect());
+    const under = prune(kid, gone, own, seen);
+    if (under !== 'all') left = 'some';
+    return under !== 'nothing';
+  });
+  if (kept.length < kids.length || (!kids.length && gone.has(own))) left = kept.length ? 'some' : 'nothing';
+  if (left === 'all') return left;
+  if (left === 'nothing' && element.isIndirect() && element.get('S').isName()) gone.set(element.asIndirect(), element);
+  else element.put('K', kept);
+  for (const key of ELEMENT_TEXTS) element.delete(key);
+  if (gone.has(own)) element.delete('Pg');
+  return left;
 }
 
 /**

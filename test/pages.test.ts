@@ -6,7 +6,7 @@ import { after, test } from 'node:test';
 import * as mupdf from 'mupdf';
 import type { OutlineNode, PageSize } from '../src/shared/protocol.ts';
 import * as engine from '../src/worker/engine.ts';
-import { bookletPdf, lockedPdf, notPdf, saved, squaresPdf } from './fixtures.ts';
+import { bookletPdf, entangledPdf, everything, keptValues, lockedPdf, notPdf, saved, squaresPdf } from './fixtures.ts';
 
 after(() => engine.close());
 
@@ -282,4 +282,46 @@ test('page changes are refused when the document does not allow assembling, unti
   assert.deepEqual(titles([A4, A4, A4]), BOOKLET.slice(0, 3));
   engine.unlock('owner');
   assert.equal(engine.assemble({ op: 'blank', at: 3 }).sizes?.length, 4);
+});
+
+test('nothing only a deleted page had is in any file written after, whatever led there, and what the other pages share stays', () => {
+  const source = entangledPdf();
+  assert.match(everything(source), /SECRET/);
+  open(source);
+  const before = engine.render(0, 1).pixels.slice();
+  engine.assemble({ op: 'delete', pages: [1] });
+  const files = {
+    saved: engine.save('none', false),
+    flattened: engine.save('none', true),
+    smaller: engine.compress(),
+    kept: engine.snapshot(),
+    extracted: engine.extract([0, 1]),
+  };
+  for (const [way, bytes] of Object.entries(files)) {
+    const held = everything(bytes);
+    assert.deepEqual(held.match(/SECRET[^)\n]*/g), null, way);
+    assert.match(held, /KEEP picture/, way);
+    const doc = reopen(bytes);
+    assert.deepEqual([0, 1].map((i) => text(doc, i).trim()), ['KEEP page 1', 'KEEP page 3'], way);
+    doc.destroy();
+  }
+  assert.deepEqual(keptValues(files.saved), { both: '(KEEP both)' });
+  assert.match(everything(files.saved), /KEEP paragraph/);
+  // the page that stays looks the same in the file
+  engine.open(files.saved);
+  assert.deepEqual(engine.render(0, 1).pixels.slice(), before);
+});
+
+test('an undo of a deleted page brings back its fields, and a save after holds them', () => {
+  open(entangledPdf());
+  const fields = () => engine.overlay(1).fields.map(({ ref }) => ref);
+  const all = fields();
+  assert.equal(all.length, 4);
+  engine.assemble({ op: 'delete', pages: [1] });
+  assert.deepEqual(fields(), []);
+  engine.undo(false);
+  assert.deepEqual(fields(), all);
+  const bytes = engine.save('none', false);
+  assert.deepEqual(Object.keys(keptValues(bytes)), ['named', 'loose', 'both', 'group']);
+  assert.match(everything(bytes), /SECRET across/);
 });
