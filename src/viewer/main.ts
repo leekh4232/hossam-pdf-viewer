@@ -636,8 +636,8 @@ async function fetchBytes(url: string): Promise<ArrayBuffer> {
   }
 }
 
-/** How long a site may send nothing before its PDF is given up. */
-const STALLED_MS = 30_000;
+/** How long a site may send nothing before its PDF is given up; one that makes the PDF first takes a while. */
+const STALLED_MS = 60_000;
 
 // ---------- sheets ----------
 

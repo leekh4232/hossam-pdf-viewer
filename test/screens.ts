@@ -3726,7 +3726,7 @@ try {
     await tab.goto(viewerHref(`chrome-extension://${id}/viewer.html`, webPdf.replace('guide.pdf', 'stalled.pdf')));
     await pageShown(tab, '불러오는 중');
     await tab.waitForTimeout(500);
-    await tab.clock.fastForward(31_000);
+    await tab.clock.fastForward(61_000);
     await tab.locator('.sheet[open]').waitFor({ timeout: 5_000 });
     assert.equal(await text(tab, '#sheet-title'), '「stalled.pdf」 파일을 읽지 못했습니다');
   });

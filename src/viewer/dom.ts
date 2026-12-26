@@ -231,7 +231,7 @@ export function showToast(text: string, action?: { label: string; run: () => voi
   }
   const says = toast.querySelector('span') ?? document.createElement('span');
   says.textContent = text;
-  if (button?.parentElement !== toast || !button) toast.replaceChildren(says, ...(button ? [button] : []));
+  if (button?.parentElement !== toast) toast.replaceChildren(says, ...(button ? [button] : []));
   toast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(hideToast, action ? 6000 : 4000);

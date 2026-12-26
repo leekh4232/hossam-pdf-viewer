@@ -1749,7 +1749,7 @@ function apply(page: mupdf.PDFPage, change: Change, others: number[]): number | 
       }
       const to = change.op === 'move' ? absoluteRect(index, change.rect) : null;
       // a width of its own takes the lines of the Android app's pens drawn anew, which only it can
-      let look = change.op === 'width' ? null : lookOf(annot, mupdf.Matrix.invert(page.getTransform()));
+      let look = to || change.op === 'width' ? null : lookOf(annot, mupdf.Matrix.invert(page.getTransform()));
       if (annot.getType() === 'FreeText') {
         if (to && sameSize(annot.getRect(), to)) {
           // moved only, it keeps what it looks like, whether or not this computer has its font
